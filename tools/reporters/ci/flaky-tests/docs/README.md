@@ -93,9 +93,11 @@ Required permissions:
   - Default: 600000 (10 minutes)
 
 - --repo
-  - Filter by repository (e.g., pingcap/tidb). Affects DB query only.
+  - Filter by repository (e.g., pingcap/tidb). Included in the empty report and
+    JSON window metadata.
 - --branch
-  - Filter by branch (e.g., master). Affects DB query only.
+  - Filter by branch (e.g., master). Included in the empty report and JSON
+    window metadata.
 
 - --db-url
   - Alternative single URL form: mysql://user:pass@host:port/dbname
@@ -368,6 +370,9 @@ Suggested DDL (MySQL):
 HTML (default: flaky-report.html)
 
 - Single page, embedded styles.
+- When there are no testcase details to show, the HTML file and email state the
+  selected repository, branch, and time window instead of displaying empty
+  tables.
 - Sections:
   - Header KPIs:
     - Window, Repos, Suites, Cases, Flaky Cases, Threshold (ms), Time
@@ -397,7 +402,7 @@ HTML (default: flaky-report.html)
 JSON (via --json)
 
 - Keys:
-  - window: { from, to, thresholdMs }
+  - window: { from, to, thresholdMs, repo?, branch? }
   - summary: { repos, suites, cases, flakyCases, thresholdedCases }
   - byTeam: [...]
   - bySuite: [...]
@@ -482,7 +487,10 @@ Suite owner resolution used in the “By Suite” table:
 
 Q: What if there are no rows in the time window?
 
-- The report still renders. Counts will be zero, and the tables will be empty.
+- The report explicitly says no problem testcase reports were received. This is
+  not evidence that all CI builds passed. If rows exist but none meet the flaky
+  or duration criteria and there is no case comparison to show, the report says
+  that instead.
 
 Q: Are branch-specific owner rules supported?
 

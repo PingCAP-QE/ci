@@ -182,6 +182,8 @@ export async function main(args: string[]): Promise<number> {
       from: window.from.toISOString(),
       to: window.to.toISOString(),
       thresholdMs: cli.thresholdMs,
+      repo: cli.repo,
+      branch: cli.branch,
     },
     summary: { repos, suites, cases, flakyCases, thresholdedCases },
     byTeam: byTeam.sort((a: TeamAgg, b: TeamAgg) => {
