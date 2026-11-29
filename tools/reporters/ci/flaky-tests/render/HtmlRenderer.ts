@@ -33,11 +33,16 @@ export class HtmlRenderer {
 
   render(report: ReportData): string {
     const css = this.styles();
-    const header = this.header(report);
-    const team = this.sectionTeam(report);
-    const suite = this.sectionSuite(report);
-    const byCase = this.sectionCase(report);
-    const top = this.sectionTop(report);
+    const hasDetails = report.summary.flakyCases > 0 ||
+      report.summary.thresholdedCases > 0 ||
+      report.byCase.some((row) => (row.previousWeekFlakyCount ?? 0) > 0);
+    const content = !hasDetails ? [this.emptyReport(report)] : [
+      this.header(report),
+      this.sectionTop(report),
+      this.sectionCase(report),
+      this.sectionTeam(report),
+      this.sectionSuite(report),
+    ];
 
     return [
       "<!DOCTYPE html>",
@@ -49,11 +54,7 @@ export class HtmlRenderer {
       `<style>${css}</style>`,
       "</head>",
       "<body>",
-      header,
-      top,
-      byCase,
-      team,
-      suite,
+      ...content,
       "</body>",
       "</html>",
     ].join("\n");
@@ -154,6 +155,23 @@ details .content { padding: 10px; }
 .rank-cell .rank-bar--th { left: auto; right: 0; }
 .rank-cell .rank-bar--flaky { background: #fee2e2; } /* light red */
 .rank-cell .rank-bar--th { background: #fee2e2; } /* light red */
+    `.trim();
+  }
+
+  private emptyReport({ window, summary }: ReportData): string {
+    const status = summary.cases === 0
+      ? "No problem testcase reports were received for this window."
+      : "Problem testcase reports were received, but no cases met the flaky or duration criteria for this report.";
+    return `
+<h1>Flaky Report</h1>
+<p>Repository: <b>${escapeHtml(window.repo || "All repositories")}</b><br>
+Branch: <b>${escapeHtml(window.branch || "All branches")}</b><br>
+Window: <b>${escapeHtml(window.from)}</b> → <b>${
+      escapeHtml(window.to)
+    }</b> (end exclusive)<br>
+Duration threshold: <b>${this.num(window.thresholdMs)}</b> ms</p>
+<p>${status}</p>
+<p>This report uses testcase-level data only. An empty report does not mean all CI builds passed.</p>
     `.trim();
   }
 

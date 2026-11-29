@@ -196,7 +196,13 @@ export interface TeamAgg {
  * Final report data model provided to renderers and (optional) JSON output.
  */
 export interface ReportData {
-  window: { from: string; to: string; thresholdMs: number };
+  window: {
+    from: string;
+    to: string;
+    thresholdMs: number;
+    repo?: string;
+    branch?: string;
+  };
   summary: {
     repos: number;
     suites: number;
