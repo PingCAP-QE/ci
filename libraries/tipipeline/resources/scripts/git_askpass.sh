@@ -34,7 +34,7 @@
 #                       *.pingcap.net internal gateway on a different address, so
 #                       the name has to say which cluster it means
 #                       (-qcloud, -gcp).
-ALLOWED_HOSTS='github.com git-cdn-qcloud.pingcap.net'
+ALLOWED_HOSTS='github.com git-cdn-qcloud.pingcap.net git-cdn-gcp.pingcap.net'
 
 prompt="${1-}"
 

@@ -961,6 +961,12 @@ class TestProw {
                  rc: 0, out: 'bot-user\n'],
                 [prompt: "Password for 'https://x-access-token@git-cdn-qcloud.pingcap.net/org/repo.git': ",
                  rc: 0, out: 'bot-password\n'],
+                // The library is shared by both clusters; each cluster serves
+                // the cache under its own name.
+                [prompt: "Username for 'https://git-cdn-gcp.pingcap.net': ",
+                 rc: 0, out: 'bot-user\n'],
+                [prompt: "Password for 'https://x-access-token@git-cdn-gcp.pingcap.net/org/repo.git': ",
+                 rc: 0, out: 'bot-password\n'],
                 [prompt: "Password for 'ssh://git@github.com/org/repo.git': ",
                  rc: 0, out: 'bot-password\n'],
                 [prompt: "Password for 'git@github.com:org/repo.git': ",
@@ -1007,6 +1013,63 @@ class TestProw {
                 actual.out.contains('bot-password'))
             assertTrue('rejection should be explained on stderr',
                 actual.err.contains('evil.example'))
+        }
+    }
+
+    /**
+     * The broker helper answers only for the Git hosts it can safely spend a
+     * freshly minted App token on: GitHub itself and each cluster's git-cdn
+     * gateway. A prompt for anything else must exit before a token is minted.
+     *
+     * The token comes from a seeded cache file, so the helper never reaches the
+     * network: the cases are about the host decision, not about minting.
+     */
+    static class BrokerAskPassHostPolicy {
+        private static final File SCRIPT =
+            new File('libraries/tipipeline/resources/scripts/git_askpass_broker.sh').absoluteFile
+
+        private static Map run(String prompt, File cache) {
+            def builder = new ProcessBuilder(['sh', SCRIPT.path, prompt])
+            def env = builder.environment()
+            env.put('TIPIPELINE_BROKER_URL', 'https://broker.invalid')
+            env.put('TIPIPELINE_BROKER_CACHE', cache.path)
+            def process = builder.start()
+            def out = process.inputStream.text
+            def err = process.errorStream.text
+            int rc = process.waitFor()
+            return [rc: rc, out: out, err: err]
+        }
+
+        @Test
+        void shouldAnswerOnlyTheGitHubAndClusterCdnHosts() {
+            File cache = File.createTempFile('broker-token', '.cache')
+            long expiry = (System.currentTimeMillis() / 1000L) + 3600L
+            cache.write("${expiry}\nghs_cached\n")
+            try {
+                def cases = [
+                    [prompt: "Password for 'https://github.com/org/repo.git': ",
+                     rc: 0, out: 'ghs_cached\n'],
+                    [prompt: "Password for 'https://git-cdn-qcloud.pingcap.net/org/repo.git': ",
+                     rc: 0, out: 'ghs_cached\n'],
+                    [prompt: "Password for 'https://git-cdn-gcp.pingcap.net/org/repo.git': ",
+                     rc: 0, out: 'ghs_cached\n'],
+                    // Plaintext and unlisted hosts never receive the token.
+                    [prompt: "Password for 'https://git-cdn.cache.svc:8000/org/repo.git': ",
+                     rc: 1, out: ''],
+                    [prompt: "Password for 'https://evil.example/org/repo.git': ",
+                     rc: 1, out: ''],
+                ]
+
+                cases.each { testCase ->
+                    def actual = run(testCase.prompt, cache)
+                    assertEquals("exit status for prompt [${testCase.prompt}]",
+                        testCase.rc, actual.rc)
+                    assertEquals("stdout for prompt [${testCase.prompt}]",
+                        testCase.out, actual.out)
+                }
+            } finally {
+                cache.delete()
+            }
         }
     }
 
