@@ -73,7 +73,6 @@ presubmits:
     - name: pull-replay-jenkins-pipelines
       labels: *labels
       decorate: true
-      cluster: tke-pingcap-cicd
       always_run: false
       optional: true
       trigger: "(?m)^/test (?:.*? )?pull-replay-jenkins-pipelines(?: .*?)?$"
