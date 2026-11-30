@@ -4,7 +4,7 @@ import org.junit.Test
 import static org.junit.Assert.*
 
 /**
- * Execute the broker checkout shell from component.groovy against local Git
+ * Execute the broker checkout shell from prow.groovy against local Git
  * repositories. Only the credential scope is stubbed; Git itself is real.
  *
  * Usage: groovy libraries/tipipeline/tests/integration/TestComponentCheckoutStep.groovy
@@ -12,7 +12,8 @@ import static org.junit.Assert.*
 class TestComponentCheckoutStep {
     private File root
     private File remote
-    private def component
+    private File bin
+    private def prow
     private String firstCommit
     private String secondCommit
 
@@ -24,6 +25,14 @@ class TestComponentCheckoutStep {
     @Before
     void setUp() {
         root = File.createTempDir('component-checkout-', '')
+        // The checkout shell wraps the fetch in `timeout`, which macOS does not
+        // ship. Shim it so the test measures git behaviour, not coreutils.
+        bin = new File(root, 'bin')
+        bin.mkdirs()
+        final timeout = new File(bin, 'timeout')
+        timeout.text = '#!/bin/sh\nshift\nexec "$@"\n'
+        timeout.setExecutable(true)
+
         remote = new File(root, 'remote.git')
         final seed = new File(root, 'seed')
         run(root, ['git', 'init', '--bare', remote.absolutePath])
@@ -44,10 +53,10 @@ class TestComponentCheckoutStep {
         git(remote, 'update-ref', 'refs/pull/259/head', secondCommit)
         git(remote, 'symbolic-ref', 'HEAD', 'refs/heads/release-8.5')
 
-        final prow = new Expando()
-        prow.withGitAskPassFromBroker = { Map cfg, Closure body -> body() }
-        component = new GroovyShell(new Binding([prow: prow])).parse(
-            new File('libraries/tipipeline/vars/component.groovy'))
+        final binding = new Binding()
+        binding.setVariable('env', [:])
+        prow = new GroovyShell(binding).parse(
+            new File('libraries/tipipeline/vars/prow.groovy'))
     }
 
     @After
@@ -62,7 +71,7 @@ class TestComponentCheckoutStep {
         // Ignore host Git configuration/credentials and forbid network transports.
         builder.environment().clear()
         builder.environment().putAll([
-            PATH: System.getenv('PATH') ?: '/usr/bin:/bin',
+            PATH: "${bin.absolutePath}:${System.getenv('PATH') ?: '/usr/bin:/bin'}".toString(),
             HOME: root.absolutePath,
             GIT_CONFIG_GLOBAL: '/dev/null',
             GIT_CONFIG_NOSYSTEM: '1',
@@ -82,14 +91,16 @@ class TestComponentCheckoutStep {
     private void checkout(File directory, String branch,
                           String refspec = '+refs/heads/*:refs/remotes/origin/*') {
         directory.mkdirs()
-        component.binding.setVariable('sh', { Map step ->
+        prow.binding.setVariable('sh', { Map step ->
             run(directory, ['bash', '-c', step.script.toString()])
         })
-        component.invokeMethod('checkoutWithAuth', [[scm: [
-            branches: [[name: branch]],
-            extensions: [[$class: 'CloneOption', timeout: 1]],
-            userRemoteConfigs: [[url: remote.absolutePath, refspec: refspec]],
-        ]], 'test/component'] as Object[])
+        prow.checkoutSpec(prow.peerSpec([
+            url        : remote.absolutePath,
+            fetch      : [refspec],
+            checkout   : branch,
+            localBranch: branch,
+            timeout    : 1,
+        ]))
     }
 
     @Test

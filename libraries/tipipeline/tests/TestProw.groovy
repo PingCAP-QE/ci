@@ -1220,4 +1220,182 @@ class TestProw {
         }
     }
 
+    /**
+     * The peer checkout is the one reference of a dependency repository that
+     * component.groovy checks out: through the Git plugin, or through plain git
+     * with a minted App token when the repository is brokered.
+     */
+    static class PeerCheckout {
+        private static Map spec(Map overrides = [:]) {
+            return [
+                url          : 'git@github.com:PingCAP-QE/tidb-test.git',
+                branch       : 'release-8.5',
+                refspec      : '+refs/heads/*:refs/remotes/origin/*',
+                credentialsId: 'github-sre-bot-ssh',
+                timeout      : 7,
+            ] + overrides
+        }
+
+        @Test
+        void shouldCheckOutOneReferenceWithTheGitPlugin() {
+            def scmArgs = null
+            def script = loadProw(checkout: { Map args -> scmArgs = args })
+
+            script.checkoutPeer(spec())
+
+            def scm = scmArgs.scm
+            assertEquals([[name: 'release-8.5']], scm.branches)
+            assertEquals('+refs/heads/*:refs/remotes/origin/*', scm.userRemoteConfigs[0].refspec)
+            assertEquals('git@github.com:PingCAP-QE/tidb-test.git', scm.userRemoteConfigs[0].url)
+            assertEquals('github-sre-bot-ssh', scm.userRemoteConfigs[0].credentialsId)
+            assertEquals(7, scm.extensions.find { it['$class'] == 'CloneOption' }.timeout)
+        }
+
+        @Test
+        void shouldPointTheCheckoutAtTheCdnAndBindItsCredential() {
+            def scmArgs = null
+            def script = loadProw(
+                env: [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https'],
+                checkout: { Map args -> scmArgs = args })
+
+            script.checkoutPeer(spec())
+
+            def remote = scmArgs.scm.userRemoteConfigs[0]
+            assertEquals('http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git', remote.url)
+            assertEquals('github-bot-https', remote.credentialsId)
+        }
+
+        @Test
+        void shouldFetchBrokeredRepositoriesWithPlainGit() {
+            def events = []
+            def shCalls = []
+            def script = loadProw(
+                env: [GIT_CDN_ENABLED  : 'true',
+                      GIT_BROKER_ENABLED: 'true',
+                      GIT_BROKER_REPOS : 'PingCAP-QE/tidb-test',
+                      GIT_BROKER_URL   : 'http://broker.example',
+                      WORKSPACE        : '/ws'],
+                libraryResource: { String path -> '#!/bin/sh\nexit 0\n' },
+                writeFile: { Map args -> events << "write:${args.file}".toString() },
+                withEnv: { List environment, Closure body -> body() },
+                checkout: { Map args -> events << 'checkout' },
+                sh: { Map args -> shCalls << args })
+
+            script.checkoutPeer(spec(branch: 'origin/pr/259/head',
+                refspec: '+refs/pull/*:refs/remotes/origin/pr/*'))
+
+            assertFalse('the checkout step must be bypassed for brokered repositories',
+                events.contains('checkout'))
+            final checkoutShell = shCalls.find {
+                it.label == 'Checkout and merge pull request(s) to target if exist'
+            }.script
+            assertTrue(checkoutShell.contains(
+                'git fetch --force --verbose --prune --prune-tags -- ' +
+                    '"http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git"'))
+            assertTrue(checkoutShell.contains('git checkout -f "origin/pr/259/head"'))
+        }
+
+        @Test
+        void shouldRefuseAShellInjectionInTheBrokeredCheckout() {
+            def cases = [
+                [name: 'refspec', spec: [checkout: 'origin/main',
+                                         fetch: ["+refs/heads/*:refs/remotes/o'; id; '"]]],
+                [name: 'branch', spec: [checkout: "main'; id; '",
+                                        fetch: ['+refs/heads/*:refs/remotes/origin/*']]],
+            ]
+            cases.each { testCase ->
+                def ranShell = false
+                def script = loadProw(
+                    sh: { Map args -> ranShell = true },
+                    error: { String message -> throw new IllegalStateException(message) })
+
+                try {
+                    script._checkoutSpecImpl(testCase.spec + [remoteUrl: 'http://git-cdn.example/o/r.git'])
+                    fail("expected the ${testCase.name} to be refused")
+                } catch (IllegalStateException expected) {
+                    assertTrue("${testCase.name}: ${expected.message}",
+                        expected.message.contains('refusing'))
+                }
+                assertFalse("${testCase.name}: no shell may run", ranShell)
+            }
+        }
+
+        @Test
+        void shouldRefuseASpecWithoutUrlOrBranch() {
+            def script = loadProw(
+                checkout: { Map args -> },
+                error: { String message -> throw new IllegalStateException(message) })
+
+            ['url', 'branch'].each { key ->
+                try {
+                    script.checkoutPeer(spec() + [(key): ' '])
+                    fail("expected a spec without ${key} to be refused")
+                } catch (IllegalStateException expected) {
+                    assertTrue("${key}: ${expected.message}",
+                        expected.message.contains("carries no ${key}"))
+                }
+            }
+        }
+
+        @Test
+        void shouldFetchAndMergeTheRequestedRefsInOrder() {
+            def shCalls = []
+            def script = loadProw(sh: { Map args -> shCalls << args })
+
+            script.checkoutSpec(script.peerSpec([
+                url     : 'https://github.com/pingcap/tidb.git',
+                fetch   : ['+refs/heads/release-8.5:refs/remotes/origin/release-8.5',
+                           '+refs/pull/123/head:refs/remotes/origin/pr/123/head'],
+                checkout: 'origin/pr/123/head',
+                merges  : [[ref: 'origin/release-8.5']],
+            ]))
+
+            final shell = shCalls[0].script
+            assertTrue(shell.contains('+refs/pull/123/head:refs/remotes/origin/pr/123/head'))
+            assertTrue(shell.contains('git checkout -f "origin/pr/123/head"'))
+            assertTrue(shell.contains('git merge origin/release-8.5 --no-edit --no-ff'))
+            assertTrue('the merge must run after the checkout',
+                shell.indexOf('git checkout -f "origin/pr/123/head"')
+                    < shell.indexOf('git merge origin/release-8.5'))
+        }
+
+        @Test
+        void shouldFetchAMergeRefThatTheMainFetchDidNotBring() {
+            def shCalls = []
+            def script = loadProw(sh: { Map args -> shCalls << args })
+
+            script.checkoutSpec(script.peerSpec([
+                url     : 'https://github.com/pingcap/tidb.git',
+                fetch   : ['+refs/heads/master:refs/remotes/origin/master'],
+                checkout: 'origin/master',
+                merges  : [[refspec: '+refs/pull/9/head:refs/remotes/origin/pr/9/head',
+                            ref    : 'origin/pr/9/head']],
+            ]))
+
+            final shell = shCalls[0].script
+            assertTrue(shell.contains(
+                'git fetch --force --prune --prune-tags -- ' +
+                    '"https://github.com/pingcap/tidb.git" \'+refs/pull/9/head:refs/remotes/origin/pr/9/head\''))
+            assertTrue(shell.contains('git merge origin/pr/9/head --no-edit --no-ff'))
+        }
+
+        @Test
+        void shouldRefuseAMergeTargetThatIsNotAPlainRef() {
+            def script = loadProw(
+                sh: { Map args -> },
+                error: { String message -> throw new IllegalStateException(message) })
+
+            try {
+                script.checkoutSpec(script.peerSpec([
+                    url     : 'https://github.com/pingcap/tidb.git',
+                    checkout: 'origin/master',
+                    merges  : [[ref: 'origin/master; id']],
+                ]))
+                fail('expected the merge target to be refused')
+            } catch (IllegalStateException expected) {
+                assertTrue(expected.message.contains('refusing to merge'))
+            }
+        }
+    }
+
 }

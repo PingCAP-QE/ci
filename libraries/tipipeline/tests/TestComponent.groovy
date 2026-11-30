@@ -395,67 +395,6 @@ class TestComponent {
 
     static class GitCdnCheckout {
         @Test
-        void shouldInstallHttpAskPassWhenCdnEnabled() {
-            def events = []
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
-                libraryResource: { String path ->
-                    events << "resource:${path}".toString()
-                    'askpass helper'
-                },
-                writeFile: { Map args -> events << "write:${args.file}".toString() },
-                sh: { Map args -> events << "sh:${args.label}".toString() },
-                usernamePassword: { Map args -> args },
-                withCredentials: { List creds, Closure body ->
-                    events << "credentials:${creds[0].credentialsId}".toString()
-                    body()
-                },
-                withEnv: { List environment, Closure body ->
-                    events << "env:${environment}".toString()
-                    body()
-                },
-            ])
-
-            script.withGitCdnAskPass { events << 'body' }
-
-            assertTrue(events.contains('resource:scripts/git_askpass.sh'))
-            assertTrue(events.contains('sh:Prepare Git HTTP credential helper'))
-            assertTrue(events.contains('credentials:github-bot-https'))
-            assertTrue('body must run while GIT_ASKPASS is active',
-                events.indexOf('credentials:github-bot-https') < events.indexOf('body'))
-            assertTrue('askpass script must be cleaned up',
-                events.contains('sh:Remove Git HTTP credential helper'))
-        }
-
-        @Test
-        void shouldSkipAskPassWhenCdnDisabled() {
-            def events = []
-            def script = loadScriptWithBindings([
-                env: [:],
-                writeFile: { Map args -> events << 'write' },
-                sh: { Map args -> events << 'sh' },
-                withCredentials: { List creds, Closure body -> events << 'credentials'; body() },
-                withEnv: { List environment, Closure body -> events << 'env'; body() },
-            ])
-
-            script.withGitCdnAskPass { events << 'body' }
-
-            assertEquals(['body'], events)
-        }
-
-        @Test
-        void shouldSkipAskPassWhenCdnEnabledWithoutHttpCredential() {
-            def events = []
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true', WORKSPACE: '/ws'],
-            ])
-
-            script.withGitCdnAskPass { events << 'body' }
-
-            assertEquals(['body'], events)
-        }
-
-        @Test
         void shouldRewriteGithubUrlAndUseHttpCredentialWhenCdnEnabled() {
             def scmArg = null
             def script = loadScriptWithBindings([
@@ -561,9 +500,12 @@ class TestComponent {
 
             script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git', 'master', ['PR:1'], 'github-bot-ssh')
 
-            assertTrue(events.contains('credentials:github-bot-https'))
-            assertTrue(events.contains('sshagent:[github-bot-ssh]'))
-            assertTrue(events.contains('sh:checkout'))
+            assertTrue("the cdn PAT must wrap the fetch: ${events}",
+                events.contains('credentials:github-bot-https'))
+            assertTrue("the SSH key must be loaded: ${events}",
+                events.contains('sshagent:[github-bot-ssh]'))
+            assertTrue("the checkout must run: ${events}",
+                events.contains('sh:Checkout and merge pull request(s) to target if exist'))
         }
     }
 
@@ -578,45 +520,40 @@ class TestComponent {
                 GIT_BROKER_ENABLED     : 'true',
                 GIT_BROKER_ORGS        : 'tidbcloud',
                 GIT_BROKER_REPOS       : 'pingcap-inc/enterprise-plugin',
+                GIT_BROKER_URL         : 'http://broker.example',
+                WORKSPACE              : '/ws',
             ] + overrides
         }
 
         /*
-         * Record the broker mint and the git-cdn askpass on top of the real
-         * prow.groovy, so the allowlist and the URL rewrite are the shipped
-         * implementations instead of a copy kept in this test.
+         * The real prow.groovy drives these checkouts, so the allowlist, the URL
+         * rewrite and the broker shell under test are the shipped ones. Only the
+         * Jenkins steps are recorded.
          */
         private static def scriptWithBroker(Map env, List events, Map scmArgs, List scripts = []) {
-            def prowBinding = new Binding()
-            prowBinding.setVariable('env', env)
-            final realProw = new GroovyShell(prowBinding).parse(
-                new File("libraries/tipipeline/vars/prow.groovy"))
-
-            def prowStub = new Expando()
-            prowStub.useBrokerCredentials = { Map refs -> realProw.useBrokerCredentials(refs) }
-            prowStub.brokerRepoSlug = { String url -> realProw.brokerRepoSlug(url) }
-            prowStub.gitCdnRewriteUrl = { String url -> realProw.gitCdnRewriteUrl(url) }
-            prowStub.gitCdnHttpCredentialsId = { realProw.gitCdnHttpCredentialsId() }
-            prowStub.withGitAskPassFromBroker = { Map cfg, Closure body ->
-                events << "mint:${cfg.repo}".toString()
-                body()
-            }
-            prowStub.withGitAskPass = { String credentialsId, Closure body ->
-                events << "askpass:${credentialsId}".toString()
-                body()
-            }
             return loadScriptWithBindings([
-                env     : env,
-                prow    : prowStub,
-                checkout: { Map args ->
+                env            : env,
+                checkout       : { Map args ->
                     events << 'checkout'
                     scmArgs.putAll(args)
                 },
-                sh      : { Map args ->
+                sh             : { Map args ->
                     events << "sh:${args.label}".toString()
-                    scripts << args.script.toString()
+                    if (args.script) {
+                        scripts << args.script.toString()
+                    }
                 },
+                libraryResource: { String path -> '#!/bin/sh\nexit 0\n' },
+                writeFile      : { Map args -> events << "write:${args.file}".toString() },
+                withEnv        : { List environment, Closure body -> body() },
             ])
+        }
+
+        /** The checkout shell, not the askpass chmod/cleanup that also runs sh. */
+        private static String checkoutShell(List scripts) {
+            final shell = scripts.find { it.contains('git fetch') }
+            assertNotNull("a checkout shell must be rendered: ${scripts}", shell)
+            return shell
         }
 
         @Test
@@ -629,12 +566,14 @@ class TestComponent {
             script.checkoutSingle('git@github.com:pingcap-inc/enterprise-plugin.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
-            assertEquals(['mint:pingcap-inc/enterprise-plugin', 'sh:Checkout with broker token'], events)
-            assertTrue('the checkout step must be bypassed for broker auth',
-                !events.contains('checkout'))
+            assertFalse('the checkout step must be bypassed for broker auth',
+                events.contains('checkout'))
+            assertTrue("the broker helper must be installed: ${events}",
+                events.contains('sh:Prepare Git HTTP credential helper (token broker)'))
             def remoteUrl = 'http://git-cdn.cache.svc:8000/pingcap-inc/enterprise-plugin.git'
-            assertTrue(scripts[0].contains("git fetch --force --prune --tags -- '${remoteUrl}'"))
-            assertTrue(scripts[0].contains("git checkout -f 'release-8.5'"))
+            assertTrue(checkoutShell(scripts).contains(
+                "git fetch --force --verbose --prune --prune-tags -- \"${remoteUrl}\""))
+            assertTrue(checkoutShell(scripts).contains('git checkout -f "release-8.5"'))
         }
 
         @Test
@@ -674,7 +613,11 @@ class TestComponent {
             script.checkoutSingle('git@github.com:pingcap-inc/tiflow.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
-            assertEquals(['mint:pingcap-inc/tiflow', 'sh:Checkout with broker token'], events)
+            assertFalse('the checkout step must be bypassed for broker auth',
+                events.contains('checkout'))
+            assertTrue(checkoutShell(scripts).contains(
+                'git fetch --force --verbose --prune --prune-tags -- ' +
+                    '"http://git-cdn.cache.svc:8000/pingcap-inc/tiflow.git"'))
         }
 
         @Test
@@ -713,9 +656,10 @@ class TestComponent {
             script.checkout('git@github.com:pingcap-inc/enterprise-plugin.git', 'plugin',
                     'release-8.5', 'build: bump Go | plugin=pr/259', 'github-bot-ssh')
 
-            assertEquals(['mint:pingcap-inc/enterprise-plugin', 'sh:Checkout with broker token'], events)
-            assertTrue(scripts[0].contains("git checkout -f 'origin/pr/259/head'"))
-            assertTrue(scripts[0].contains('refs/pull/*:refs/remotes/origin/pr/*'))
+            assertFalse('the checkout step must be bypassed for broker auth',
+                events.contains('checkout'))
+            assertTrue(checkoutShell(scripts).contains('git checkout -f "origin/pr/259/head"'))
+            assertTrue(checkoutShell(scripts).contains('refs/pull/*:refs/remotes/origin/pr/*'))
         }
 
         /**
@@ -734,9 +678,12 @@ class TestComponent {
             script.checkoutPRWithPreMerge('git@github.com:PingCAP-QE/tidb-test.git',
                     'master', ['PR:2829'], 'github-sre-bot-ssh')
 
-            assertEquals(['mint:PingCAP-QE/tidb-test', 'sh:checkout'], events)
-            assertTrue(scripts[0].contains('git checkout -f origin/master'))
-            assertTrue(scripts[0].contains('refs/pull/${prNumber}/head:refs/remotes/origin/pr/${prNumber}/head'))
+            assertFalse('the checkout step must be bypassed for broker auth',
+                events.contains('checkout'))
+            assertTrue(checkoutShell(scripts).contains('git checkout -f "origin/master"'))
+            assertTrue(checkoutShell(scripts).contains(
+                "'+refs/pull/2829/head:refs/remotes/origin/pr/2829/head'"))
+            assertTrue(checkoutShell(scripts).contains('git merge origin/pr/2829/head --no-edit --no-ff'))
         }
 
         /**
@@ -756,9 +703,9 @@ class TestComponent {
             script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git', 'master',
                     '4b492c4e16f1a647742f2e0e2ad7033246f8df10', 'github-sre-bot-ssh')
 
-            assertTrue(scripts[0].contains(
+            assertTrue(checkoutShell(scripts).contains(
                     "'+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/origin/pr/*'"))
-            assertFalse('a single quoted string is an invalid refspec for plain git', scripts[0].contains(
+            assertFalse('a single quoted string is an invalid refspec for plain git', checkoutShell(scripts).contains(
                     "'+refs/heads/*:refs/remotes/origin/* +refs/pull/*/head:refs/remotes/origin/pr/*'"))
         }
     }

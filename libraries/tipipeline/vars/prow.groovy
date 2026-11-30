@@ -271,10 +271,11 @@ def refsToSpec(refs, credentialsId = '', timeout = 5, withSubmodule = false, git
 //
 // Transport order, unchanged from the original `checkoutRefs`: token broker
 // first, then an explicit SSH credential, then git-cdn HTTP, then anonymous
-// HTTPS. `remoteUrl` is only ever set by these helpers, never by the caller, so
-// a spec cannot point the fetch at an arbitrary host.
+// HTTPS. A peer spec may carry its own `url`; the JOB_SPEC shape leaves it unset
+// and lets the helpers build one from org/repo, so both end up at one place.
 def checkoutSpec(Map spec) {
     final explicitCredentialsId = spec.credentialsId?.toString()?.trim() ?: ''
+    final explicitUrl = spec.url?.toString()?.trim() ?: ''
     final cdnEnabled = isGitCdnEnabled()
     final httpCredentialsId = gitCdnHttpCredentialsId()
     // A job that only passes an empty credentialsId can still have private
@@ -290,9 +291,9 @@ def checkoutSpec(Map spec) {
     // GCP where agents talk to GitHub directly) and only swap the credential
     // source, so the checkout cache keys and CDN behaviour stay identical.
     if (useBrokerCredentials(spec)) {
-        final remoteUrl = cdnEnabled
-            ? "git@github.com:${spec.org}/${spec.repo}.git"
-            : publicRemoteUrl(spec, spec.gitBaseUrl)
+        final remoteUrl = explicitUrl ?: (cdnEnabled
+            ? "git@github.com:${spec.org}/${spec.repo}.git".toString()
+            : publicRemoteUrl(spec, spec.gitBaseUrl))
         withGitAskPassFromBroker([repo: "${spec.org}/${spec.repo}".toString(),
                                   allowedRepos: credentialAllowedRepos(spec)]) {
             _checkoutSpecImpl(spec + [remoteUrl: remoteUrl])
@@ -307,7 +308,7 @@ def checkoutSpec(Map spec) {
         if (explicitCredentialsId) {
             _checkoutSpecSsh(spec)
         } else {
-            _checkoutSpecImpl(spec + [remoteUrl: publicRemoteUrl(spec, spec.gitBaseUrl)])
+            _checkoutSpecImpl(spec + [remoteUrl: explicitUrl ?: publicRemoteUrl(spec, spec.gitBaseUrl)])
         }
     }
 
@@ -337,12 +338,100 @@ private def _checkoutSpecSsh(Map spec) {
         knownHost = knownHost.replaceFirst('/.*$', '')
     }
     knownHost = knownHost?.trim() ?: 'github.com'
+    final remoteUrl = spec.url?.toString()?.trim() ?: "git@${knownHost}:${spec.org}/${spec.repo}.git"
     sshagent(credentials: [spec.credentialsId]) {
         if (!isGitCdnEnabled() || knownHost != 'github.com') {
             seedSshHostKeys(knownHost)
         }
-        _checkoutSpecImpl(spec + [remoteUrl: "git@${knownHost}:${spec.org}/${spec.repo}.git"])
+        _checkoutSpecImpl(spec + [remoteUrl: remoteUrl])
     }
+}
+
+// ============================================================
+// Peer checkout (a dependency repository)
+// ============================================================
+// The peer-component checkouts in component.groovy used to build the GitSCM map
+// three times and the brokered plain-git script a fourth time. They describe
+// what they need as a spec now:
+//   url, branch, refspec, credentialsId, timeout
+//   (and, for the merge flows, fetch / checkout / merges)
+//
+// A repository with a token broker is fetched with plain git: the `checkout`
+// step always sends its own (empty) BasicAuth for an empty credentialsId and
+// never lets GIT_ASKPASS answer the 401, so the broker token could not reach
+// git-cdn. Everything else keeps the GitSCM checkout.
+def checkoutPeer(Map spec) {
+    final gitUrl = spec.url?.toString()?.trim()
+    if (!gitUrl) {
+        error('refusing to check out: the peer checkout spec carries no url')
+    }
+    final branch = spec.branch?.toString()?.trim()
+    if (!branch) {
+        error('refusing to check out: the peer checkout spec carries no branch')
+    }
+    final cdnUrl = gitCdnRewriteUrl(gitUrl)
+    if (brokerRepoSlug(gitUrl)) {
+        // Derive org/repo from the repository URL (the broker policy and the
+        // credential scope are keyed by them), then point the fetch at the
+        // git-cdn URL: git-cdn forwards the BasicAuth the broker answers with.
+        return checkoutSpec(peerSpec([
+            url      : gitUrl,
+            // A caller may pass the refspecs as one space-separated string; the
+            // plain-git fetch needs each one as its own argument.
+            fetch    : (spec.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it },
+            checkout : branch,
+            localBranch: branch,
+            credentialsId: spec.credentialsId,
+            timeout  : spec.timeout,
+        ]) + [url: cdnUrl])
+    }
+    return checkout([
+        changelog: false,
+        poll     : true,
+        scm      : [
+            $class                           : 'GitSCM',
+            branches                         : [[name: branch]],
+            doGenerateSubmoduleConfigurations: false,
+            extensions                       : [
+                [$class: 'PruneStaleBranch'],
+                [$class: 'CleanBeforeCheckout'],
+                [$class: 'CloneOption', timeout: spec.timeout ?: 5],
+            ],
+            submoduleCfg     : [],
+            userRemoteConfigs: [[
+                credentialsId: (cdnUrl != gitUrl) ? gitCdnHttpCredentialsId() : (spec.credentialsId ?: ''),
+                refspec      : spec.refspec,
+                url          : cdnUrl,
+            ]]
+        ]
+    ])
+}
+
+// Normalise a peer checkout into the spec the checkout renderer understands.
+// `url` may be any transport; org/repo are derived from it when it names a
+// GitHub repository, and left empty otherwise (the credential authorises the
+// fetch, and the caller already supplied the url).
+def peerSpec(Map cfg) {
+    final url = cfg.url?.toString()?.trim()
+    if (!url) {
+        error('refusing to check out: the peer checkout spec carries no url')
+    }
+    final slug = githubRepoSlug(url)
+    final parts = slug ? slug.split('/') : []
+    return [
+        org          : parts.size() > 1 ? parts[0] : '',
+        repo         : parts.size() > 1 ? parts[1] : '',
+        url          : url,
+        gitBaseUrl   : cfg.gitBaseUrl ?: 'https://github.com',
+        credentialsId: cfg.credentialsId?.toString()?.trim() ?: '',
+        timeout      : cfg.timeout ?: 5,
+        fetch        : cfg.fetch ?: ['+refs/heads/*:refs/remotes/origin/*'],
+        checkout     : cfg.checkout,
+        localBranch  : cfg.localBranch,
+        merges       : cfg.merges ?: [],
+        submodules   : cfg.submodules ?: false,
+        bindToJob    : false,
+    ]
 }
 
 // Whether the repository should authenticate through the token broker.
@@ -448,11 +537,20 @@ def assertRefsMatchJob(refs) {
     }
 }
 
+// Render and run one repository checkout.
+//
+// Two shapes share this renderer, so the shell, the validation and the cache
+// maintenance exist once:
+//   refs — `refsToSpec` adapts JOB_SPEC: fetch the target branch and the pull
+//          request heads, check out the base commit, then pre-merge the pull
+//          request commits by sha.
+//   peer — `peerSpec` describes a dependency repository: fetch the requested
+//          refspecs, check out one reference, then merge what the caller listed
+//          (a pull request head, or the target branch of this job).
 def _checkoutSpecImpl(Map spec) {
-    // These values come from JOB_SPEC (or, for a peer component, from the PR
-    // title) and end up in a shell script. Reject anything that is not a git
-    // object name or a plain branch name so a crafted value cannot turn into
-    // shell syntax.
+    // These values come from JOB_SPEC or from the PR title and end up in a shell
+    // script. Reject anything that is not a git object name, a plain ref or a
+    // plain refspec so a crafted value cannot turn into shell syntax.
     final shaPattern = /^[0-9a-f]{7,40}$/
     final refPattern = /^[A-Za-z0-9._\/-]+$/
     // The organization and repository are interpolated into the remote URL and
@@ -460,23 +558,35 @@ def _checkoutSpecImpl(Map spec) {
     // this repository. Neither name may contain a separator, whitespace or any
     // other character that could point the fetch somewhere else.
     final namePattern = /^[A-Za-z0-9._-]+$/
+    // A refspec may carry the force '+', a wildcard and the ':' separator.
+    final refspecPattern = /^[A-Za-z0-9._\/*:+-]+$/
+
     final remoteUrl = spec.remoteUrl?.toString()?.trim()
     if (!remoteUrl) {
         error('refusing to check out: the checkout spec carries no remote url')
     }
-    if (!(spec.org?.toString()?.trim() ==~ namePattern)) {
+    // A peer spec whose url does not name a GitHub repository carries no
+    // org/repo; it is authorised by its credential instead, so only validate
+    // what is present.
+    final org = spec.org?.toString()?.trim()
+    if (org && !(org ==~ namePattern)) {
         error("refusing to check out: org '${spec.org}' is not a plain GitHub organization name")
     }
-    if (!(spec.repo?.toString()?.trim() ==~ namePattern)) {
+    final repo = spec.repo?.toString()?.trim()
+    if (repo && !(repo ==~ namePattern)) {
         error("refusing to check out: repo '${spec.repo}' is not a plain GitHub repository name")
     }
-    if (!(spec.base_sha?.trim() ==~ shaPattern)) {
+
+    final baseSha = spec.base_sha?.toString()?.trim()
+    if (baseSha && !(baseSha ==~ shaPattern)) {
         error("refusing to check out: base sha '${spec.base_sha}' is not a git object name")
     }
-    if (!(spec.base_ref?.trim() ==~ refPattern)) {
+    final baseRef = spec.base_ref?.toString()?.trim()
+    if (baseRef && !(baseRef ==~ refPattern)) {
         error("refusing to check out: base ref '${spec.base_ref}' is not a plain branch name")
     }
-    spec.pulls.each { pull ->
+    final pulls = spec.pulls ?: []
+    pulls.each { pull ->
         if (!(pull.sha?.trim() ==~ shaPattern)) {
             error("refusing to merge pull request #${pull.number}: '${pull.sha}' is not a git object name")
         }
@@ -489,15 +599,105 @@ def _checkoutSpecImpl(Map spec) {
         assertRefsMatchJob(spec)
     }
 
-    final remoteRefSpec = (
-        ["+refs/heads/${spec.base_ref}:refs/remotes/origin/${spec.base_ref}"] + (
-            (spec.pulls && spec.pulls.size() > 0) ? spec.pulls.collect {
-                "+refs/pull/${it.number}/head:refs/remotes/origin/pr/${it.number}/head"
-            }: []
-        )
-    ).join(' ')
+    // What to fetch: explicit refspecs when the caller supplied them, otherwise
+    // the JOB_SPEC shape (target branch plus the pull request heads).
+    final refSpecs = (spec.fetch ?: _defaultFetchRefSpecs(spec)).collect { it.toString().trim() }
+    refSpecs.each { refspec ->
+        if (!(refspec ==~ refspecPattern)) {
+            error("refusing to fetch '${refspec}': not a plain refspec")
+        }
+    }
 
-    final pullsSHAs = spec.pulls.collect { it.sha }.join(' ')
+    // What to check out. The JOB_SPEC shape checks out the base branch and then
+    // the base commit; a peer checks out exactly one reference, optionally as a
+    // local branch so a cached workspace keeps tracking it.
+    final checkout = (spec.checkout ?: (baseRef ? "origin/${baseRef}".toString() : ''))?.toString()?.trim()
+    final checkoutSha = (spec.checkoutSha ?: baseSha)?.toString()?.trim()
+    final localBranch = spec.localBranch?.toString()?.trim()
+    [checkout, localBranch].findAll { it }.each { ref ->
+        if (!(ref ==~ refPattern)) {
+            error("refusing to check out '${ref}': not a plain branch or ref name")
+        }
+    }
+    if (checkoutSha && !(checkoutSha ==~ shaPattern)) {
+        error("refusing to check out: '${checkoutSha}' is not a git object name")
+    }
+    if (!checkout && !localBranch) {
+        error('refusing to check out: the checkout spec carries no checkout target')
+    }
+
+    // Merges, in order. A `merges` entry carries the ref to merge and, when it
+    // was not fetched above, the refspec to fetch it with — from this remote, or
+    // from `remote` for a merge of another repository's branch. `mergeShas` are
+    // commits the fetch above already brought in (the JOB_SPEC pre-merge).
+    final merges = (spec.merges ?: []).collect { entry ->
+        final ref = entry.ref?.toString()?.trim()
+        if (!ref || !(ref ==~ refPattern)) {
+            error("refusing to merge '${entry.ref}': not a plain branch or ref name")
+        }
+        final refspec = entry.refspec?.toString()?.trim() ?: ''
+        if (refspec && !(refspec ==~ refspecPattern)) {
+            error("refusing to fetch '${refspec}': not a plain refspec")
+        }
+        [remote: entry.remote?.toString()?.trim() ?: '', refspec: refspec, ref: ref]
+    }
+    final mergeShas = (spec.mergeShas ?: pulls.collect { it.sha }).collect { it.toString().trim() }
+    mergeShas.each { sha ->
+        if (!(sha ==~ shaPattern)) {
+            error("refusing to merge '${sha}': not a git object name")
+        }
+    }
+    final timeout = spec.timeout ?: 5
+
+    final checkoutLines = localBranch
+        ? [
+            '# Prefer the fetched remote branch over a stale cached local branch.',
+            "if git show-ref --verify --quiet \"refs/remotes/origin/${localBranch}\"; then",
+            "    git checkout -B \"${localBranch}\" \"refs/remotes/origin/${localBranch}\"",
+            'else',
+            "    git checkout -f \"${localBranch}\"",
+            'fi',
+        ]
+        : ["git checkout -f \"${checkout}\""]
+    if (checkoutSha) {
+        checkoutLines << ''
+        checkoutLines << "echo \"🚧 Checkouting to base SHA:${checkoutSha}...\""
+        checkoutLines << "git checkout \"${checkoutSha}\""
+        checkoutLines << 'echo "✅ Checked. 🎉"'
+    }
+    final checkoutBlock = checkoutLines.collect { '        ' + it }.join('\n')
+
+    final mergeLines = []
+    if (mergeShas) {
+        final shas = mergeShas.join(' ')
+        mergeLines << '# merge the pull request commits onto the checked out base.'
+        mergeLines << "if [ -n \"${shas}\" ]; then"
+        mergeLines << "    echo \"🚧 Pre-merge heads of pull requests to base SHA:${checkoutSha ?: ''} ...\""
+        mergeLines << "    git merge --no-edit ${shas}"
+        mergeLines << ''
+        mergeLines << '    echo "🧾 Pre-merged result:"'
+        mergeLines << '    git rev-parse HEAD^{commit}'
+        mergeLines << '    git log -n 3 --oneline'
+        mergeLines << ''
+        mergeLines << '    echo "✅ Pre merged 🎉"'
+        mergeLines << 'fi'
+    }
+    merges.each { merge ->
+        if (merge.refspec) {
+            final remote = merge.remote ?: remoteUrl
+            mergeLines << "timeout \"${timeout}m\" git fetch --force --prune --prune-tags -- \"${remote}\" '${merge.refspec}'"
+        }
+        mergeLines << "echo \"🔀 Merge ${merge.ref}\""
+        mergeLines << "git merge ${merge.ref} --no-edit --no-ff || {"
+        mergeLines << '    echo "ERROR: Merge conflict detected. Exiting with error."'
+        mergeLines << '    exit 1'
+        mergeLines << '}'
+        mergeLines << 'echo "🧾 Merge result:"'
+        mergeLines << 'git rev-parse HEAD^{commit}'
+        mergeLines << 'git log -n 3 --oneline'
+    }
+    final mergeBlock = mergeLines.collect { '        ' + it }.join('\n')
+
     sh label: 'Checkout and merge pull request(s) to target if exist', script: """#!/usr/bin/env bash
         set -e
         git --version
@@ -516,33 +716,17 @@ def _checkoutSpecImpl(Map spec) {
         # These refs keep old PR commits reachable and make the cached .git grow run by run.
         git for-each-ref --format='%(refname)' 'refs/remotes/origin/pr/' | xargs -r -n 1 -I {} git update-ref -d "{}" || true
 
-        # fetch pull requests and target branch.
-        # remoteRefSpec and pullsSHAs are whitespace-separated lists and are
-        # word-split on purpose; every entry was validated as a ref/object name.
-        timeout "${spec.timeout}m" git fetch --force --verbose --prune --prune-tags -- "${remoteUrl}" ${remoteRefSpec}
+        # fetch the requested refspecs. Each one is quoted: an unquoted wildcard
+        # would be expanded by the shell against the workspace.
+        timeout "${timeout}m" git fetch --force --verbose --prune --prune-tags -- "${remoteUrl}" ${refSpecs.collect { "'${it}'" }.join(' ')}
 
-        # checkout to refs.base_sha
-        git checkout -f "origin/${spec.base_ref}"
-
-        echo "🚧 Checkouting to base SHA:${spec.base_sha}..."
-        git checkout "${spec.base_sha}"
-        echo "✅ Checked. 🎉"
+${checkoutBlock}
 
         echo "🧾 HEAD info:"
         git rev-parse HEAD^{commit}
         git log -n 3 --oneline
 
-        # merge pull requests to base if exist.
-        if [ -n "${pullsSHAs}" ]; then
-            echo "🚧 Pre-merge heads of pull requests to base SHA: ${spec.base_sha} ..."
-            git merge --no-edit ${pullsSHAs}
-
-            echo "🧾 Pre-merged result:"
-            git rev-parse HEAD^{commit}
-            git log -n 3 --oneline
-
-            echo "✅ Pre merged 🎉"
-        fi
+${mergeBlock}
 
         git clean -ffdx
 
@@ -577,6 +761,13 @@ def _checkoutSpecImpl(Map spec) {
     if (spec.submodules) {
         updateSubmodules(spec)
     }
+}
+
+private List _defaultFetchRefSpecs(Map spec) {
+    return ["+refs/heads/${spec.base_ref}:refs/remotes/origin/${spec.base_ref}".toString()] +
+        (spec.pulls ?: []).collect {
+            "+refs/pull/${it.number}/head:refs/remotes/origin/pr/${it.number}/head".toString()
+        }
 }
 
 /*
