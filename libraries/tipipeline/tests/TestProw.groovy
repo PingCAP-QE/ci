@@ -957,9 +957,9 @@ class TestProw {
                  rc: 0, out: 'bot-user\n'],
                 [prompt: "Password for 'https://x-access-token@github.com/org/repo.git': ",
                  rc: 0, out: 'bot-password\n'],
-                [prompt: "Username for 'http://git-cdn.cache.svc:8000': ",
+                [prompt: "Username for 'https://git-cdn-qcloud.pingcap.net': ",
                  rc: 0, out: 'bot-user\n'],
-                [prompt: "Password for 'http://x-access-token@git-cdn.cache.svc:8000/org/repo.git': ",
+                [prompt: "Password for 'https://x-access-token@git-cdn-qcloud.pingcap.net/org/repo.git': ",
                  rc: 0, out: 'bot-password\n'],
                 [prompt: "Password for 'ssh://git@github.com/org/repo.git': ",
                  rc: 0, out: 'bot-password\n'],
@@ -967,6 +967,12 @@ class TestProw {
                  rc: 0, out: 'bot-password\n'],
                 [prompt: "Password for 'https://GitHub.com/org/repo.git': ",
                  rc: 0, out: 'bot-password\n'],
+                // The plaintext git-cdn host and any plaintext scheme are
+                // retired: the credential must not go out over HTTP again.
+                [prompt: "Username for 'http://git-cdn.cache.svc:8000': ",
+                 rc: 1, out: ''],
+                [prompt: "Password for 'http://x-access-token@git-cdn-qcloud.pingcap.net/org/repo.git': ",
+                 rc: 1, out: ''],
                 // A PR-controlled .gitmodules can point a submodule at any of
                 // these hosts; none of them may receive the bot credential.
                 [prompt: "Password for 'https://evil.example/org/repo.git': ",

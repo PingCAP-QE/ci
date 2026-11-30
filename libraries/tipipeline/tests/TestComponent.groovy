@@ -532,6 +532,37 @@ class TestComponent {
             assertEquals('git@gitlab.example.com:foo/bar.git', remote.url)
             assertEquals('some-ssh-cred', remote.credentialsId)
         }
+
+        /**
+         * Organizations that are not brokered keep the git-cdn askpass helper
+         * and the SSH agent, so pinned-PR checkouts there must not change.
+         */
+        @Test
+        void shouldKeepTheCdnHelperAndSshAgentOnThePatPathForPinnedPr() {
+            def events = []
+            def script = loadScriptWithBindings([
+                env        : [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
+                libraryResource: { String path -> 'askpass helper' },
+                writeFile  : { Map args -> },
+                usernamePassword: { Map args -> args },
+                sh         : { Map args -> events << "sh:${args.label}".toString() },
+                withCredentials: { List creds, Closure body ->
+                    events << "credentials:${creds[0].credentialsId}".toString()
+                    body()
+                },
+                withEnv    : { List environment, Closure body -> body() },
+                sshagent   : { Map args, Closure body ->
+                    events << "sshagent:${args.credentials}".toString()
+                    body()
+                },
+            ])
+
+            script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git', 'master', ['PR:1'], 'github-bot-ssh')
+
+            assertTrue(events.contains('credentials:github-bot-https'))
+            assertTrue(events.contains('sshagent:[github-bot-ssh]'))
+            assertTrue(events.contains('sh:checkout'))
+        }
     }
 
     // ============================================================
@@ -687,6 +718,50 @@ class TestComponent {
             assertEquals(['mint:pingcap-inc/enterprise-plugin', 'sh:Checkout with broker token'], events)
             assertTrue(scripts[0].contains("git checkout -f 'origin/pr/259/head'"))
             assertTrue(scripts[0].contains('refs/pull/*:refs/remotes/origin/pr/*'))
+        }
+
+        /**
+         * The `pr/<N>` path used to be the only credential consumer that relied
+         * on the git-cdn PAT. Once that PAT is gone, a pinned tidb-test PR has
+         * to mint its token like every other brokered checkout.
+         */
+        @Test
+        void shouldMintForPinnedPrCheckout() {
+            def events = []
+            def scmArgs = [:]
+            def scripts = []
+            def script = scriptWithBroker(
+                    brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events, scmArgs, scripts)
+
+            script.checkoutPRWithPreMerge('git@github.com:PingCAP-QE/tidb-test.git',
+                    'master', ['PR:2829'], 'github-sre-bot-ssh')
+
+            assertEquals(['mint:PingCAP-QE/tidb-test', 'sh:checkout'], events)
+            assertTrue(scripts[0].contains('git checkout -f origin/master'))
+            assertTrue(scripts[0].contains('refs/pull/${prNumber}/head:refs/remotes/origin/pr/${prNumber}/head'))
+        }
+
+        /**
+         * `checkoutSingle` with a 40-character commit asks for two refspecs. The
+         * broker fetch is plain git, which does not split a refspec string the
+         * way the Jenkins `checkout` step does, so each one needs its own
+         * argument.
+         */
+        @Test
+        void shouldPassEachRefspecAsItsOwnFetchArgument() {
+            def events = []
+            def scmArgs = [:]
+            def scripts = []
+            def script = scriptWithBroker(
+                    brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events, scmArgs, scripts)
+
+            script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git', 'master',
+                    '4b492c4e16f1a647742f2e0e2ad7033246f8df10', 'github-sre-bot-ssh')
+
+            assertTrue(scripts[0].contains(
+                    "'+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/origin/pr/*'"))
+            assertFalse('a single quoted string is an invalid refspec for plain git', scripts[0].contains(
+                    "'+refs/heads/*:refs/remotes/origin/* +refs/pull/*/head:refs/remotes/origin/pr/*'"))
         }
     }
 
