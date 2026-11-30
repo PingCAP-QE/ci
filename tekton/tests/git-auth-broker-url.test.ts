@@ -1,4 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1.0.11";
+import { expandGlobSync } from "jsr:@std/fs@1.0.19/expand-glob";
 import { load, root } from "./trigger-test-utils.ts";
 
 // The GitHub token broker URL is an environment fact, not a pipeline fact. It
@@ -71,44 +72,56 @@ Deno.test("no task, pipeline or step action defaults the broker URL", () => {
   }
 });
 
-Deno.test("linux trigger templates forward the broker URL from their params", () => {
-  for (const name of LINUX_TEMPLATES) {
-    const path = `tekton/v1/triggers/templates/_/${name}.yaml`;
-    const doc = load<Doc>(path);
+Deno.test("every linux PipelineRun in every trigger template forwards the broker URL", () => {
+  // Scan all templates, not just the shared `_/` set: per-owner overrides live
+  // under `pingcap/` and `tikv/` and one of them (`pingcap/ctl`) renders the
+  // linux pipeline for darwin targets, so a name-based scan of `_/` misses it.
+  let linuxRuns = 0;
+  const templatesDir = new URL("tekton/v1/triggers/templates/", root);
+  for (const entry of expandGlobSync("**/*.yaml", {
+    root: templatesDir.pathname,
+    exclude: ["**/kustomization.yaml"],
+  })) {
+    const base = templatesDir.pathname.replace(/\/?$/, "/");
+    const rel = entry.path.startsWith(base)
+      ? entry.path.slice(base.length)
+      : entry.path.replace(/^.*templates\//, "");
+    const doc = load<Doc>(`tekton/v1/triggers/templates/${rel}`);
     const declared = (doc.spec?.params ?? []).find(
       (p) => p.name === "git-auth-broker-url",
     );
-    assert(declared, `${path} must declare the git-auth-broker-url param`);
-    assertEquals(
-      declared?.default,
-      undefined,
-      `${path}: the template must not default it either`,
-    );
-
     const runs = (doc.spec as {
       resourcetemplates?: {
         kind?: string;
         spec?: { pipelineRef?: { name?: string }; params?: Param[] };
       }[];
     })?.resourcetemplates ?? [];
-    let linuxRuns = 0;
-    for (const item of runs) {
-      if (item.kind !== "PipelineRun") continue;
-      const pipeline = item.spec?.pipelineRef?.name ?? "";
+    for (const run of runs) {
+      if (run.kind !== "PipelineRun") continue;
+      const pipeline = run.spec?.pipelineRef?.name ?? "";
       // The darwin pipeline has no broker params at all.
       if (pipeline.includes("darwin")) continue;
       linuxRuns += 1;
-      const passed = (item.spec?.params ?? []).find(
+      assert(
+        declared,
+        `tekton/v1/triggers/templates/${rel} renders ${pipeline} but does not declare git-auth-broker-url`,
+      );
+      assertEquals(
+        declared?.default,
+        undefined,
+        `tekton/v1/triggers/templates/${rel}: the template must not default git-auth-broker-url`,
+      );
+      const passed = (run.spec?.params ?? []).find(
         (p) => p.name === "git-auth-broker-url",
       );
       assertEquals(
         passed?.value,
         "$(tt.params.git-auth-broker-url)",
-        `${path}: the ${pipeline} PipelineRun must pass git-auth-broker-url through`,
+        `tekton/v1/triggers/templates/${rel}: the ${pipeline} PipelineRun must pass git-auth-broker-url through`,
       );
     }
-    assert(linuxRuns > 0, `${path}: expected at least one linux PipelineRun`);
   }
+  assert(linuxRuns > 0, "expected at least one linux PipelineRun");
 });
 
 Deno.test("every GCP build binding sets the gateway URL", () => {
