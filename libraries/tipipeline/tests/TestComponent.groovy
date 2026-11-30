@@ -20,11 +20,13 @@ class TestComponent {
     private static def loadScriptWithBindings(Map steps = [:]) {
         def binding = new Binding()
         // Default library-var stubs: the scripts may call into other vars even when
-        // the test is not about them. Broker auth stays off unless a test opts in.
-        def prowStub = new Expando()
-        prowStub.useBrokerCredentials = { Map refs -> false }
-        prowStub.withGitAskPassFromBroker = { Map cfg, Closure body -> body() }
-        binding.setVariable('prow', prowStub)
+        // the test is not about them. `prow` is the real script, not an Expando, so
+        // the delegation this file relies on (git-cdn rewrite, askpass helper,
+        // broker allowlist) is exercised instead of stubbed away. Broker auth stays
+        // off unless a test opts in through env; a test that needs to record the
+        // broker call still passes its own `prow`.
+        binding.setVariable('prow', new GroovyShell(binding).parse(
+            new File("libraries/tipipeline/vars/prow.groovy")))
         steps.each { name, value -> binding.setVariable(name, value) }
         new GroovyShell(binding).parse(
             new File("libraries/tipipeline/vars/component.groovy"))
@@ -580,31 +582,27 @@ class TestComponent {
         }
 
         /*
-         * Mirror prow.useBrokerCredentials / prow.withGitAskPassFromBroker so the
-         * component helpers can be exercised without the Jenkins library loader.
+         * Record the broker mint and the git-cdn askpass on top of the real
+         * prow.groovy, so the allowlist and the URL rewrite are the shipped
+         * implementations instead of a copy kept in this test.
          */
         private static def scriptWithBroker(Map env, List events, Map scmArgs, List scripts = []) {
+            def prowBinding = new Binding()
+            prowBinding.setVariable('env', env)
+            final realProw = new GroovyShell(prowBinding).parse(
+                new File("libraries/tipipeline/vars/prow.groovy"))
+
             def prowStub = new Expando()
-            prowStub.useBrokerCredentials = { Map refs ->
-                if (!env.GIT_BROKER_ENABLED?.toString()?.toBoolean()) {
-                    return false
-                }
-                def org = refs.org?.toString()?.toLowerCase()
-                def orgs = (env.GIT_BROKER_ORGS ?: 'tidbcloud').toString()
-                        .split(',').collect { it.trim().toLowerCase() }.findAll { it }
-                if (orgs.contains(org)) {
-                    return true
-                }
-                if (!refs.repo) {
-                    return false
-                }
-                def slug = "${org}/${refs.repo}".toString()
-                def repos = (env.GIT_BROKER_REPOS ?: '').toString()
-                        .split(',').collect { it.trim().toLowerCase() }.findAll { it }
-                return repos.any { it == slug || it == "${org}/*".toString() }
-            }
+            prowStub.useBrokerCredentials = { Map refs -> realProw.useBrokerCredentials(refs) }
+            prowStub.brokerRepoSlug = { String url -> realProw.brokerRepoSlug(url) }
+            prowStub.gitCdnRewriteUrl = { String url -> realProw.gitCdnRewriteUrl(url) }
+            prowStub.gitCdnHttpCredentialsId = { realProw.gitCdnHttpCredentialsId() }
             prowStub.withGitAskPassFromBroker = { Map cfg, Closure body ->
                 events << "mint:${cfg.repo}".toString()
+                body()
+            }
+            prowStub.withGitAskPass = { String credentialsId, Closure body ->
+                events << "askpass:${credentialsId}".toString()
                 body()
             }
             return loadScriptWithBindings([
