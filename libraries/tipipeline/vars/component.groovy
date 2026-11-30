@@ -368,20 +368,34 @@ def checkout(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunk
 
 def checkoutV2(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunkBranch="master", timeout=5) {
     def componentBranch = computeBranchFromPR(component, prTargetBranch, prTitle,  trunkBranch)
-    def pluginSpec = "+refs/heads/$prTargetBranch:refs/remotes/origin/$prTargetBranch"
-    // transfer plugin branch from pr/28 to origin/pr/28/head
+    // Fetch what is actually checked out. Fetching only the target branch was
+    // not enough: the PR title can pin another branch (or a tag, or a commit),
+    // and the checkout then asked for a reference that was never fetched.
+    def fetch
     if (componentBranch.startsWith("pr/")) {
         def prId = componentBranch.substring(3)
-        pluginSpec += " +refs/pull/$prId/head:refs/remotes/origin/pr/$prId/head"
-        componentBranch = "origin/${componentBranch}/head"
+        fetch = ["+refs/heads/${prTargetBranch}:refs/remotes/origin/${prTargetBranch}".toString(),
+                 "+refs/pull/${prId}/head:refs/remotes/origin/pr/${prId}/head".toString()]
+        componentBranch = "origin/pr/${prId}/head"
+    } else if (componentBranch == prTargetBranch) {
+        fetch = ["+refs/heads/${prTargetBranch}:refs/remotes/origin/${prTargetBranch}".toString()]
+    } else if (componentBranch ==~ /^[0-9a-f]{40}$/) {
+        // A pinned commit: the object has to be reachable from a fetched ref.
+        fetch = ['+refs/heads/*:refs/remotes/origin/*'.toString(),
+                 '+refs/pull/*/head:refs/remotes/origin/pr/*'.toString()]
+    } else {
+        // A pinned branch or tag: fetch every branch and let git follow the
+        // tags reachable from them, instead of guessing whether the name is a
+        // branch (a missing `refs/heads/<tag>` would fail the whole fetch).
+        fetch = ['+refs/heads/*:refs/remotes/origin/*'.toString()]
     }
     println(gitUrl)
-    println(pluginSpec)
+    println(fetch)
 
     return prow.checkoutPeer([
         url          : gitUrl,
+        fetch        : fetch,
         branch       : componentBranch,
-        refspec      : pluginSpec,
         credentialsId: credentialsId,
         timeout      : timeout,
     ])

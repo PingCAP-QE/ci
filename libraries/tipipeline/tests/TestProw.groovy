@@ -1266,32 +1266,55 @@ class TestProw {
         }
 
         @Test
-        void shouldCheckOutOneReferenceWithTheGitPlugin() {
-            def scmArgs = null
-            def script = loadProw(checkout: { Map args -> scmArgs = args })
+        void shouldCheckOutOneReferenceWithTheSharedShell() {
+            def events = []
+            def shCalls = []
+            def script = loadProw(
+                env     : [:],
+                sshagent: { Map args, Closure body ->
+                    events << "sshagent:${args.credentials}".toString()
+                    body()
+                },
+                sh      : { Map args -> shCalls << args })
 
             script.checkoutPeer(spec())
 
-            def scm = scmArgs.scm
-            assertEquals([[name: 'release-8.5']], scm.branches)
-            assertEquals('+refs/heads/*:refs/remotes/origin/*', scm.userRemoteConfigs[0].refspec)
-            assertEquals('git@github.com:PingCAP-QE/tidb-test.git', scm.userRemoteConfigs[0].url)
-            assertEquals('github-sre-bot-ssh', scm.userRemoteConfigs[0].credentialsId)
-            assertEquals(7, scm.extensions.find { it['$class'] == 'CloneOption' }.timeout)
+            assertEquals(['sshagent:[github-sre-bot-ssh]'], events)
+            final shell = shCalls.find {
+                it.label == 'Checkout and merge pull request(s) to target if exist'
+            }.script
+            assertTrue(shell.contains('git config remote.origin.url "git@github.com:PingCAP-QE/tidb-test.git"'))
+            assertTrue(shell.contains("'+refs/heads/*:refs/remotes/origin/*'"))
+            assertTrue(shell.contains('git checkout -B "release-8.5" "refs/remotes/origin/release-8.5"'))
+            assertTrue(shell.contains('timeout "7m" git fetch'))
         }
 
         @Test
-        void shouldPointTheCheckoutAtTheCdnAndBindItsCredential() {
-            def scmArgs = null
+        void shouldUseTheCdnCredentialWhenTheUrlIsRewritten() {
+            def events = []
+            def shCalls = []
             def script = loadProw(
-                env: [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https'],
-                checkout: { Map args -> scmArgs = args })
+                env             : [GIT_CDN_ENABLED        : 'true',
+                                   GIT_HTTP_CREDENTIALS_ID: 'github-bot-https',
+                                   WORKSPACE              : '/ws'],
+                libraryResource : { String path -> '#!/bin/sh\nexit 0\n' },
+                writeFile       : { Map args -> events << "write:${args.file}".toString() },
+                usernamePassword: { Map args -> args },
+                withCredentials : { List creds, Closure body ->
+                    events << "credentials:${creds[0].credentialsId}".toString()
+                    body()
+                },
+                withEnv         : { List environment, Closure body -> body() },
+                sh              : { Map args -> shCalls << args })
 
             script.checkoutPeer(spec())
 
-            def remote = scmArgs.scm.userRemoteConfigs[0]
-            assertEquals('http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git', remote.url)
-            assertEquals('github-bot-https', remote.credentialsId)
+            assertEquals('credentials:github-bot-https', events[1])
+            final shell = shCalls.find {
+                it.label == 'Checkout and merge pull request(s) to target if exist'
+            }.script
+            assertTrue(shell.contains(
+                'git config remote.origin.url "http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git"'))
         }
 
         @Test
@@ -1346,6 +1369,40 @@ class TestProw {
                         expected.message.contains('refusing'))
                 }
                 assertFalse("${testCase.name}: no shell may run", ranShell)
+            }
+        }
+
+        @Test
+        void shouldAcceptAFetchList() {
+            def shCalls = []
+            def script = loadProw(sh: { Map args -> shCalls << args })
+
+            script.checkoutPeer([url          : 'git@github.com:PingCAP-QE/tidb-test.git',
+                                 fetch        : ['+refs/heads/*:refs/remotes/origin/*',
+                                                 '+refs/pull/*/head:refs/remotes/origin/pr/*'],
+                                 branch       : '4b492c4e16f1a647742f2e0e2ad7033246f8df10',
+                                 credentialsId: '',
+                                 timeout      : 5])
+
+            final shell = shCalls.find {
+                it.label == 'Checkout and merge pull request(s) to target if exist'
+            }.script
+            assertTrue(shell.contains(
+                "'+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/origin/pr/*'"))
+            assertTrue(shell.contains('git checkout -f "4b492c4e16f1a647742f2e0e2ad7033246f8df10"'))
+        }
+
+        @Test
+        void shouldRefuseAPeerSpecWithoutARefspec() {
+            def script = loadProw(
+                checkout: { Map args -> },
+                error: { String message -> throw new IllegalStateException(message) })
+
+            try {
+                script.checkoutPeer([url: 'git@github.com:o/r.git', branch: 'main'])
+                fail('expected a spec without a refspec to be refused')
+            } catch (IllegalStateException expected) {
+                assertTrue(expected.message.contains('carries no refspec'))
             }
         }
 

@@ -353,13 +353,8 @@ private def _checkoutSpecSsh(Map spec) {
 // The peer-component checkouts in component.groovy used to build the GitSCM map
 // three times and the brokered plain-git script a fourth time. They describe
 // what they need as a spec now:
-//   url, branch, refspec, credentialsId, timeout
-//   (and, for the merge flows, fetch / checkout / merges)
-//
-// A repository with a token broker is fetched with plain git: the `checkout`
-// step always sends its own (empty) BasicAuth for an empty credentialsId and
-// never lets GIT_ASKPASS answer the 401, so the broker token could not reach
-// git-cdn. Everything else keeps the GitSCM checkout.
+//   url, branch, refspec (or fetch), credentialsId, timeout
+// and the same renderer as the JOB_SPEC path checks it out.
 def checkoutPeer(Map spec) {
     final gitUrl = spec.url?.toString()?.trim()
     if (!gitUrl) {
@@ -369,42 +364,30 @@ def checkoutPeer(Map spec) {
     if (!branch) {
         error('refusing to check out: the peer checkout spec carries no branch')
     }
-    final cdnUrl = gitCdnRewriteUrl(gitUrl)
-    if (brokerRepoSlug(gitUrl)) {
-        // Derive org/repo from the repository URL (the broker policy and the
-        // credential scope are keyed by them), then point the fetch at the
-        // git-cdn URL: git-cdn forwards the BasicAuth the broker answers with.
-        return checkoutSpec(peerSpec([
-            url      : gitUrl,
-            // A caller may pass the refspecs as one space-separated string; the
-            // plain-git fetch needs each one as its own argument.
-            fetch    : (spec.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it },
-            checkout : branch,
-            localBranch: branch,
-            credentialsId: spec.credentialsId,
-            timeout  : spec.timeout,
-        ]) + [url: cdnUrl])
+    // A caller may pass the refspecs as one space-separated string or as a list;
+    // the renderer needs each one as its own argument.
+    final refspecs = spec.fetch
+        ? spec.fetch.collect { it.toString().trim() }
+        : (spec.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it }
+    if (!refspecs) {
+        error('refusing to check out: the peer checkout spec carries no refspec')
     }
-    return checkout([
-        changelog: false,
-        poll     : true,
-        scm      : [
-            $class                           : 'GitSCM',
-            branches                         : [[name: branch]],
-            doGenerateSubmoduleConfigurations: false,
-            extensions                       : [
-                [$class: 'PruneStaleBranch'],
-                [$class: 'CleanBeforeCheckout'],
-                [$class: 'CloneOption', timeout: spec.timeout ?: 5],
-            ],
-            submoduleCfg     : [],
-            userRemoteConfigs: [[
-                credentialsId: (cdnUrl != gitUrl) ? gitCdnHttpCredentialsId() : (spec.credentialsId ?: ''),
-                refspec      : spec.refspec,
-                url          : cdnUrl,
-            ]]
-        ]
+    final cdnUrl = gitCdnRewriteUrl(gitUrl)
+    // git-cdn answers over HTTPS, so the credential that can answer its 401 is
+    // the HTTP PAT, not the SSH key. A broker token (if the repository has one)
+    // wins over both.
+    final rewritten = cdnUrl != gitUrl
+    final peer = peerSpec([
+        url          : gitUrl,
+        fetch        : refspecs,
+        checkout     : branch,
+        localBranch  : branch,
+        credentialsId: rewritten ? '' : (spec.credentialsId ?: ''),
+        timeout      : spec.timeout,
     ])
+    // Derive org/repo from the repository URL (the broker policy and the
+    // credential scope are keyed by them), then fetch the git-cdn URL.
+    return checkoutSpec(peer + [url: cdnUrl])
 }
 
 // Normalise a peer checkout into the spec the checkout renderer understands.
