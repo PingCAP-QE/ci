@@ -12,8 +12,11 @@ readonly -a ALLOWED_PINGCAP_HOSTS=(
     "cla.pingcap.net"
     "internal2-do.pingcap.net"
     # git-cdn behind the in-cluster gateway: the Jenkins credential helpers have
-    # to allow-list the host, so every change touching them names it.
+    # to allow-list the host, so every change touching them names it. The name
+    # carries the cluster (`-qcloud`, `-gcp`); both are listed because the shared
+    # library runs on both.
     "git-cdn-qcloud.pingcap.net"
+    "git-cdn-gcp.pingcap.net"
     # The in-cluster GitHub token broker on GCP: Tekton trigger bindings name it
     # as the per-environment broker URL, so any change touching them names it.
     "github-token-broker-gcp.pingcap.net"
