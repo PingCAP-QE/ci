@@ -343,30 +343,6 @@ private String resolveBranchToken(String value, String prTargetBranch, String re
 }
 
 // ============================================================
-// Git CDN / token broker
-// ============================================================
-// The git-cdn switch and the broker allowlist are process-wide, so the logic
-// lives in prow.groovy and this file only forwards to it. One set of env vars
-// (GIT_CDN_ENABLED, GIT_HTTP_CREDENTIALS_ID, GIT_BROKER_*) then migrates the
-// main checkout and the peer-component checkouts together, and the askpass
-// helper cannot drift between the two paths.
-// See prow.withGitAskPass and ee-ops docs/git-cdn-jenkins-auth.md.
-def withGitAskPass(String credentialsId, Closure body) {
-    prow.withGitAskPass(credentialsId, body)
-}
-
-// Run a git checkout body with the git-cdn HTTP credential helper installed
-// when the Jenkins instance routes GitHub URLs through git-cdn.
-def withGitCdnAskPass(Closure body) {
-    final httpCredentialsId = prow.gitCdnHttpCredentialsId()
-    if (httpCredentialsId) {
-        prow.withGitAskPass(httpCredentialsId, body)
-    } else {
-        body()
-    }
-}
-
-// ============================================================
 // Checkout
 // ============================================================
 // checkout component src from git repo.
@@ -481,155 +457,59 @@ def checkoutSingle(gitUrl, prTargetBranch, branchOrCommit, credentialsId, timeou
 }
 
 def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList, credentialsId) {
-    // Same as checkoutWithMergeBase: the target branch is interpolated into the
-    // shell (`git checkout -f origin/${prTargetBranch}`), so validate it first.
+    // The target branch is a refspec and a checkout target in the shared shell,
+    // so apply the same grammar check the checkout uses.
     validateBranchToken('prTargetBranch', prTargetBranch)
-    // A private component pinned in a PR title used to authenticate with the
-    // git-cdn PAT. Instances that retired that PAT set no HTTP credential, so
-    // this path would fetch without any credential at all; a brokered
-    // repository therefore mints its token the same way the other checkouts do.
-    final brokerRepo = prow.brokerRepoSlug(gitUrl)
-    final checkoutPrs = {
-        sh(label: 'checkout', script: """#!/usr/bin/env bash
-            set -e
-            git --version
-            git init
-            git rev-parse --resolve-git-dir .git
-
-            # Configure git to enable non-interactive operation
-            git config --global user.email "ti-chi-bot@ci" && git config --global user.name "TiChiBot"
-            # Add the original repository as a remote if it hasn't been added
-            git config remote.origin.url ${gitUrl}
-            git config core.sparsecheckout true
-
-            # reset & clean
-            git reset --hard
-            git clean -ffdx
-
-            # fetch and checkout target branch
-            refSpec="+refs/heads/${prTargetBranch}:refs/remotes/origin/${prTargetBranch}"
-            git fetch --force --verbose --prune --prune-tags -- ${gitUrl} \${refSpec}
-            git checkout -f origin/${prTargetBranch}
-            echo "🧾 HEAD info:"
-            git rev-parse HEAD^{commit}
-            git log -n 3 --oneline
-
-            # iterate over tidbTestRefsList, then checkout pr and merge into base branch
-            for ref in ${tidbTestRefsList}; do
-                echo "🔍 fetch \${ref} and merge into ${prTargetBranch} branch"
-                prNumber=\$(echo "\${ref}" | sed 's/[^0-9]*//g')
-                refSpec="+refs/pull/\${prNumber}/head:refs/remotes/origin/pr/\${prNumber}/head"
-                git fetch --force --verbose --prune --prune-tags -- ${gitUrl} \${refSpec}
-
-                # Merge the PR into the target branch
-                # --no-edit uses the default commit message without launching an editor
-                # If there is a merge conflict, the "||" part will execute
-                echo "🔀 Merge \${ref} into ${prTargetBranch}"
-                git merge  origin/pr/\${prNumber}/head --no-edit --no-ff || {
-                    echo "ERROR: Merge conflict detected. Exiting with error."
-                    exit 1
-                }
-
-                echo "🧾 Merge result:"
-                git rev-parse HEAD^{commit}
-                git log -n 3 --oneline
-                echo "✅ Merge pr/\${prNumber} to base branch 🎉"
-            done
-
-            git clean -ffdx
-            git rev-parse --show-toplevel
-            git status -s .
-
-            echo "✅ ~~~~~ All done. ~~~~~~"
-            """
-        )
+    // One merge per pinned pull request. Each entry brings its own refspec: the
+    // fetch above only brings the target branch, and a pinned PR has to be
+    // fetched and merged onto it.
+    final merges = tidbTestRefsList.collect { ref ->
+        final prNumber = ref.toString().replaceAll(/[^0-9]/, '')
+        println("🔍 fetch PR:${ref} and merge into ${prTargetBranch} branch")
+        return [
+            refspec: "+refs/pull/${prNumber}/head:refs/remotes/origin/pr/${prNumber}/head".toString(),
+            ref    : "origin/pr/${prNumber}/head".toString(),
+        ]
     }
-    if (brokerRepo) {
-        return prow.withGitAskPassFromBroker([repo: brokerRepo]) {
-            checkoutPrs()
-        }
-    }
-    withGitCdnAskPass {
-        sshagent(credentials: [credentialsId]) {
-            sh label: 'Know hosts', script: """#!/usr/bin/env bash
-                [ -d ~/.ssh ] || mkdir ~/.ssh && chmod 0700 ~/.ssh
-                ssh-keyscan -t rsa,ecdsa,ed25519 github.com >> ~/.ssh/known_hosts
-            """
-            checkoutPrs()
-        }
-    }
+    return prow.checkoutSpec(prow.peerSpec([
+        url          : gitUrl,
+        fetch        : ["+refs/heads/${prTargetBranch}:refs/remotes/origin/${prTargetBranch}".toString()],
+        checkout     : "origin/${prTargetBranch}".toString(),
+        merges       : merges,
+        credentialsId: credentialsId,
+    ]))
 }
 
 
 // default fetch targetBranch
 // if title contains | tidb=pr/xxx，fetch tidb from pr/xxx (with merge base branch)
 def checkoutWithMergeBase(gitUrl, component, prTargetBranch, prTitle, trunkBranch="master", timeout=5, credentialsId="") {
-    // `prTargetBranch` is REFS.base_ref and is interpolated into the shell below
-    // (`git merge origin/${prTargetBranch}`), so apply the same grammar check the
-    // shared checkout uses before it can reach bash.
+    // `prTargetBranch` is a refspec and a checkout target in the shared shell,
+    // so apply the same grammar check the checkout uses.
     validateBranchToken(component, prTargetBranch)
     // example pr tilte : "feat: add new feature | tidb=pr/123"
     // componentBranch = pr/123
     // componentBranch = release-6.2
     // componentBranch = master
     def componentBranch = computeBranchFromPR(component, prTargetBranch, prTitle, trunkBranch)
-    withGitCdnAskPass {
-        sh(label: 'checkout', script: """#!/usr/bin/env bash
-        set -e
-        git --version
-        git init
-        git rev-parse --resolve-git-dir .git
-
-        # Configure git to enable non-interactive operation
-        git config --global user.email "ti-chi-bot@ci" && git config --global user.name "TiChiBot"
-        # Add the original repository as a remote if it hasn't been added
-        git config remote.origin.url ${gitUrl}
-        git config core.sparsecheckout true
-
-        # reset & clean
-        git reset --hard
-        git clean -ffdx
-
-        refSpec="+refs/heads/${prTargetBranch}:refs/remotes/origin/${prTargetBranch}"
-
-        ## checkout PR and merge base branch
-        if [[ ${componentBranch} == pr/* ]]; then
-            echo "🔍 fetch ${component} ${componentBranch} and merge ${prTargetBranch} branch"
-            prNumber=\$(echo "${componentBranch}" | sed 's/[^0-9]*//g')
-            refSpec="\${refSpec} +refs/pull/\${prNumber}/head:refs/remotes/origin/pr/\${prNumber}/head"
-            git fetch --force --verbose --prune --prune-tags -- ${gitUrl} \${refSpec}
-            git checkout -f origin/pr/\${prNumber}/head
-            echo "🧾 HEAD info:"
-            git rev-parse HEAD^{commit}
-            git log -n 3 --oneline
-
-            # Merge the latest target branch into the PR branch
-            # --no-edit uses the default commit message without launching an editor
-            # If there is a merge conflict, the "||" part will execute
-            echo "🔀 Merge ${prTargetBranch} into ${componentBranch}"
-            git merge  origin/${prTargetBranch} --no-edit --no-ff || {
-                echo "ERROR: Merge conflict detected. Exiting with error."
-                exit 1
-            }
-            echo "🧾 Merge result:"
-            git rev-parse HEAD^{commit}
-            git log -n 3 --oneline
-            echo "✅ Merge base branch 🎉"
-        else
-            git fetch --force --verbose --prune --prune-tags -- ${gitUrl} \${refSpec}
-            git checkout -f origin/${prTargetBranch}
-            git rev-parse HEAD^{commit}
-            git log -n 3 --oneline
-            echo "✅ Checkout ${prTargetBranch} 🎉"
-        fi
-
-        git clean -ffdx
-        git rev-parse --show-toplevel
-        git status -s .
-
-        echo "✅ ~~~~~ All done. ~~~~~~"
-        """)
+    final isPullRequest = componentBranch.startsWith('pr/')
+    final prNumber = isPullRequest ? componentBranch.substring(3).replaceAll(/[^0-9]/, '') : ''
+    final fetch = ["+refs/heads/${prTargetBranch}:refs/remotes/origin/${prTargetBranch}".toString()]
+    if (isPullRequest) {
+        fetch << "+refs/pull/${prNumber}/head:refs/remotes/origin/pr/${prNumber}/head".toString()
     }
+    return prow.checkoutSpec(prow.peerSpec([
+        url      : gitUrl,
+        fetch    : fetch,
+        checkout : isPullRequest
+            ? "origin/pr/${prNumber}/head".toString()
+            : "origin/${prTargetBranch}".toString(),
+        // Check out the pull request and merge the latest target branch into it;
+        // the target branch came in with the fetch above.
+        merges   : isPullRequest ? [[ref: "origin/${prTargetBranch}".toString()]] : [],
+        credentialsId: credentialsId,
+        timeout  : timeout,
+    ]))
 }
 
 // ============================================================

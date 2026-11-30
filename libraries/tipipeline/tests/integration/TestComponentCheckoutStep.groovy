@@ -94,12 +94,13 @@ class TestComponentCheckoutStep {
         prow.binding.setVariable('sh', { Map step ->
             run(directory, ['bash', '-c', step.script.toString()])
         })
-        prow.invokeMethod('_checkoutPeerWithBroker', [[
-            url    : remote.absolutePath,
-            branch : branch,
-            refspec: refspec,
-            timeout: 1,
-        ]])
+        prow.checkoutSpec(prow.peerSpec([
+            url        : remote.absolutePath,
+            fetch      : [refspec],
+            checkout   : branch,
+            localBranch: branch,
+            timeout    : 1,
+        ]))
     }
 
     @Test

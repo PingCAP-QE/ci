@@ -395,67 +395,6 @@ class TestComponent {
 
     static class GitCdnCheckout {
         @Test
-        void shouldInstallHttpAskPassWhenCdnEnabled() {
-            def events = []
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
-                libraryResource: { String path ->
-                    events << "resource:${path}".toString()
-                    'askpass helper'
-                },
-                writeFile: { Map args -> events << "write:${args.file}".toString() },
-                sh: { Map args -> events << "sh:${args.label}".toString() },
-                usernamePassword: { Map args -> args },
-                withCredentials: { List creds, Closure body ->
-                    events << "credentials:${creds[0].credentialsId}".toString()
-                    body()
-                },
-                withEnv: { List environment, Closure body ->
-                    events << "env:${environment}".toString()
-                    body()
-                },
-            ])
-
-            script.withGitCdnAskPass { events << 'body' }
-
-            assertTrue(events.contains('resource:scripts/git_askpass.sh'))
-            assertTrue(events.contains('sh:Prepare Git HTTP credential helper'))
-            assertTrue(events.contains('credentials:github-bot-https'))
-            assertTrue('body must run while GIT_ASKPASS is active',
-                events.indexOf('credentials:github-bot-https') < events.indexOf('body'))
-            assertTrue('askpass script must be cleaned up',
-                events.contains('sh:Remove Git HTTP credential helper'))
-        }
-
-        @Test
-        void shouldSkipAskPassWhenCdnDisabled() {
-            def events = []
-            def script = loadScriptWithBindings([
-                env: [:],
-                writeFile: { Map args -> events << 'write' },
-                sh: { Map args -> events << 'sh' },
-                withCredentials: { List creds, Closure body -> events << 'credentials'; body() },
-                withEnv: { List environment, Closure body -> events << 'env'; body() },
-            ])
-
-            script.withGitCdnAskPass { events << 'body' }
-
-            assertEquals(['body'], events)
-        }
-
-        @Test
-        void shouldSkipAskPassWhenCdnEnabledWithoutHttpCredential() {
-            def events = []
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true', WORKSPACE: '/ws'],
-            ])
-
-            script.withGitCdnAskPass { events << 'body' }
-
-            assertEquals(['body'], events)
-        }
-
-        @Test
         void shouldRewriteGithubUrlAndUseHttpCredentialWhenCdnEnabled() {
             def scmArg = null
             def script = loadScriptWithBindings([
@@ -561,9 +500,12 @@ class TestComponent {
 
             script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git', 'master', ['PR:1'], 'github-bot-ssh')
 
-            assertTrue(events.contains('credentials:github-bot-https'))
-            assertTrue(events.contains('sshagent:[github-bot-ssh]'))
-            assertTrue(events.contains('sh:checkout'))
+            assertTrue("the cdn PAT must wrap the fetch: ${events}",
+                events.contains('credentials:github-bot-https'))
+            assertTrue("the SSH key must be loaded: ${events}",
+                events.contains('sshagent:[github-bot-ssh]'))
+            assertTrue("the checkout must run: ${events}",
+                events.contains('sh:Checkout and merge pull request(s) to target if exist'))
         }
     }
 
@@ -629,8 +571,9 @@ class TestComponent {
             assertTrue("the broker helper must be installed: ${events}",
                 events.contains('sh:Prepare Git HTTP credential helper (token broker)'))
             def remoteUrl = 'http://git-cdn.cache.svc:8000/pingcap-inc/enterprise-plugin.git'
-            assertTrue(checkoutShell(scripts).contains("git fetch --force --prune --tags -- '${remoteUrl}'"))
-            assertTrue(checkoutShell(scripts).contains("git checkout -f 'release-8.5'"))
+            assertTrue(checkoutShell(scripts).contains(
+                "git fetch --force --verbose --prune --prune-tags -- \"${remoteUrl}\""))
+            assertTrue(checkoutShell(scripts).contains('git checkout -f "release-8.5"'))
         }
 
         @Test
@@ -673,7 +616,8 @@ class TestComponent {
             assertFalse('the checkout step must be bypassed for broker auth',
                 events.contains('checkout'))
             assertTrue(checkoutShell(scripts).contains(
-                "git fetch --force --prune --tags -- 'http://git-cdn.cache.svc:8000/pingcap-inc/tiflow.git'"))
+                'git fetch --force --verbose --prune --prune-tags -- ' +
+                    '"http://git-cdn.cache.svc:8000/pingcap-inc/tiflow.git"'))
         }
 
         @Test
@@ -714,7 +658,7 @@ class TestComponent {
 
             assertFalse('the checkout step must be bypassed for broker auth',
                 events.contains('checkout'))
-            assertTrue(checkoutShell(scripts).contains("git checkout -f 'origin/pr/259/head'"))
+            assertTrue(checkoutShell(scripts).contains('git checkout -f "origin/pr/259/head"'))
             assertTrue(checkoutShell(scripts).contains('refs/pull/*:refs/remotes/origin/pr/*'))
         }
 
@@ -736,8 +680,10 @@ class TestComponent {
 
             assertFalse('the checkout step must be bypassed for broker auth',
                 events.contains('checkout'))
-            assertTrue(checkoutShell(scripts).contains('git checkout -f origin/master'))
-            assertTrue(checkoutShell(scripts).contains('refs/pull/${prNumber}/head:refs/remotes/origin/pr/${prNumber}/head'))
+            assertTrue(checkoutShell(scripts).contains('git checkout -f "origin/master"'))
+            assertTrue(checkoutShell(scripts).contains(
+                "'+refs/pull/2829/head:refs/remotes/origin/pr/2829/head'"))
+            assertTrue(checkoutShell(scripts).contains('git merge origin/pr/2829/head --no-edit --no-ff'))
         }
 
         /**
