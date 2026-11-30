@@ -345,6 +345,97 @@ private def _checkoutSpecSsh(Map spec) {
     }
 }
 
+// ============================================================
+// Peer checkout (one reference of a dependency repository)
+// ============================================================
+// The peer-component checkouts in component.groovy check out exactly one
+// reference — a branch, a commit, or a pull request head — and used to build
+// the GitSCM map three times and the brokered plain-git script a fourth time.
+// One spec covers both transports:
+//   url, branch, refspec, credentialsId, timeout
+//
+// A repository with a token broker is fetched with plain git: the `checkout`
+// step always sends its own (empty) BasicAuth for an empty credentialsId and
+// never lets GIT_ASKPASS answer the 401, so the broker token could not reach
+// git-cdn. Everything else keeps the GitSCM checkout.
+def checkoutPeer(Map spec) {
+    final gitUrl = spec.url?.toString()?.trim()
+    if (!gitUrl) {
+        error('refusing to check out: the peer checkout spec carries no url')
+    }
+    final branch = spec.branch?.toString()?.trim()
+    if (!branch) {
+        error('refusing to check out: the peer checkout spec carries no branch')
+    }
+    final cdnUrl = gitCdnRewriteUrl(gitUrl)
+    final brokerRepo = brokerRepoSlug(gitUrl)
+    if (brokerRepo) {
+        withGitAskPassFromBroker([repo: brokerRepo]) {
+            _checkoutPeerWithBroker(spec + [url: cdnUrl, branch: branch])
+        }
+        return
+    }
+    return checkout([
+        changelog: false,
+        poll     : true,
+        scm      : [
+            $class                           : 'GitSCM',
+            branches                         : [[name: branch]],
+            doGenerateSubmoduleConfigurations: false,
+            extensions                       : [
+                [$class: 'PruneStaleBranch'],
+                [$class: 'CleanBeforeCheckout'],
+                [$class: 'CloneOption', timeout: spec.timeout ?: 5],
+            ],
+            submoduleCfg     : [],
+            userRemoteConfigs: [[
+                credentialsId: (cdnUrl != gitUrl) ? gitCdnHttpCredentialsId() : (spec.credentialsId ?: ''),
+                refspec      : spec.refspec,
+                url          : cdnUrl,
+            ]]
+        ]
+    ])
+}
+
+private def _checkoutPeerWithBroker(Map spec) {
+    // A commit checkout asks for two refspecs. The Jenkins `checkout` step
+    // splits a refspec string, but this plain git fetch does not: each one is
+    // its own argument or git refuses the whole line ("invalid refspec").
+    final refspecs = (spec.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it }
+    refspecs.each { refspec ->
+        if (refspec.contains("'")) {
+            throw new IllegalArgumentException("refusing unsafe refspec '${refspec}'")
+        }
+    }
+    // The branch is interpolated into the shell as a checkout target.
+    if (spec.branch.contains("'")) {
+        throw new IllegalArgumentException("refusing unsafe branch '${spec.branch}'")
+    }
+    final refspecArgs = refspecs.collect { "'${it}'".toString() }.join(' ')
+    final timeout = spec.timeout ?: 5
+    sh label: 'Checkout with broker token', script: """#!/usr/bin/env bash
+        set -e
+        git --version
+        git init
+        git config user.email "ti-chi-bot@ci"
+        git config user.name "TiChiBot"
+        git config remote.origin.url '${spec.url}'
+        git reset --hard || true
+        git clean -ffdx || true
+        git for-each-ref --format='%(refname)' 'refs/remotes/origin/pr/' | xargs -r -n 1 -I {} git update-ref -d "{}" || true
+        timeout ${timeout}m git fetch --force --prune --tags -- '${spec.url}' ${refspecArgs}
+        # Prefer the fetched remote branch over a stale cached local branch.
+        if git show-ref --verify --quiet 'refs/remotes/origin/${spec.branch}'; then
+            git checkout -B '${spec.branch}' 'refs/remotes/origin/${spec.branch}'
+        else
+            git checkout -f '${spec.branch}'
+        fi
+        echo "🧾 HEAD info:"
+        git rev-parse HEAD^{commit}
+        git log -n 3 --oneline
+    """
+}
+
 // Whether the repository should authenticate through the token broker.
 //
 // `GIT_BROKER_ORGS` is the organization allowlist (defaults to the
