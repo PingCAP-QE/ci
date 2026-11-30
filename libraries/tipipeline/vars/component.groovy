@@ -343,103 +343,27 @@ private String resolveBranchToken(String value, String prTargetBranch, String re
 }
 
 // ============================================================
-// Git CDN
+// Git CDN / token broker
 // ============================================================
-// Route GitHub checkouts through the in-cluster git-cdn when the Jenkins
-// instance enables it. git-cdn serves anonymous public requests first and
-// returns 401 for private repositories, so Git must be able to answer with the
-// github-bot-https credential after the URL is rewritten to git-cdn.
+// The git-cdn switch and the broker allowlist are process-wide, so the logic
+// lives in prow.groovy and this file only forwards to it. One set of env vars
+// (GIT_CDN_ENABLED, GIT_HTTP_CREDENTIALS_ID, GIT_BROKER_*) then migrates the
+// main checkout and the peer-component checkouts together, and the askpass
+// helper cannot drift between the two paths.
 // See prow.withGitAskPass and ee-ops docs/git-cdn-jenkins-auth.md.
-
-/*
- * Let Git try an anonymous HTTP request first and provide Jenkins' PAT only
- * after the server asks for credentials. Kept in sync with prow.withGitAskPass.
- *
- * The helper answers only for the hosts allow-listed inside
- * resources/scripts/git_askpass.sh (github.com and the in-cluster git-cdn);
- * every other host gets no credential, so a PR-controlled .gitmodules cannot
- * redirect the bot credential to an attacker host.
- */
 def withGitAskPass(String credentialsId, Closure body) {
-    final askPassScript = libraryResource 'scripts/git_askpass.sh'
-    final tmpAskPassScript = "${env.WORKSPACE}/git-askpass-${UUID.randomUUID().toString()}"
-
-    try {
-        writeFile(file: tmpAskPassScript, text: askPassScript)
-        sh label: 'Prepare Git HTTP credential helper', script: "chmod 700 '${tmpAskPassScript}'"
-        withCredentials([usernamePassword(credentialsId: credentialsId, usernameVariable: 'TIPIPELINE_GIT_USERNAME', passwordVariable: 'TIPIPELINE_GIT_PASSWORD')]) {
-            withEnv(["GIT_ASKPASS=${tmpAskPassScript}", 'GIT_TERMINAL_PROMPT=0']) {
-                body()
-            }
-        }
-    } finally {
-        sh label: 'Remove Git HTTP credential helper', script: "rm -f '${tmpAskPassScript}'"
-    }
+    prow.withGitAskPass(credentialsId, body)
 }
 
 // Run a git checkout body with the git-cdn HTTP credential helper installed
 // when the Jenkins instance routes GitHub URLs through git-cdn.
 def withGitCdnAskPass(Closure body) {
-    final httpCredentialsId = gitCdnHttpCredentialsId()
+    final httpCredentialsId = prow.gitCdnHttpCredentialsId()
     if (httpCredentialsId) {
-        withGitAskPass(httpCredentialsId, body)
+        prow.withGitAskPass(httpCredentialsId, body)
     } else {
         body()
     }
-}
-
-private Boolean isGitCdnEnabled() {
-    return env.GIT_CDN_ENABLED?.trim()?.toBoolean()
-}
-
-private String gitCdnHttpCredentialsId() {
-    def id = env.GIT_HTTP_CREDENTIALS_ID?.trim()
-    return isGitCdnEnabled() && id ? id : ''
-}
-
-// Rewrite a GitHub SSH/HTTPS URL to the in-cluster git-cdn HTTP URL when the
-// Jenkins instance routes GitHub through git-cdn. Non-GitHub URLs and CDN-disabled
-// instances are returned unchanged so the caller keeps its original transport.
-private String gitCdnRewriteUrl(String gitUrl) {
-    if (!isGitCdnEnabled()) {
-        return gitUrl
-    }
-    def matcher = (gitUrl =~ /^(?:git@github\.com:|https:\/\/github\.com\/|ssh:\/\/git@github\.com\/)([^\/\s]+)\/([^\/\s]+?)(\.git)?$/)
-    if (!matcher) {
-        return gitUrl
-    }
-    final cdnBase = env.GIT_CDN_URL?.trim() ?: 'http://git-cdn.cache.svc:8000'
-    return "${cdnBase}/${matcher[0][1]}/${matcher[0][2]}.git"
-}
-
-// ============================================================
-// Token broker
-// ============================================================
-/*
- * Extract `owner/repo` from a GitHub URL (SSH, ssh:// or HTTPS form).
- * Non-GitHub URLs return '' so callers keep their existing transport.
- */
-private String githubRepoSlug(String gitUrl) {
-    if (!gitUrl) {
-        return ''
-    }
-    def matcher = (gitUrl.trim() =~ /^(?:git@github\.com:|https:\/\/github\.com\/|ssh:\/\/git@github\.com\/)([^\/\s]+)\/([^\/\s]+?)(\.git)?$/)
-    return matcher ? "${matcher[0][1]}/${matcher[0][2]}".toString() : ''
-}
-
-/*
- * Repository to mint an installation token for when the token broker
- * authenticates this checkout, or '' to keep the SSH key / PAT path.
- * Enablement and the organization allowlist are shared with
- * prow.checkoutRefs, so one switch migrates both checkout paths.
- */
-private String brokerRepoSlug(String gitUrl) {
-    final slug = githubRepoSlug(gitUrl)
-    if (!slug) {
-        return ''
-    }
-    final parts = slug.split('/')
-    return prow.useBrokerCredentials([org: parts[0], repo: parts[1]]) ? slug : ''
 }
 
 /*
@@ -511,9 +435,9 @@ def checkout(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunk
     // the git-cdn HTTP credential natively so the plugin manages basic auth.
     // Non-CDN instances keep the original SSH URL and credential.
     // Brokered organizations authenticate with an App installation token instead.
-    final cdnUrl = gitCdnRewriteUrl(gitUrl)
-    final brokerRepo = brokerRepoSlug(gitUrl)
-    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? gitCdnHttpCredentialsId() : credentialsId)
+    final cdnUrl = prow.gitCdnRewriteUrl(gitUrl)
+    final brokerRepo = prow.brokerRepoSlug(gitUrl)
+    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? prow.gitCdnHttpCredentialsId() : credentialsId)
     return checkoutWithAuth([
             changelog: false,
             poll: true,
@@ -553,9 +477,9 @@ def checkoutV2(gitUrl, component, prTargetBranch, prTitle, credentialsId="", tru
     // the git-cdn HTTP credential natively so the plugin manages basic auth.
     // Non-CDN instances keep the original SSH URL and credential.
     // Brokered organizations authenticate with an App installation token instead.
-    final cdnUrl = gitCdnRewriteUrl(gitUrl)
-    final brokerRepo = brokerRepoSlug(gitUrl)
-    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? gitCdnHttpCredentialsId() : credentialsId)
+    final cdnUrl = prow.gitCdnRewriteUrl(gitUrl)
+    final brokerRepo = prow.brokerRepoSlug(gitUrl)
+    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? prow.gitCdnHttpCredentialsId() : credentialsId)
     return checkoutWithAuth([
             changelog: false,
             poll: true,
@@ -643,9 +567,9 @@ def checkoutSingle(gitUrl, prTargetBranch, branchOrCommit, credentialsId, timeou
     // the git-cdn HTTP credential natively so the plugin manages basic auth.
     // Non-CDN instances keep the original SSH URL and credential.
     // Brokered organizations authenticate with an App installation token instead.
-    final cdnUrl = gitCdnRewriteUrl(gitUrl)
-    final brokerRepo = brokerRepoSlug(gitUrl)
-    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? gitCdnHttpCredentialsId() : credentialsId)
+    final cdnUrl = prow.gitCdnRewriteUrl(gitUrl)
+    final brokerRepo = prow.brokerRepoSlug(gitUrl)
+    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? prow.gitCdnHttpCredentialsId() : credentialsId)
     return checkoutWithAuth([
             changelog: false,
             poll: true,
@@ -676,7 +600,7 @@ def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList, credentials
     // git-cdn PAT. Instances that retired that PAT set no HTTP credential, so
     // this path would fetch without any credential at all; a brokered
     // repository therefore mints its token the same way the other checkouts do.
-    final brokerRepo = brokerRepoSlug(gitUrl)
+    final brokerRepo = prow.brokerRepoSlug(gitUrl)
     final checkoutPrs = {
         sh(label: 'checkout', script: """#!/usr/bin/env bash
             set -e
