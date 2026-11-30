@@ -458,6 +458,16 @@ private Object checkoutWithAuth(Map scmArgs, String brokerRepo) {
     final branch = scm.branches[0].name
     final cloneOption = scm.extensions.find { it instanceof Map && it['$class'] == 'CloneOption' }
     final timeout = cloneOption?.timeout ?: 5
+    // A commit checkout asks for two refspecs. The Jenkins `checkout` step splits
+    // a refspec string, but this plain git fetch does not: each one is its own
+    // argument or git refuses the whole line ("invalid refspec").
+    final refspecs = (remote.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it }
+    refspecs.each { refspec ->
+        if (refspec.contains("'")) {
+            throw new IllegalArgumentException("refusing unsafe refspec '${refspec}'")
+        }
+    }
+    final refspecArgs = refspecs.collect { "'${it}'".toString() }.join(' ')
     return prow.withGitAskPassFromBroker([repo: brokerRepo]) {
         sh label: 'Checkout with broker token', script: """#!/usr/bin/env bash
             set -e
@@ -469,7 +479,7 @@ private Object checkoutWithAuth(Map scmArgs, String brokerRepo) {
             git reset --hard || true
             git clean -ffdx || true
             git for-each-ref --format='%(refname)' 'refs/remotes/origin/pr/' | xargs -r -n 1 -I {} git update-ref -d "{}" || true
-            timeout ${timeout}m git fetch --force --prune --tags -- '${remote.url}' '${remote.refspec}'
+            timeout ${timeout}m git fetch --force --prune --tags -- '${remote.url}' ${refspecArgs}
             # Prefer the fetched remote branch over a stale cached local branch.
             if git show-ref --verify --quiet 'refs/remotes/origin/${branch}'; then
                 git checkout -B '${branch}' 'refs/remotes/origin/${branch}'
@@ -662,14 +672,13 @@ def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList, credentials
     // Same as checkoutWithMergeBase: the target branch is interpolated into the
     // shell (`git checkout -f origin/${prTargetBranch}`), so validate it first.
     validateBranchToken('prTargetBranch', prTargetBranch)
-    // iterate over tidbTestRefs and checkout all pr with pre-merge
-    withGitCdnAskPass {
-        sshagent(credentials: [credentialsId]) {
-            sh label: 'Know hosts', script: """#!/usr/bin/env bash
-                [ -d ~/.ssh ] || mkdir ~/.ssh && chmod 0700 ~/.ssh
-                ssh-keyscan -t rsa,ecdsa,ed25519 github.com >> ~/.ssh/known_hosts
-            """
-            sh(label: 'checkout', script: """#!/usr/bin/env bash
+    // A private component pinned in a PR title used to authenticate with the
+    // git-cdn PAT. Instances that retired that PAT set no HTTP credential, so
+    // this path would fetch without any credential at all; a brokered
+    // repository therefore mints its token the same way the other checkouts do.
+    final brokerRepo = brokerRepoSlug(gitUrl)
+    final checkoutPrs = {
+        sh(label: 'checkout', script: """#!/usr/bin/env bash
             set -e
             git --version
             git init
@@ -721,7 +730,20 @@ def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList, credentials
 
             echo "✅ ~~~~~ All done. ~~~~~~"
             """
-            )
+        )
+    }
+    if (brokerRepo) {
+        return prow.withGitAskPassFromBroker([repo: brokerRepo]) {
+            checkoutPrs()
+        }
+    }
+    withGitCdnAskPass {
+        sshagent(credentials: [credentialsId]) {
+            sh label: 'Know hosts', script: """#!/usr/bin/env bash
+                [ -d ~/.ssh ] || mkdir ~/.ssh && chmod 0700 ~/.ssh
+                ssh-keyscan -t rsa,ecdsa,ed25519 github.com >> ~/.ssh/known_hosts
+            """
+            checkoutPrs()
         }
     }
 }
