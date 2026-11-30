@@ -32,7 +32,7 @@ def prepareIntegrationTestOAuth2ServerBinariesWithCacheLock(refs, cacheType = 'b
 }
 
 def prepareIntegrationTestPulsarConsumerBinariesWithCacheLock(refs, cacheType = 'binary') {
-    if (hasUnifiedConsumerTarget()) {
+    if (hasConsumerTarget()) {
         prepareIntegrationTestConsumerBinariesWithCacheLock(refs, cacheType)
         prepareIntegrationTestOAuth2ServerBinariesWithCacheLock(refs, cacheType)
         return
@@ -47,7 +47,7 @@ def prepareIntegrationTestPulsarConsumerBinariesWithCacheLock(refs, cacheType = 
 }
 
 def prepareIntegrationTestKafkaConsumerBinariesWithCacheLock(refs, cacheType = 'binary') {
-    if (hasUnifiedConsumerTarget()) {
+    if (hasConsumerTarget()) {
         prepareIntegrationTestConsumerBinariesWithCacheLock(refs, cacheType)
         return
     }
@@ -60,7 +60,7 @@ def prepareIntegrationTestKafkaConsumerBinariesWithCacheLock(refs, cacheType = '
 }
 
 def prepareIntegrationTestStorageConsumerBinariesWithCacheLock(refs, cacheType = 'binary') {
-    if (hasUnifiedConsumerTarget()) {
+    if (hasConsumerTarget()) {
         prepareIntegrationTestConsumerBinariesWithCacheLock(refs, cacheType)
         return
     }
@@ -72,6 +72,6 @@ def prepareIntegrationTestStorageConsumerBinariesWithCacheLock(refs, cacheType =
     }
 }
 
-private boolean hasUnifiedConsumerTarget() {
+private boolean hasConsumerTarget() {
     return fileExists('Makefile') && sh(returnStatus: true, script: "grep -q '^consumer:' Makefile") == 0
 }
