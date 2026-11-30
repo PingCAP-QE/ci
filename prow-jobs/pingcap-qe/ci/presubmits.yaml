@@ -73,8 +73,6 @@ presubmits:
     - name: pull-replay-jenkins-pipelines
       labels: *labels
       decorate: true
-      # The Jenkins controllers these replays drive run on TKE, so replay from
-      # the same cluster instead of the default GKE prow cluster.
       cluster: tke-pingcap-cicd
       always_run: false
       optional: true
