@@ -34,7 +34,11 @@ esac
 # below: the caller names the repositories this scope may mint a token for
 # (GIT_CREDENTIAL_ALLOWED_REPOS), so a pull request cannot ask the broker for a
 # private repository it may not read.
-ALLOWED_HOSTS='github.com git-cdn-qcloud.pingcap.net'
+#
+# The cache host names the cluster that serves it (`-qcloud`, `-gcp`): this
+# library runs on both clusters, so both names are listed. A new cluster adds
+# its own name here; there is no wildcard.
+ALLOWED_HOSTS='github.com git-cdn-qcloud.pingcap.net git-cdn-gcp.pingcap.net'
 
 # Extract the URL git quotes in the prompt: `... for '<url>': `. Strip exactly
 # that wrapper and refuse any URL that still contains a quote. Matching the
