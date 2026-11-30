@@ -366,57 +366,6 @@ def withGitCdnAskPass(Closure body) {
     }
 }
 
-/*
- * Run a GitSCM checkout. Brokered repositories use plain git inside
- * prow.withGitAskPassFromBroker instead of the Jenkins `checkout` step: the
- * step always sends its own (empty) BasicAuth for an empty credentialsId and
- * never lets GIT_ASKPASS answer the 401, so the broker token never reaches
- * GitHub. Everything else keeps the SCM checkout.
- */
-private Object checkoutWithAuth(Map scmArgs, String brokerRepo) {
-    if (!brokerRepo) {
-        return checkout(scmArgs)
-    }
-    final scm = scmArgs.scm
-    final remote = scm.userRemoteConfigs[0]
-    final branch = scm.branches[0].name
-    final cloneOption = scm.extensions.find { it instanceof Map && it['$class'] == 'CloneOption' }
-    final timeout = cloneOption?.timeout ?: 5
-    // A commit checkout asks for two refspecs. The Jenkins `checkout` step splits
-    // a refspec string, but this plain git fetch does not: each one is its own
-    // argument or git refuses the whole line ("invalid refspec").
-    final refspecs = (remote.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it }
-    refspecs.each { refspec ->
-        if (refspec.contains("'")) {
-            throw new IllegalArgumentException("refusing unsafe refspec '${refspec}'")
-        }
-    }
-    final refspecArgs = refspecs.collect { "'${it}'".toString() }.join(' ')
-    return prow.withGitAskPassFromBroker([repo: brokerRepo]) {
-        sh label: 'Checkout with broker token', script: """#!/usr/bin/env bash
-            set -e
-            git --version
-            git init
-            git config user.email "ti-chi-bot@ci"
-            git config user.name "TiChiBot"
-            git config remote.origin.url '${remote.url}'
-            git reset --hard || true
-            git clean -ffdx || true
-            git for-each-ref --format='%(refname)' 'refs/remotes/origin/pr/' | xargs -r -n 1 -I {} git update-ref -d "{}" || true
-            timeout ${timeout}m git fetch --force --prune --tags -- '${remote.url}' ${refspecArgs}
-            # Prefer the fetched remote branch over a stale cached local branch.
-            if git show-ref --verify --quiet 'refs/remotes/origin/${branch}'; then
-                git checkout -B '${branch}' 'refs/remotes/origin/${branch}'
-            else
-                git checkout -f '${branch}'
-            fi
-            echo "🧾 HEAD info:"
-            git rev-parse HEAD^{commit}
-            git log -n 3 --oneline
-        """
-    }
-}
-
 // ============================================================
 // Checkout
 // ============================================================
@@ -430,34 +379,15 @@ def checkout(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunk
         componentBranch = "origin/${componentBranch}/head"
     }
 
-    // When git-cdn is enabled the agent rewrites GitHub URLs to HTTP where the
-    // SSH key cannot authenticate. Point the SCM at the git-cdn HTTP URL and bind
-    // the git-cdn HTTP credential natively so the plugin manages basic auth.
-    // Non-CDN instances keep the original SSH URL and credential.
-    // Brokered organizations authenticate with an App installation token instead.
-    final cdnUrl = prow.gitCdnRewriteUrl(gitUrl)
-    final brokerRepo = prow.brokerRepoSlug(gitUrl)
-    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? prow.gitCdnHttpCredentialsId() : credentialsId)
-    return checkoutWithAuth([
-            changelog: false,
-            poll: true,
-            scm: [
-                $class: 'GitSCM',
-                branches: [[name: componentBranch]],
-                doGenerateSubmoduleConfigurations: false,
-                extensions: [
-                    [$class: 'PruneStaleBranch'],
-                    [$class: 'CleanBeforeCheckout'],
-                    [$class: 'CloneOption', timeout: timeout],
-                ],
-                submoduleCfg: [],
-                userRemoteConfigs: [[
-                    credentialsId: scmCredentialsId,
-                    refspec: pluginSpec,
-                    url: cdnUrl,
-                ]]
-            ]
-        ], brokerRepo)
+    // prow.checkoutPeer owns the transport: git-cdn rewrite, the git-cdn HTTP
+    // credential, and the App installation token for brokered repositories.
+    return prow.checkoutPeer([
+        url          : gitUrl,
+        branch       : componentBranch,
+        refspec      : pluginSpec,
+        credentialsId: credentialsId,
+        timeout      : timeout,
+    ])
 }
 
 def checkoutV2(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunkBranch="master", timeout=5) {
@@ -472,34 +402,13 @@ def checkoutV2(gitUrl, component, prTargetBranch, prTitle, credentialsId="", tru
     println(gitUrl)
     println(pluginSpec)
 
-    // When git-cdn is enabled the agent rewrites GitHub URLs to HTTP where the
-    // SSH key cannot authenticate. Point the SCM at the git-cdn HTTP URL and bind
-    // the git-cdn HTTP credential natively so the plugin manages basic auth.
-    // Non-CDN instances keep the original SSH URL and credential.
-    // Brokered organizations authenticate with an App installation token instead.
-    final cdnUrl = prow.gitCdnRewriteUrl(gitUrl)
-    final brokerRepo = prow.brokerRepoSlug(gitUrl)
-    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? prow.gitCdnHttpCredentialsId() : credentialsId)
-    return checkoutWithAuth([
-            changelog: false,
-            poll: true,
-            scm: [
-                $class: 'GitSCM',
-                branches: [[name: componentBranch]],
-                doGenerateSubmoduleConfigurations: false,
-                extensions: [
-                    [$class: 'PruneStaleBranch'],
-                    [$class: 'CleanBeforeCheckout'],
-                    [$class: 'CloneOption', timeout: timeout],
-                ],
-                submoduleCfg: [],
-                userRemoteConfigs: [[
-                    credentialsId: scmCredentialsId,
-                    refspec: pluginSpec,
-                    url: cdnUrl,
-                ]]
-            ]
-        ], brokerRepo)
+    return prow.checkoutPeer([
+        url          : gitUrl,
+        branch       : componentBranch,
+        refspec      : pluginSpec,
+        credentialsId: credentialsId,
+        timeout      : timeout,
+    ])
 }
 
 
@@ -562,34 +471,13 @@ def checkoutSingle(gitUrl, prTargetBranch, branchOrCommit, credentialsId, timeou
         println("branchOrCommit is sha1, fetch pr refs and use it as refSpec")
         refSpec += " +refs/pull/*/head:refs/remotes/origin/pr/*"
     }
-    // When git-cdn is enabled the agent rewrites GitHub URLs to HTTP where the
-    // SSH key cannot authenticate. Point the SCM at the git-cdn HTTP URL and bind
-    // the git-cdn HTTP credential natively so the plugin manages basic auth.
-    // Non-CDN instances keep the original SSH URL and credential.
-    // Brokered organizations authenticate with an App installation token instead.
-    final cdnUrl = prow.gitCdnRewriteUrl(gitUrl)
-    final brokerRepo = prow.brokerRepoSlug(gitUrl)
-    final scmCredentialsId = brokerRepo ? '' : ((cdnUrl != gitUrl) ? prow.gitCdnHttpCredentialsId() : credentialsId)
-    return checkoutWithAuth([
-            changelog: false,
-            poll: true,
-            scm: [
-                $class: 'GitSCM',
-                branches: [[name: branchOrCommit]],
-                doGenerateSubmoduleConfigurations: false,
-                extensions: [
-                    [$class: 'PruneStaleBranch'],
-                    [$class: 'CleanBeforeCheckout'],
-                    [$class: 'CloneOption', timeout: timeout],
-                ],
-                submoduleCfg: [],
-                userRemoteConfigs: [[
-                    credentialsId: scmCredentialsId,
-                    refspec: refSpec,
-                    url: cdnUrl,
-                ]]
-            ]
-        ], brokerRepo)
+    return prow.checkoutPeer([
+        url          : gitUrl,
+        branch       : branchOrCommit,
+        refspec      : refSpec,
+        credentialsId: credentialsId,
+        timeout      : timeout,
+    ])
 }
 
 def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList, credentialsId) {
