@@ -1010,4 +1010,151 @@ class TestProw {
         }
     }
 
+    /**
+     * The checkout spec is the shared description of one repository checkout:
+     * Prow's own refs (JOB_SPEC) and the peer components in component.groovy both
+     * build it, so they run one validated shell instead of one copy per caller.
+     * These tests pin the parts the peer path relies on — no JOB_NAME binding and
+     * an explicit remote URL — and that the main path still renders the same
+     * shell as before the extraction.
+     */
+    static class CheckoutSpec {
+        @Test
+        void shouldAdaptRefsToASpec() {
+            def script = loadProw()
+
+            def spec = script.refsToSpec(refs(), ' github-bot-ssh ', 7, false, 'https://github.example')
+
+            assertEquals('pingcap', spec.org)
+            assertEquals('tidb', spec.repo)
+            assertEquals('main', spec.base_ref)
+            assertEquals('abcdef1234567890', spec.base_sha)
+            assertEquals([[number: 123, sha: '1234567890abcdef']], spec.pulls)
+            assertEquals('github-bot-ssh', spec.credentialsId)
+            assertEquals(7, spec.timeout)
+            assertEquals(false, spec.submodules)
+            assertEquals('https://github.example', spec.gitBaseUrl)
+            assertTrue("the job's own repository is bound to JOB_NAME", spec.bindToJob)
+        }
+
+        @Test
+        void shouldCheckOutAPeerRepositoryThatTheJobDoesNotOwn() {
+            def shCalls = []
+            def script = loadProw(
+                env: [JOB_NAME: 'pingcap/tidb/latest/pull_common_test'],
+                sh: { Map args -> shCalls << args })
+
+            script.checkoutSpec(script.refsToSpec(
+                [org: 'PingCAP-QE', repo: 'tidb-test', base_ref: 'release-8.5',
+                 base_sha: 'abcdef1234567890', pulls: []], '', 7, false, 'https://github.com')
+                + [bindToJob: false])
+
+            assertEquals('one checkout shell call', 1, shCalls.size())
+            assertTrue(shCalls[0].script.contains(
+                'git config remote.origin.url "https://github.com/PingCAP-QE/tidb-test.git"'))
+            assertTrue(shCalls[0].script.contains('git checkout -f "origin/release-8.5"'))
+        }
+
+        @Test
+        void shouldRefuseAPeerRepositoryWhileTheSpecIsStillBoundToTheJob() {
+            def script = loadProw(
+                sh: { Map args -> },
+                error: { String message -> throw new IllegalStateException(message) })
+
+            try {
+                script.checkoutSpec(script.refsToSpec(
+                    [org: 'PingCAP-QE', repo: 'tidb-test', base_ref: 'release-8.5',
+                     base_sha: 'abcdef1234567890', pulls: []], '', 7, false, 'https://github.com'))
+                fail('expected the peer repository to be refused')
+            } catch (IllegalStateException expected) {
+                assertTrue(expected.message.contains('is bound to pingcap/tidb'))
+            }
+        }
+
+        @Test
+        void shouldRefuseASpecWithoutARemoteUrl() {
+            def script = loadProw(
+                sh: { Map args -> },
+                error: { String message -> throw new IllegalStateException(message) })
+
+            try {
+                script._checkoutSpecImpl(script.refsToSpec(refs()))
+                fail('expected a spec without a remote url to be refused')
+            } catch (IllegalStateException expected) {
+                assertTrue(expected.message.contains('no remote url'))
+            }
+        }
+
+        @Test
+        void shouldRenderTheSameShellForRefsAndPublicCheckout() {
+            def refsSh = []
+            def publicSh = []
+            def viaRefs = loadProw(sh: { Map args -> refsSh << args })
+            def viaPublic = loadProw(sh: { Map args -> publicSh << args })
+
+            viaRefs.checkoutRefs(refs(), '', 7, false, 'https://github.example')
+            viaPublic.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
+
+            assertEquals('both entry points must render one shell implementation',
+                publicSh[0].script, refsSh[0].script)
+        }
+    }
+
+    /**
+     * The git-cdn switch and the broker allowlist are process-wide, so the
+     * peer-component checkouts read them from here instead of keeping a copy.
+     */
+    static class GitCdnHelpers {
+        @Test
+        void shouldRewriteGithubUrlsToTheCdn() {
+            def script = loadProw(env: [GIT_CDN_ENABLED: 'true', GIT_CDN_URL: 'http://cdn.example'])
+
+            assertEquals('http://cdn.example/pingcap/tidb.git',
+                script.gitCdnRewriteUrl('git@github.com:pingcap/tidb.git'))
+            assertEquals('http://cdn.example/pingcap/tidb.git',
+                script.gitCdnRewriteUrl('https://github.com/pingcap/tidb.git'))
+            assertEquals('http://cdn.example/pingcap/tidb.git',
+                script.gitCdnRewriteUrl('ssh://git@github.com/pingcap/tidb.git'))
+        }
+
+        @Test
+        void shouldKeepNonGithubUrlsAndDisabledInstances() {
+            def disabled = loadProw(env: [:])
+            def enabled = loadProw(env: [GIT_CDN_ENABLED: 'true'])
+
+            assertEquals('git@gitlab.example.com:org/repo.git',
+                disabled.gitCdnRewriteUrl('git@gitlab.example.com:org/repo.git'))
+            assertEquals('https://gitlab.example.com/org/repo.git',
+                enabled.gitCdnRewriteUrl('https://gitlab.example.com/org/repo.git'))
+            assertEquals('https://github.com/pingcap/tidb.git',
+                disabled.gitCdnRewriteUrl('https://github.com/pingcap/tidb.git'))
+        }
+
+        @Test
+        void shouldExtractTheGithubRepositorySlug() {
+            def script = loadProw()
+
+            assertEquals('pingcap/tidb', script.githubRepoSlug('git@github.com:pingcap/tidb.git'))
+            assertEquals('pingcap/tidb', script.githubRepoSlug('https://github.com/pingcap/tidb'))
+            assertEquals('', script.githubRepoSlug('git@gitlab.example.com:org/repo.git'))
+            assertEquals('', script.githubRepoSlug(null))
+        }
+
+        @Test
+        void shouldMintOnlyForBrokerAllowedRepositories() {
+            def script = loadProw(env: [
+                GIT_BROKER_ENABLED: 'true',
+                GIT_BROKER_ORGS   : 'tidbcloud',
+                GIT_BROKER_REPOS  : 'pingcap-inc/enterprise-plugin',
+            ])
+
+            assertEquals('tidbcloud/cloud-storage-engine',
+                script.brokerRepoSlug('git@github.com:tidbcloud/cloud-storage-engine.git'))
+            assertEquals('pingcap-inc/enterprise-plugin',
+                script.brokerRepoSlug('https://github.com/pingcap-inc/enterprise-plugin.git'))
+            assertEquals('', script.brokerRepoSlug('git@github.com:pingcap/tidb.git'))
+            assertEquals('', script.brokerRepoSlug('git@gitlab.example.com:org/repo.git'))
+        }
+    }
+
 }
