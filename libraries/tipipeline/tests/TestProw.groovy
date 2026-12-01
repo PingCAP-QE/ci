@@ -25,8 +25,30 @@ class TestProw {
         }
         steps.each { name, value -> binding.setVariable(name, value) }
         binding.setVariable('env', env)
+        // Every checkout hands its inputs to resources/scripts/git_checkout.sh
+        // through withEnv and reads that resource. A test overrides either stub
+        // when it wants to inspect them.
+        if (!steps.containsKey('libraryResource')) {
+            binding.setVariable('libraryResource', { String path -> "#!/usr/bin/env bash\n# ${path}\n" })
+        }
+        if (!steps.containsKey('withEnv')) {
+            binding.setVariable('withEnv', { List environment, Closure body -> body() })
+        }
+        if (!steps.containsKey('sh')) {
+            binding.setVariable('sh', { Map args -> })
+        }
         new GroovyShell(binding).parse(
             new File("libraries/tipipeline/vars/prow.groovy"))
+    }
+
+    /** The environment a checkout hands to resources/scripts/git_checkout.sh. */
+    private static List<String> checkoutEnvs(List events) {
+        return events.findAll { it.toString().startsWith('TIPIPELINE_CHECKOUT_') }
+    }
+
+    /** The shell the checkout runs; its quoting and resolution live there. */
+    private static String checkoutResource() {
+        return new File('libraries/tipipeline/resources/scripts/git_checkout.sh').text
     }
 
     private static def refs() {
@@ -116,32 +138,29 @@ class TestProw {
     static class PublicCheckout {
         @Test
         void shouldUsePublicHttpsCheckoutUrlAndPullRefspec() {
-            def shCalls = []
-            def script = loadProw(sh: { Map args -> shCalls << args })
+            def events = []
+            def script = loadProw(
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
             script.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
 
-            assertEquals('one checkout shell call', 1, shCalls.size())
-            def checkoutScript = shCalls[0].script
-            assertTrue(
-                checkoutScript.contains(
-                    'git config remote.origin.url "https://github.example/pingcap/tidb.git"'))
-            assertTrue(
-                checkoutScript.contains(
-                    '+refs/heads/main:refs/remotes/origin/main'))
-            assertTrue(
-                checkoutScript.contains(
+            def env = checkoutEnvs(events)
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.example/pingcap/tidb.git'))
+            assertTrue(env.contains(
+                "TIPIPELINE_CHECKOUT_FETCH=+refs/heads/main:refs/remotes/origin/main\n" +
                     '+refs/pull/123/head:refs/remotes/origin/pr/123/head'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REF=origin/main'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_SHA=abcdef1234567890'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_TIMEOUT=7'))
         }
 
         @Test
         void shouldKeepRefsDirNonEmptyForStashTransfer() {
-            def shCalls = []
-            def script = loadProw(sh: { Map args -> shCalls << args })
+            def checkoutScript = checkoutResource()
 
-            script.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
-
-            def checkoutScript = shCalls[0].script
             assertTrue(
                 'checkout must resolve the real git refs path for submodule/worktree checkouts',
                 checkoutScript.contains('git rev-parse --git-path refs'))
@@ -384,19 +403,21 @@ class TestProw {
                     events << "sshagent:${args.credentials}".toString()
                     body()
                 },
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                },
                 sh: { Map args -> events << (args.script ?: '').toString() },
             )
 
             script.checkoutPrivateRefs(
                 refs(), 'github-sre-bot-ssh', 7, false, 'github.com')
 
-            assertEquals(
-                'sshagent:[github-sre-bot-ssh]', events[0])
-            assertTrue(
-                events[1].contains(
-                    'git config remote.origin.url "git@github.com:pingcap/tidb.git"'))
-            assertTrue(
-                events.every { !it.contains('ssh-keyscan') })
+            assertEquals('sshagent:[github-sre-bot-ssh]', events[0])
+            assertTrue(checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:pingcap/tidb.git'))
+            assertFalse('no host key scan on the cdn path',
+                events.any { it.contains('Seed SSH host keys') })
         }
 
         @Test
@@ -737,13 +758,11 @@ class TestProw {
                       GIT_BROKER_URL: 'http://broker.example', JOB_NAME: jobName] + extraEnv,
                 libraryResource: { String path -> 'broker askpass' },
                 writeFile: { Map args -> },
-                sh: { Map args ->
-                    def script = (args.script ?: '').toString()
-                    if (script.contains('git config remote.origin.url')) {
-                        events << script
-                    }
+                sh: { Map args -> },
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
                 },
-                withEnv: { List environment, Closure body -> body() },
                 sshagent: { Map args, Closure body ->
                     events << "sshagent:${args.credentials}".toString()
                     body()
@@ -762,9 +781,8 @@ class TestProw {
                                  pulls: []], 'github-bot-ssh', 7)
 
             assertTrue('no ssh agent on the broker path', events.every { !it.startsWith('sshagent:') })
-            assertTrue('https remote used',
-                events.last().contains(
-                    'git config remote.origin.url "https://github.com/tidbcloud/cloud-storage-engine.git"'))
+            assertTrue('https remote used', checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=https://github.com/tidbcloud/cloud-storage-engine.git'))
         }
 
         @Test
@@ -777,9 +795,8 @@ class TestProw {
                                  base_ref: 'cloud-engine', base_sha: 'abcdef1234567890',
                                  pulls: []], 'github-bot-ssh', 7)
 
-            assertTrue('cdn rewrite stays available',
-                events.last().contains(
-                    'git config remote.origin.url "git@github.com:tidbcloud/cloud-storage-engine.git"'))
+            assertTrue('cdn rewrite stays available', checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:tidbcloud/cloud-storage-engine.git'))
         }
 
         @Test
@@ -793,8 +810,8 @@ class TestProw {
 
             assertTrue('ssh agent still used for non-allowlisted orgs',
                 events.any { it == 'sshagent:[github-bot-ssh]' })
-            assertTrue('ssh remote kept',
-                events.last().contains('git config remote.origin.url "git@github.com:pingcap/tidb.git"'))
+            assertTrue('ssh remote kept', checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:pingcap/tidb.git'))
         }
 
         @Test
@@ -1131,20 +1148,23 @@ class TestProw {
 
         @Test
         void shouldCheckOutAPeerRepositoryThatTheJobDoesNotOwn() {
-            def shCalls = []
+            def events = []
             def script = loadProw(
                 env: [JOB_NAME: 'pingcap/tidb/latest/pull_common_test'],
-                sh: { Map args -> shCalls << args })
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
             script.checkoutSpec(script.refsToSpec(
                 [org: 'PingCAP-QE', repo: 'tidb-test', base_ref: 'release-8.5',
                  base_sha: 'abcdef1234567890', pulls: []], '', 7, false, 'https://github.com')
                 + [bindToJob: false])
 
-            assertEquals('one checkout shell call', 1, shCalls.size())
-            assertTrue(shCalls[0].script.contains(
-                'git config remote.origin.url "https://github.com/PingCAP-QE/tidb-test.git"'))
-            assertTrue(shCalls[0].script.contains('git checkout -f "origin/release-8.5"'))
+            def env = checkoutEnvs(events)
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.com/PingCAP-QE/tidb-test.git'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REF=origin/release-8.5'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_SHA=abcdef1234567890'))
         }
 
         @Test
@@ -1178,17 +1198,25 @@ class TestProw {
         }
 
         @Test
-        void shouldRenderTheSameShellForRefsAndPublicCheckout() {
-            def refsSh = []
-            def publicSh = []
-            def viaRefs = loadProw(sh: { Map args -> refsSh << args })
-            def viaPublic = loadProw(sh: { Map args -> publicSh << args })
+        void shouldPassTheSameInputsForRefsAndPublicCheckout() {
+            def viaRefs = []
+            def viaPublic = []
+            def refsScript = loadProw(
+                withEnv: { List environment, Closure body ->
+                    viaRefs.addAll(environment.collect { it.toString() })
+                    body()
+                })
+            def publicScript = loadProw(
+                withEnv: { List environment, Closure body ->
+                    viaPublic.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
-            viaRefs.checkoutRefs(refs(), '', 7, false, 'https://github.example')
-            viaPublic.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
+            refsScript.checkoutRefs(refs(), '', 7, false, 'https://github.example')
+            publicScript.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
 
-            assertEquals('both entry points must render one shell implementation',
-                publicSh[0].script, refsSh[0].script)
+            assertEquals('both entry points must drive one implementation',
+                checkoutEnvs(viaPublic), checkoutEnvs(viaRefs))
         }
     }
 
@@ -1255,52 +1283,58 @@ class TestProw {
      * name, and the last one leaves HEAD unchanged.
      */
     static class CheckoutResolution {
-        private static String render(String branch) {
-            def shCalls = []
-            def script = loadProw(sh: { Map args -> shCalls << args })
+        private static List<String> env(String branch) {
+            def events = []
+            def script = loadProw(
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
             script.checkoutPeer([url          : 'git@github.com:PingCAP-QE/tidb-test.git',
                                  fetch        : ['+refs/heads/*:refs/remotes/origin/*'],
                                  branch       : branch,
                                  credentialsId: '',
                                  timeout      : 5])
-            assertEquals('one checkout shell', 1, shCalls.size())
-            return shCalls[0].script
+            return checkoutEnvs(events)
+        }
+
+        @Test
+        void shouldAskForABranchOnlyWhenThePinIsABranch() {
+            assertTrue(env('release-8.5').contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
+            assertTrue(env('release-8.5').contains('TIPIPELINE_CHECKOUT_REF='))
+
+            assertTrue(env('origin/pr/259/head').contains('TIPIPELINE_CHECKOUT_BRANCH='))
+            assertTrue(env('origin/pr/259/head').contains(
+                'TIPIPELINE_CHECKOUT_REF=origin/pr/259/head'))
+
+            final sha = '4b492c4e16f1a647742f2e0e2ad7033246f8df10'
+            assertTrue(env(sha).contains('TIPIPELINE_CHECKOUT_BRANCH='))
+            assertTrue(env(sha).contains("TIPIPELINE_CHECKOUT_REF=${sha}".toString()))
         }
 
         @Test
         void shouldResolveABranchFromTheFetchAndRefuseOtherwise() {
-            final shell = render('release-8.5')
+            final shell = checkoutResource()
 
             assertTrue(shell.contains(
-                'if git show-ref --verify --quiet "refs/remotes/origin/release-8.5"; then'))
+                'if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then'))
             assertTrue(shell.contains(
-                'elif git rev-parse --verify --quiet "refs/tags/release-8.5^{commit}"'))
-            assertTrue(shell.contains(
-                "ERROR: 'release-8.5' is not a branch or tag that was fetched"))
-            assertTrue(shell.contains('git checkout -B "release-8.5" "$ref"'))
-            assertFalse('git must not be asked to guess a name',
-                shell.contains('git checkout -f "release-8.5"'))
+                'elif git rev-parse --verify --quiet "refs/tags/$branch^{commit}"'))
+            assertTrue(shell.contains('is not a branch or tag that was fetched'))
+            assertTrue(shell.contains('git checkout -B "$branch" "refs/remotes/origin/$branch"'))
+            assertFalse('git must not be asked to guess a branch name',
+                shell.contains('git checkout -f "$branch"'))
         }
 
         @Test
-        void shouldVerifyARemoteRefBeforeCheckingItOut() {
-            final shell = render('origin/pr/259/head')
+        void shouldVerifyARefAndABaseCommitBeforeCheckingThemOut() {
+            final shell = checkoutResource()
 
-            assertTrue(shell.contains(
-                'git rev-parse --verify --quiet "origin/pr/259/head^{commit}"'))
-            assertTrue(shell.contains('git checkout -f "origin/pr/259/head"'))
-            assertFalse('a pull request head is not a local branch', shell.contains('git checkout -B'))
-        }
-
-        @Test
-        void shouldVerifyACommitBeforeCheckingItOut() {
-            final sha = '4b492c4e16f1a647742f2e0e2ad7033246f8df10'
-            final shell = render(sha)
-
-            assertTrue(shell.contains("git cat-file -e \"${sha}^{commit}\""))
-            assertTrue(shell.contains("git checkout -f \"${sha}\""))
-            assertFalse('a commit is not a branch', shell.contains('git checkout -B'))
+            assertTrue(shell.contains('git rev-parse --verify --quiet "$ref^{commit}"'))
+            assertTrue(shell.contains('git cat-file -e "$base_sha^{commit}"'))
+            assertTrue('an unresolved ref must fail, not fall through',
+                shell.contains('was not fetched' + '\" >&2'))
         }
     }
 
@@ -1323,26 +1357,25 @@ class TestProw {
         @Test
         void shouldCheckOutOneReferenceWithTheSharedShell() {
             def events = []
-            def shCalls = []
             def script = loadProw(
                 env     : [:],
                 sshagent: { Map args, Closure body ->
                     events << "sshagent:${args.credentials}".toString()
                     body()
                 },
-                sh      : { Map args -> shCalls << args })
+                withEnv : { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
             script.checkoutPeer(spec())
 
-            assertEquals(['sshagent:[github-sre-bot-ssh]'], events)
-            final shell = shCalls.find {
-                it.label == 'Checkout and merge pull request(s) to target if exist'
-            }.script
-            assertTrue(shell.contains('git config remote.origin.url "git@github.com:PingCAP-QE/tidb-test.git"'))
-            assertTrue(shell.contains("'+refs/heads/*:refs/remotes/origin/*'"))
-            assertTrue(shell.contains('ref="refs/remotes/origin/release-8.5"'))
-            assertTrue(shell.contains('git checkout -B "release-8.5" "$ref"'))
-            assertTrue(shell.contains('timeout "7m" git fetch'))
+            assertTrue(events.contains('sshagent:[github-sre-bot-ssh]'))
+            final env = checkoutEnvs(events)
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@github.com:PingCAP-QE/tidb-test.git'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_TIMEOUT=7'))
         }
 
         @Test
@@ -1360,17 +1393,17 @@ class TestProw {
                     events << "credentials:${creds[0].credentialsId}".toString()
                     body()
                 },
-                withEnv         : { List environment, Closure body -> body() },
+                withEnv         : { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                },
                 sh              : { Map args -> shCalls << args })
 
             script.checkoutPeer(spec())
 
-            assertEquals('credentials:github-bot-https', events[1])
-            final shell = shCalls.find {
-                it.label == 'Checkout and merge pull request(s) to target if exist'
-            }.script
-            assertTrue(shell.contains(
-                'git config remote.origin.url "http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git"'))
+            assertTrue(events.contains('credentials:github-bot-https'))
+            assertTrue(checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git'))
         }
 
         @Test
@@ -1385,7 +1418,10 @@ class TestProw {
                       WORKSPACE        : '/ws'],
                 libraryResource: { String path -> '#!/bin/sh\nexit 0\n' },
                 writeFile: { Map args -> events << "write:${args.file}".toString() },
-                withEnv: { List environment, Closure body -> body() },
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                },
                 checkout: { Map args -> events << 'checkout' },
                 sh: { Map args -> shCalls << args })
 
@@ -1394,13 +1430,10 @@ class TestProw {
 
             assertFalse('the checkout step must be bypassed for brokered repositories',
                 events.contains('checkout'))
-            final checkoutShell = shCalls.find {
-                it.label == 'Checkout and merge pull request(s) to target if exist'
-            }.script
-            assertTrue(checkoutShell.contains(
-                'git fetch --force --verbose --prune --prune-tags -- ' +
-                    '"http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git"'))
-            assertTrue(checkoutShell.contains('git checkout -f "origin/pr/259/head"'))
+            final env = checkoutEnvs(events)
+            assertTrue(env.contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REF=origin/pr/259/head'))
         }
 
         @Test
@@ -1430,8 +1463,12 @@ class TestProw {
 
         @Test
         void shouldAcceptAFetchList() {
-            def shCalls = []
-            def script = loadProw(sh: { Map args -> shCalls << args })
+            def events = []
+            def script = loadProw(
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
             script.checkoutPeer([url          : 'git@github.com:PingCAP-QE/tidb-test.git',
                                  fetch        : ['+refs/heads/*:refs/remotes/origin/*',
@@ -1440,12 +1477,12 @@ class TestProw {
                                  credentialsId: '',
                                  timeout      : 5])
 
-            final shell = shCalls.find {
-                it.label == 'Checkout and merge pull request(s) to target if exist'
-            }.script
-            assertTrue(shell.contains(
-                "'+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/origin/pr/*'"))
-            assertTrue(shell.contains('git checkout -f "4b492c4e16f1a647742f2e0e2ad7033246f8df10"'))
+            final env = checkoutEnvs(events)
+            assertTrue(env.contains(
+                "TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*\n" +
+                    '+refs/pull/*/head:refs/remotes/origin/pr/*'))
+            assertTrue(env.contains(
+                'TIPIPELINE_CHECKOUT_REF=4b492c4e16f1a647742f2e0e2ad7033246f8df10'))
         }
 
         @Test
@@ -1480,9 +1517,13 @@ class TestProw {
         }
 
         @Test
-        void shouldFetchAndMergeTheRequestedRefsInOrder() {
-            def shCalls = []
-            def script = loadProw(sh: { Map args -> shCalls << args })
+        void shouldHandTheMergeRefsToTheShellInOrder() {
+            def events = []
+            def script = loadProw(
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
             script.checkoutSpec(script.peerSpec([
                 url     : 'https://github.com/pingcap/tidb.git',
@@ -1492,19 +1533,22 @@ class TestProw {
                 merges  : [[ref: 'origin/release-8.5']],
             ]))
 
-            final shell = shCalls[0].script
-            assertTrue(shell.contains('+refs/pull/123/head:refs/remotes/origin/pr/123/head'))
-            assertTrue(shell.contains('git checkout -f "origin/pr/123/head"'))
-            assertTrue(shell.contains('git merge origin/release-8.5 --no-edit --no-ff'))
-            assertTrue('the merge must run after the checkout',
-                shell.indexOf('git checkout -f "origin/pr/123/head"')
-                    < shell.indexOf('git merge origin/release-8.5'))
+            final env = checkoutEnvs(events)
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REF=origin/pr/123/head'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_MERGES=\t\torigin/release-8.5'))
+            assertTrue('the fetched refspecs reach the shell', env.contains(
+                "TIPIPELINE_CHECKOUT_FETCH=+refs/heads/release-8.5:refs/remotes/origin/release-8.5\n" +
+                    '+refs/pull/123/head:refs/remotes/origin/pr/123/head'))
         }
 
         @Test
         void shouldFetchAMergeRefThatTheMainFetchDidNotBring() {
-            def shCalls = []
-            def script = loadProw(sh: { Map args -> shCalls << args })
+            def events = []
+            def script = loadProw(
+                withEnv: { List environment, Closure body ->
+                    events.addAll(environment.collect { it.toString() })
+                    body()
+                })
 
             script.checkoutSpec(script.peerSpec([
                 url     : 'https://github.com/pingcap/tidb.git',
@@ -1514,11 +1558,8 @@ class TestProw {
                             ref    : 'origin/pr/9/head']],
             ]))
 
-            final shell = shCalls[0].script
-            assertTrue(shell.contains(
-                'git fetch --force --prune --prune-tags -- ' +
-                    '"https://github.com/pingcap/tidb.git" \'+refs/pull/9/head:refs/remotes/origin/pr/9/head\''))
-            assertTrue(shell.contains('git merge origin/pr/9/head --no-edit --no-ff'))
+            assertTrue('the merge entry carries its own fetch', checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_MERGES=\t+refs/pull/9/head:refs/remotes/origin/pr/9/head\torigin/pr/9/head'))
         }
 
         @Test

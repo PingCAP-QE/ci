@@ -638,146 +638,23 @@ def _checkoutSpecImpl(Map spec) {
     }
     final timeout = spec.timeout ?: 5
 
-    // Resolve the checkout target explicitly. `git checkout <name>` is not
-    // allowed to guess: a stale local branch, a tag and a tracked file can all
-    // carry the requested name, and the first two would check out the wrong
-    // commit while the third would silently keep HEAD unchanged.
-    final checkoutLines = []
-    if (localBranch) {
-        checkoutLines << '# Resolve the requested branch from what the fetch just brought in.'
-        checkoutLines << '# A stale local branch, a tag or a file with the same name must never be'
-        checkoutLines << '# selected silently: the remote branch is the only branch source, then an'
-        checkoutLines << '# explicit tag, and otherwise this fails.'
-        checkoutLines << 'ref=""'
-        checkoutLines << "if git show-ref --verify --quiet \"refs/remotes/origin/${localBranch}\"; then"
-        checkoutLines << "    ref=\"refs/remotes/origin/${localBranch}\""
-        checkoutLines << "elif git rev-parse --verify --quiet \"refs/tags/${localBranch}^{commit}\" >/dev/null; then"
-        checkoutLines << "    ref=\"refs/tags/${localBranch}\""
-        checkoutLines << 'fi'
-        checkoutLines << 'if [ -z "$ref" ]; then'
-        checkoutLines << "    echo \"ERROR: '${localBranch}' is not a branch or tag that was fetched\" >&2"
-        checkoutLines << '    exit 1'
-        checkoutLines << 'fi'
-        checkoutLines << "if [ \"\$ref\" = \"refs/remotes/origin/${localBranch}\" ]; then"
-        checkoutLines << "    git checkout -B \"${localBranch}\" \"\$ref\""
-        checkoutLines << 'else'
-        checkoutLines << '    git checkout -f "$ref"'
-        checkoutLines << 'fi'
-    } else if (checkout ==~ shaPattern) {
-        checkoutLines << "if ! git cat-file -e \"${checkout}^{commit}\" 2>/dev/null; then"
-        checkoutLines << "    echo \"ERROR: '${checkout}' is not in the fetched history\" >&2"
-        checkoutLines << '    exit 1'
-        checkoutLines << 'fi'
-        checkoutLines << "git checkout -f \"${checkout}\""
-    } else {
-        checkoutLines << "if ! git rev-parse --verify --quiet \"${checkout}^{commit}\" >/dev/null; then"
-        checkoutLines << "    echo \"ERROR: '${checkout}' was not fetched\" >&2"
-        checkoutLines << '    exit 1'
-        checkoutLines << 'fi'
-        checkoutLines << "git checkout -f \"${checkout}\""
+    // The shell lives in resources/scripts/git_checkout.sh: one place for the
+    // quoting, and a script that can be run on its own. Everything this call
+    // decides is passed as an environment variable, already validated.
+    final envs = [
+        "TIPIPELINE_CHECKOUT_REMOTE=${remoteUrl}".toString(),
+        "TIPIPELINE_CHECKOUT_FETCH=${refSpecs.join('\n')}".toString(),
+        "TIPIPELINE_CHECKOUT_TIMEOUT=${timeout}".toString(),
+        "TIPIPELINE_CHECKOUT_BRANCH=${localBranch ?: ''}".toString(),
+        "TIPIPELINE_CHECKOUT_REF=${localBranch ? '' : checkout}".toString(),
+        "TIPIPELINE_CHECKOUT_SHA=${checkoutSha ?: ''}".toString(),
+        "TIPIPELINE_CHECKOUT_MERGE_SHAS=${mergeShas.join(' ')}".toString(),
+        "TIPIPELINE_CHECKOUT_MERGES=${merges.collect { "${it.remote}\t${it.refspec}\t${it.ref}".toString() }.join('\n')}".toString(),
+    ]
+    withEnv(envs) {
+        sh label: 'Checkout and merge pull request(s) to target if exist',
+            script: libraryResource('scripts/git_checkout.sh')
     }
-    if (checkoutSha) {
-        checkoutLines << ''
-        checkoutLines << "echo \"🚧 Checkouting to base SHA:${checkoutSha}...\""
-        checkoutLines << "if ! git cat-file -e \"${checkoutSha}^{commit}\" 2>/dev/null; then"
-        checkoutLines << "    echo \"ERROR: '${checkoutSha}' is not in the fetched history\" >&2"
-        checkoutLines << '    exit 1'
-        checkoutLines << 'fi'
-        checkoutLines << "git checkout \"${checkoutSha}\""
-        checkoutLines << 'echo "✅ Checked. 🎉"'
-    }
-    final checkoutBlock = checkoutLines.collect { '        ' + it }.join('\n')
-
-    final mergeLines = []
-    if (mergeShas) {
-        final shas = mergeShas.join(' ')
-        mergeLines << '# merge the pull request commits onto the checked out base.'
-        mergeLines << "if [ -n \"${shas}\" ]; then"
-        mergeLines << "    echo \"🚧 Pre-merge heads of pull requests to base SHA:${checkoutSha ?: ''} ...\""
-        mergeLines << "    git merge --no-edit ${shas}"
-        mergeLines << ''
-        mergeLines << '    echo "🧾 Pre-merged result:"'
-        mergeLines << '    git rev-parse HEAD^{commit}'
-        mergeLines << '    git log -n 3 --oneline'
-        mergeLines << ''
-        mergeLines << '    echo "✅ Pre merged 🎉"'
-        mergeLines << 'fi'
-    }
-    merges.each { merge ->
-        if (merge.refspec) {
-            final remote = merge.remote ?: remoteUrl
-            mergeLines << "timeout \"${timeout}m\" git fetch --force --prune --prune-tags -- \"${remote}\" '${merge.refspec}'"
-        }
-        mergeLines << "echo \"🔀 Merge ${merge.ref}\""
-        mergeLines << "git merge ${merge.ref} --no-edit --no-ff || {"
-        mergeLines << '    echo "ERROR: Merge conflict detected. Exiting with error."'
-        mergeLines << '    exit 1'
-        mergeLines << '}'
-        mergeLines << 'echo "🧾 Merge result:"'
-        mergeLines << 'git rev-parse HEAD^{commit}'
-        mergeLines << 'git log -n 3 --oneline'
-    }
-    final mergeBlock = mergeLines.collect { '        ' + it }.join('\n')
-
-    sh label: 'Checkout and merge pull request(s) to target if exist', script: """#!/usr/bin/env bash
-        set -e
-        git --version
-        git init
-        git rev-parse --resolve-git-dir .git
-
-        git config --global user.email "ti-chi-bot@ci" && git config --global user.name "TiChiBot"
-        git config remote.origin.url "${remoteUrl}"
-        git config core.sparsecheckout true
-
-        # reset & clean (worktree only)
-        git reset --hard
-        git clean -ffdx
-
-        # Prune stale PR refs from previous cached runs.
-        # These refs keep old PR commits reachable and make the cached .git grow run by run.
-        git for-each-ref --format='%(refname)' 'refs/remotes/origin/pr/' | xargs -r -n 1 -I {} git update-ref -d "{}" || true
-
-        # fetch the requested refspecs. Each one is quoted: an unquoted wildcard
-        # would be expanded by the shell against the workspace.
-        timeout "${timeout}m" git fetch --force --verbose --prune --prune-tags -- "${remoteUrl}" ${refSpecs.collect { "'${it}'" }.join(' ')}
-
-${checkoutBlock}
-
-        echo "🧾 HEAD info:"
-        git rev-parse HEAD^{commit}
-        git log -n 3 --oneline
-
-${mergeBlock}
-
-        git clean -ffdx
-
-        # Git maintenance to keep cached workspaces bounded in size.
-        # Also run gc in submodules if present (workspace cache includes them).
-        (
-            git reflog expire --expire=now --all || true
-            git gc --prune=now || true
-            if [ -f .gitmodules ]; then
-                git submodule foreach --recursive '
-                    git reflog expire --expire=now --all || true
-                    git gc --prune=now || true
-                ' || true
-            fi
-        ) >/dev/null 2>&1 || true
-
-        # Jenkins `stash` archives only files, so an empty directory is dropped.
-        # `git gc` packs all refs and leaves the refs directory empty; without
-        # any file in it, a workspace restored via `unstash` is not recognized
-        # as a valid git repository, and git commands fall back to an ancestor
-        # repository (e.g. the CI checkout at the workspace root). Keep a
-        # sentinel so a transferred git directory stays valid. Resolve the real
-        # git dir because `.git` is a file for submodule/worktree checkouts
-        # (e.g. tidb/pkg/extension/enterprise).
-        refs_dir="\$(git rev-parse --git-path refs)"
-        mkdir -p "\$refs_dir"
-        touch "\$refs_dir/.keep"
-
-        echo "✅ ~~~~~All done.~~~~~~"
-    """
 
     if (spec.submodules) {
         updateSubmodules(spec)
