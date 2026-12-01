@@ -51,7 +51,10 @@ pipeline {
                                             --pd=${OCI_TAG_PD} \
                                             --dumpling=${OCI_TAG_DUMPLING}
                                     else
-                                        # Replay may run with an older helper script checkout that lacks --dumpling.
+                                        # An older helper script checkout (e.g. a replay of this
+                                        # branch) cannot fetch dumpling; say so instead of
+                                        # silently continuing, the check step tolerates it.
+                                        echo "the helper script has no --dumpling support; continuing without dumpling"
                                         "${WORKSPACE}/scripts/artifacts/download_pingcap_oci_artifact.sh" \
                                             --tidb=${OCI_TAG_TIDB} \
                                             --tikv=${OCI_TAG_TIKV} \
@@ -70,11 +73,6 @@ pipeline {
                                     rm -rf tidb-enterprise-tools tidb-enterprise-tools.tar.gz
                                 fi
                             """
-                        }
-                    }
-                    script {
-                        if (!fileExists('bin/dumpling')) {
-                            component.fetchAndExtractArtifact('http://fileserver.pingcap.net', 'dumpling', REFS.base_ref, REFS.pulls[0].title, 'centos7/dumpling.tar.gz', 'bin')
                         }
                     }
                     sh label: "check", script: """
