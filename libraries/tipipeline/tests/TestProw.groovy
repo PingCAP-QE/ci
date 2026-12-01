@@ -1250,6 +1250,61 @@ class TestProw {
     }
 
     /**
+     * The renderer must resolve the checkout target explicitly. `git checkout
+     * -f <name>` picks a stale local branch, a tag or a tracked file with that
+     * name, and the last one leaves HEAD unchanged.
+     */
+    static class CheckoutResolution {
+        private static String render(String branch) {
+            def shCalls = []
+            def script = loadProw(sh: { Map args -> shCalls << args })
+
+            script.checkoutPeer([url          : 'git@github.com:PingCAP-QE/tidb-test.git',
+                                 fetch        : ['+refs/heads/*:refs/remotes/origin/*'],
+                                 branch       : branch,
+                                 credentialsId: '',
+                                 timeout      : 5])
+            assertEquals('one checkout shell', 1, shCalls.size())
+            return shCalls[0].script
+        }
+
+        @Test
+        void shouldResolveABranchFromTheFetchAndRefuseOtherwise() {
+            final shell = render('release-8.5')
+
+            assertTrue(shell.contains(
+                'if git show-ref --verify --quiet "refs/remotes/origin/release-8.5"; then'))
+            assertTrue(shell.contains(
+                'elif git rev-parse --verify --quiet "refs/tags/release-8.5^{commit}"'))
+            assertTrue(shell.contains(
+                "ERROR: 'release-8.5' is not a branch or tag that was fetched"))
+            assertTrue(shell.contains('git checkout -B "release-8.5" "$ref"'))
+            assertFalse('git must not be asked to guess a name',
+                shell.contains('git checkout -f "release-8.5"'))
+        }
+
+        @Test
+        void shouldVerifyARemoteRefBeforeCheckingItOut() {
+            final shell = render('origin/pr/259/head')
+
+            assertTrue(shell.contains(
+                'git rev-parse --verify --quiet "origin/pr/259/head^{commit}"'))
+            assertTrue(shell.contains('git checkout -f "origin/pr/259/head"'))
+            assertFalse('a pull request head is not a local branch', shell.contains('git checkout -B'))
+        }
+
+        @Test
+        void shouldVerifyACommitBeforeCheckingItOut() {
+            final sha = '4b492c4e16f1a647742f2e0e2ad7033246f8df10'
+            final shell = render(sha)
+
+            assertTrue(shell.contains("git cat-file -e \"${sha}^{commit}\""))
+            assertTrue(shell.contains("git checkout -f \"${sha}\""))
+            assertFalse('a commit is not a branch', shell.contains('git checkout -B'))
+        }
+    }
+
+    /**
      * The peer checkout is the one reference of a dependency repository that
      * component.groovy checks out: through the Git plugin, or through plain git
      * with a minted App token when the repository is brokered.
@@ -1285,7 +1340,8 @@ class TestProw {
             }.script
             assertTrue(shell.contains('git config remote.origin.url "git@github.com:PingCAP-QE/tidb-test.git"'))
             assertTrue(shell.contains("'+refs/heads/*:refs/remotes/origin/*'"))
-            assertTrue(shell.contains('git checkout -B "release-8.5" "refs/remotes/origin/release-8.5"'))
+            assertTrue(shell.contains('ref="refs/remotes/origin/release-8.5"'))
+            assertTrue(shell.contains('git checkout -B "release-8.5" "$ref"'))
             assertTrue(shell.contains('timeout "7m" git fetch'))
         }
 

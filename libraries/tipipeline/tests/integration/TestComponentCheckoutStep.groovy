@@ -64,19 +64,23 @@ class TestComponentCheckoutStep {
         root?.deleteDir()
     }
 
+    // Ignore host Git configuration/credentials and forbid network transports.
+    private Map environment() {
+        return [
+            PATH              : "${bin.absolutePath}:${System.getenv('PATH') ?: '/usr/bin:/bin'}".toString(),
+            HOME              : root.absolutePath,
+            GIT_CONFIG_GLOBAL : '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_ALLOW_PROTOCOL: 'file',
+        ]
+    }
+
     private String run(File directory, List<String> command) {
         final builder = new ProcessBuilder(command)
         builder.directory(directory)
         builder.redirectErrorStream(true)
-        // Ignore host Git configuration/credentials and forbid network transports.
         builder.environment().clear()
-        builder.environment().putAll([
-            PATH: "${bin.absolutePath}:${System.getenv('PATH') ?: '/usr/bin:/bin'}".toString(),
-            HOME: root.absolutePath,
-            GIT_CONFIG_GLOBAL: '/dev/null',
-            GIT_CONFIG_NOSYSTEM: '1',
-            GIT_ALLOW_PROTOCOL: 'file',
-        ])
+        builder.environment().putAll(environment())
         final process = builder.start()
         final output = process.inputStream.text
         assertEquals("${command.join(' ')} failed in ${directory}:\n${output}",
@@ -94,13 +98,41 @@ class TestComponentCheckoutStep {
         prow.binding.setVariable('sh', { Map step ->
             run(directory, ['bash', '-c', step.script.toString()])
         })
-        prow.checkoutSpec(prow.peerSpec([
-            url        : remote.absolutePath,
-            fetch      : [refspec],
-            checkout   : branch,
-            localBranch: branch,
-            timeout    : 1,
-        ]))
+        prow.checkoutPeer([
+            url    : remote.absolutePath,
+            fetch  : [refspec],
+            branch : branch,
+            timeout: 1,
+        ])
+    }
+
+    /**
+     * Run the checkout shell expecting it to refuse, and return its output.
+     * Used for the cases where `git checkout` must not guess.
+     */
+    private String checkoutExpectingFailure(File directory, String branch,
+                                            String refspec = '+refs/heads/*:refs/remotes/origin/*') {
+        directory.mkdirs()
+        String captured = ''
+        prow.binding.setVariable('sh', { Map step ->
+            final builder = new ProcessBuilder(['bash', '-c', step.script.toString()])
+            builder.directory(directory)
+            builder.redirectErrorStream(true)
+            builder.environment().clear()
+            builder.environment().putAll(environment())
+            final process = builder.start()
+            captured = process.inputStream.text
+            assertNotEquals("the checkout must refuse '${branch}':\n${captured}",
+                0, process.waitFor())
+            return captured
+        })
+        prow.checkoutPeer([
+            url    : remote.absolutePath,
+            fetch  : [refspec],
+            branch : branch,
+            timeout: 1,
+        ])
+        return captured
     }
 
     @Test
@@ -178,5 +210,50 @@ class TestComponentCheckoutStep {
             git(directory, 'symbolic-ref', 'HEAD'))
         assertEquals('the tag itself must not move', firstCommit,
             git(directory, 'rev-parse', 'refs/tags/stable'))
+    }
+
+    /**
+     * The remote deletes the branch a cached workspace still has locally.
+     * `fetch --prune` drops the remote-tracking ref, and the stale local branch
+     * must not be checked out silently.
+     */
+    @Test
+    void shouldRefuseAStaleCachedBranchThatTheRemoteDeleted() {
+        final directory = new File(root, 'stale-branch')
+        run(root, ['git', 'clone', '--branch', 'release-8.5',
+                   remote.absolutePath, directory.absolutePath])
+        final head = git(directory, 'rev-parse', 'HEAD')
+        assertEquals('the branch is present before it is deleted', 'refs/heads/release-8.5',
+            git(directory, 'symbolic-ref', 'HEAD'))
+
+        git(remote, 'update-ref', '-d', 'refs/heads/release-8.5')
+
+        final output = checkoutExpectingFailure(directory, 'release-8.5')
+
+        assertTrue("the refusal must say why:\n${output}",
+            output.contains("is not a branch or tag that was fetched"))
+        assertEquals('the stale local branch must not become HEAD', head,
+            git(directory, 'rev-parse', 'HEAD'))
+    }
+
+    /**
+     * A tracked file whose name matches the pin used to satisfy
+     * `git checkout -f <name>` without moving HEAD.
+     */
+    @Test
+    void shouldNotCheckOutAFileThatSharesThePinnedName() {
+        final directory = new File(root, 'name-collision')
+        run(root, ['git', 'clone', remote.absolutePath, directory.absolutePath])
+        new File(directory, 'release-9.9').text = 'not a ref\n'
+        git(directory, 'add', 'release-9.9')
+        git(directory, 'commit', '-m', 'add a file named like a branch')
+        final head = git(directory, 'rev-parse', 'HEAD')
+
+        final output = checkoutExpectingFailure(directory, 'release-9.9')
+
+        assertTrue("the refusal must say why:\n${output}",
+            output.contains("is not a branch or tag that was fetched"))
+        assertEquals('a file with the pinned name must not satisfy the checkout', head,
+            git(directory, 'rev-parse', 'HEAD'))
     }
 }

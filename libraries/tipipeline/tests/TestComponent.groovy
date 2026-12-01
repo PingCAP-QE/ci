@@ -554,7 +554,8 @@ class TestComponent {
                 shell.contains("'+refs/heads/master:refs/remotes/origin/master'"))
             assertFalse("nothing else has to be fetched: ${shell}",
                 shell.contains('refs/pull/'))
-            assertTrue(shell.contains('git checkout -B "master" "refs/remotes/origin/master"'))
+            assertTrue(shell.contains('ref="refs/remotes/origin/master"'))
+            assertTrue(shell.contains('git checkout -B "master" "$ref"'))
         }
 
         @Test
@@ -569,7 +570,8 @@ class TestComponent {
             def shell = fetchShell(shells, events)
             assertTrue("the pinned branch must be fetched: ${shell}",
                 shell.contains("'+refs/heads/*:refs/remotes/origin/*'"))
-            assertTrue(shell.contains('git checkout -B "release-8.5" "refs/remotes/origin/release-8.5"'))
+            assertTrue(shell.contains('ref="refs/remotes/origin/release-8.5"'))
+            assertTrue(shell.contains('git checkout -B "release-8.5" "$ref"'))
         }
 
         @Test
@@ -640,7 +642,8 @@ class TestComponent {
             def remoteUrl = 'http://git-cdn.cache.svc:8000/pingcap-inc/enterprise-plugin.git'
             def shell = fetchShell(shells, events)
             assertTrue(shell.contains("git fetch --force --verbose --prune --prune-tags -- \"${remoteUrl}\""))
-            assertTrue(shell.contains('git checkout -B "release-8.5" "refs/remotes/origin/release-8.5"'))
+            assertTrue(shell.contains('ref="refs/remotes/origin/release-8.5"'))
+            assertTrue(shell.contains('git checkout -B "release-8.5" "$ref"'))
         }
 
         @Test

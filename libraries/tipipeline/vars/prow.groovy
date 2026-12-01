@@ -373,6 +373,12 @@ def checkoutPeer(Map spec) {
         error('refusing to check out: the peer checkout spec carries no refspec')
     }
     final cdnUrl = gitCdnRewriteUrl(gitUrl)
+    // A branch is checked out as a local branch so a cached workspace keeps
+    // tracking it; a commit or an explicit remote ref (a pull request head) is
+    // checked out detached, with an explicit resolution step in the shell.
+    final isRemoteRef = branch.startsWith('origin/')
+    final isCommit = branch ==~ /^[0-9a-f]{7,40}$/
+    final localBranch = (isRemoteRef || isCommit) ? null : branch
     // git-cdn answers over HTTPS, so the credential that can answer its 401 is
     // the HTTP PAT, not the SSH key. A broker token (if the repository has one)
     // wins over both.
@@ -381,7 +387,7 @@ def checkoutPeer(Map spec) {
         url          : gitUrl,
         fetch        : refspecs,
         checkout     : branch,
-        localBranch  : branch,
+        localBranch  : localBranch,
         credentialsId: rewritten ? '' : (spec.credentialsId ?: ''),
         timeout      : spec.timeout,
     ])
@@ -632,19 +638,51 @@ def _checkoutSpecImpl(Map spec) {
     }
     final timeout = spec.timeout ?: 5
 
-    final checkoutLines = localBranch
-        ? [
-            '# Prefer the fetched remote branch over a stale cached local branch.',
-            "if git show-ref --verify --quiet \"refs/remotes/origin/${localBranch}\"; then",
-            "    git checkout -B \"${localBranch}\" \"refs/remotes/origin/${localBranch}\"",
-            'else',
-            "    git checkout -f \"${localBranch}\"",
-            'fi',
-        ]
-        : ["git checkout -f \"${checkout}\""]
+    // Resolve the checkout target explicitly. `git checkout <name>` is not
+    // allowed to guess: a stale local branch, a tag and a tracked file can all
+    // carry the requested name, and the first two would check out the wrong
+    // commit while the third would silently keep HEAD unchanged.
+    final checkoutLines = []
+    if (localBranch) {
+        checkoutLines << '# Resolve the requested branch from what the fetch just brought in.'
+        checkoutLines << '# A stale local branch, a tag or a file with the same name must never be'
+        checkoutLines << '# selected silently: the remote branch is the only branch source, then an'
+        checkoutLines << '# explicit tag, and otherwise this fails.'
+        checkoutLines << 'ref=""'
+        checkoutLines << "if git show-ref --verify --quiet \"refs/remotes/origin/${localBranch}\"; then"
+        checkoutLines << "    ref=\"refs/remotes/origin/${localBranch}\""
+        checkoutLines << "elif git rev-parse --verify --quiet \"refs/tags/${localBranch}^{commit}\" >/dev/null; then"
+        checkoutLines << "    ref=\"refs/tags/${localBranch}\""
+        checkoutLines << 'fi'
+        checkoutLines << 'if [ -z "$ref" ]; then'
+        checkoutLines << "    echo \"ERROR: '${localBranch}' is not a branch or tag that was fetched\" >&2"
+        checkoutLines << '    exit 1'
+        checkoutLines << 'fi'
+        checkoutLines << "if [ \"\$ref\" = \"refs/remotes/origin/${localBranch}\" ]; then"
+        checkoutLines << "    git checkout -B \"${localBranch}\" \"\$ref\""
+        checkoutLines << 'else'
+        checkoutLines << '    git checkout -f "$ref"'
+        checkoutLines << 'fi'
+    } else if (checkout ==~ shaPattern) {
+        checkoutLines << "if ! git cat-file -e \"${checkout}^{commit}\" 2>/dev/null; then"
+        checkoutLines << "    echo \"ERROR: '${checkout}' is not in the fetched history\" >&2"
+        checkoutLines << '    exit 1'
+        checkoutLines << 'fi'
+        checkoutLines << "git checkout -f \"${checkout}\""
+    } else {
+        checkoutLines << "if ! git rev-parse --verify --quiet \"${checkout}^{commit}\" >/dev/null; then"
+        checkoutLines << "    echo \"ERROR: '${checkout}' was not fetched\" >&2"
+        checkoutLines << '    exit 1'
+        checkoutLines << 'fi'
+        checkoutLines << "git checkout -f \"${checkout}\""
+    }
     if (checkoutSha) {
         checkoutLines << ''
         checkoutLines << "echo \"🚧 Checkouting to base SHA:${checkoutSha}...\""
+        checkoutLines << "if ! git cat-file -e \"${checkoutSha}^{commit}\" 2>/dev/null; then"
+        checkoutLines << "    echo \"ERROR: '${checkoutSha}' is not in the fetched history\" >&2"
+        checkoutLines << '    exit 1'
+        checkoutLines << 'fi'
         checkoutLines << "git checkout \"${checkoutSha}\""
         checkoutLines << 'echo "✅ Checked. 🎉"'
     }
