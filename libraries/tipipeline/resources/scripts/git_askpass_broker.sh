@@ -196,6 +196,13 @@ cached_token() {
 }
 
 mint_token() {
+    # The pod ServiceAccount token is the caller identity: without it the broker
+    # has nothing to verify, and `cat` failing here would only reach the user as
+    # "unable to read askpass response" plus git's "could not read Username".
+    if [ ! -r "${token_file}" ]; then
+        echo "git-askpass(broker): cannot read the caller ServiceAccount token at ${token_file}; a broker-authenticated checkout needs the Pod to mount it (check automountServiceAccountToken)" >&2
+        exit 1
+    fi
     caller=$(cat "${token_file}")
     response=$(curl -fsS --max-time 10 -X POST "${broker_url}/v1/token" \
         -H "Authorization: Bearer ${caller}" \
