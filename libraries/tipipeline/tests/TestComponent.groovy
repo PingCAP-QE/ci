@@ -393,85 +393,113 @@ class TestComponent {
         }
     }
 
+    /**
+     * Bind the Jenkins steps a checkout touches and record them. `shells`
+     * collects the rendered checkout script; the askpass chmod/cleanup steps
+     * also run `sh`, so they are filtered out by content.
+     */
+    private static def loadWithTransports(Map env, List events) {
+        return loadScriptWithBindings([
+            env             : env,
+            libraryResource : { String path -> '#!/bin/sh\nexit 0\n' },
+            writeFile       : { Map args -> events << "write:${args.file}".toString() },
+            usernamePassword: { Map args -> args },
+            withCredentials : { List creds, Closure body ->
+                events << "credentials:${creds[0].credentialsId}".toString()
+                body()
+            },
+            withEnv         : { List environment, Closure body ->
+                events.addAll(environment.collect { it.toString() })
+                body()
+            },
+            sshagent        : { Map args, Closure body ->
+                events << "sshagent:${args.credentials}".toString()
+                body()
+            },
+            sh              : { Map args -> events << "sh:${args.label}".toString() },
+        ])
+    }
+
+    /** The environment a checkout hands to resources/scripts/git_checkout.sh. */
+    private static List<String> checkoutEnvs(List events) {
+        return events.findAll { it.toString().startsWith('TIPIPELINE_CHECKOUT_') }
+    }
+
+    // ============================================================
+    // Git CDN aware component checkouts
+    // ============================================================
     static class GitCdnCheckout {
+        private static List<String> checkoutEnv(Map env, List events, String gitUrl,
+                                              String credentialsId = 'github-sre-bot-ssh') {
+            def script = loadWithTransports(env, events)
+            script.checkoutSingle(gitUrl, 'master', 'master', credentialsId)
+            return checkoutEnvs(events)
+        }
+
         @Test
-        void shouldRewriteGithubUrlAndUseHttpCredentialWhenCdnEnabled() {
-            def scmArg = null
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https'],
-                checkout: { Map args -> scmArg = args },
-            ])
+        void shouldUseTheCdnCredentialWhenTheGithubUrlIsRewritten() {
+            def events = []
+            def env = checkoutEnv(
+                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
+                events, 'git@github.com:PingCAP-QE/tidb-test.git')
 
-            script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git', 'master', 'master', 'github-sre-bot-ssh')
-
-            assertNotNull(scmArg)
-            def remote = scmArg.scm.userRemoteConfigs[0]
-            assertEquals('http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git', remote.url)
-            assertEquals('github-bot-https', remote.credentialsId)
+            assertTrue("the cdn PAT must answer the 401: ${events}",
+                events.contains('credentials:github-bot-https'))
+            assertFalse("the SSH key must not be used for an HTTP url: ${events}",
+                events.any { it.startsWith('sshagent:') })
+            assertTrue(env.contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git'))
         }
 
         @Test
         void shouldRewriteGithubHttpsUrlWhenCdnEnabled() {
-            def scmArg = null
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https'],
-                checkout: { Map args -> scmArg = args },
-            ])
+            def events = []
+            def env = checkoutEnv(
+                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
+                events, 'https://github.com/PingCAP-QE/tidb-test.git')
 
-            script.checkoutSingle('https://github.com/PingCAP-QE/tidb-test.git', 'master', 'master', 'github-sre-bot-ssh')
-
-            assertNotNull(scmArg)
-            def remote = scmArg.scm.userRemoteConfigs[0]
-            assertEquals('http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git', remote.url)
-            assertEquals('github-bot-https', remote.credentialsId)
+            assertTrue("the cdn PAT must answer the 401: ${events}",
+                events.contains('credentials:github-bot-https'))
+            assertTrue(env.contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git'))
         }
 
         @Test
         void shouldRewriteUrlWithoutCredentialWhenNoHttpCredentialConfigured() {
-            def scmArg = null
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true'],
-                checkout: { Map args -> scmArg = args },
-            ])
+            def events = []
+            def env = checkoutEnv([GIT_CDN_ENABLED: 'true'], events,
+                'git@github.com:PingCAP-QE/tidb-test.git')
 
-            script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git', 'master', 'master', 'github-sre-bot-ssh')
-
-            assertNotNull(scmArg)
-            def remote = scmArg.scm.userRemoteConfigs[0]
-            assertEquals('http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git', remote.url)
-            assertEquals('', remote.credentialsId)
+            assertFalse("nothing can answer the cdn 401: ${events}",
+                events.any { it.startsWith('credentials:') })
+            assertFalse("and the SSH key does not apply to an HTTP url: ${events}",
+                events.any { it.startsWith('sshagent:') })
+            assertTrue(env.contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git'))
         }
 
         @Test
-        void shouldKeepSshUrlAndCredentialWhenCdnDisabled() {
-            def scmArg = null
-            def script = loadScriptWithBindings([
-                env: [:],
-                checkout: { Map args -> scmArg = args },
-            ])
+        void shouldKeepTheSshCredentialWhenCdnIsDisabled() {
+            def events = []
+            def env = checkoutEnv([:], events, 'git@github.com:PingCAP-QE/tidb-test.git')
 
-            script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git', 'master', 'master', 'github-sre-bot-ssh')
-
-            assertNotNull(scmArg)
-            def remote = scmArg.scm.userRemoteConfigs[0]
-            assertEquals('git@github.com:PingCAP-QE/tidb-test.git', remote.url)
-            assertEquals('github-sre-bot-ssh', remote.credentialsId)
+            assertTrue("the SSH key must be loaded: ${events}",
+                events.contains('sshagent:[github-sre-bot-ssh]'))
+            assertTrue("GitHub's published host keys must be seeded: ${events}",
+                events.contains('sh:Seed SSH host keys for github.com'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@github.com:PingCAP-QE/tidb-test.git'))
         }
 
         @Test
         void shouldNotRewriteNonGithubUrlEvenWhenCdnEnabled() {
-            def scmArg = null
-            def script = loadScriptWithBindings([
-                env: [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https'],
-                checkout: { Map args -> scmArg = args },
-            ])
+            def events = []
+            def env = checkoutEnv(
+                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
+                events, 'git@gitlab.example.com:foo/bar.git', 'some-ssh-cred')
 
-            script.checkoutSingle('git@gitlab.example.com:foo/bar.git', 'master', 'master', 'some-ssh-cred')
-
-            assertNotNull(scmArg)
-            def remote = scmArg.scm.userRemoteConfigs[0]
-            assertEquals('git@gitlab.example.com:foo/bar.git', remote.url)
-            assertEquals('some-ssh-cred', remote.credentialsId)
+            assertTrue("the given credential must be kept: ${events}",
+                events.contains('sshagent:[some-ssh-cred]'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@gitlab.example.com:foo/bar.git'))
         }
 
         /**
@@ -481,22 +509,9 @@ class TestComponent {
         @Test
         void shouldKeepTheCdnHelperAndSshAgentOnThePatPathForPinnedPr() {
             def events = []
-            def script = loadScriptWithBindings([
-                env        : [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
-                libraryResource: { String path -> 'askpass helper' },
-                writeFile  : { Map args -> },
-                usernamePassword: { Map args -> args },
-                sh         : { Map args -> events << "sh:${args.label}".toString() },
-                withCredentials: { List creds, Closure body ->
-                    events << "credentials:${creds[0].credentialsId}".toString()
-                    body()
-                },
-                withEnv    : { List environment, Closure body -> body() },
-                sshagent   : { Map args, Closure body ->
-                    events << "sshagent:${args.credentials}".toString()
-                    body()
-                },
-            ])
+            def script = loadWithTransports(
+                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
+                events)
 
             script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git', 'master', ['PR:1'], 'github-bot-ssh')
 
@@ -506,6 +521,57 @@ class TestComponent {
                 events.contains('sshagent:[github-bot-ssh]'))
             assertTrue("the checkout must run: ${events}",
                 events.contains('sh:Checkout and merge pull request(s) to target if exist'))
+        }
+    }
+
+    // ============================================================
+    // checkoutV2 fetches the reference it checks out
+    // ============================================================
+    static class CheckoutV2Refspec {
+        private static List<String> checkoutEnv(String prTitle) {
+            def events = []
+            def script = loadWithTransports([:], events)
+            script.checkoutV2('https://github.com/PingCAP-QE/tidb-test.git', 'tidb-test',
+                'master', prTitle, 'github-bot-ssh')
+            return checkoutEnvs(events)
+        }
+
+        @Test
+        void shouldFetchOnlyTheTargetBranchWhenNothingIsPinned() {
+            def env = checkoutEnv('feat: x')
+
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/heads/master:refs/remotes/origin/master'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_BRANCH=master'))
+        }
+
+        @Test
+        void shouldFetchThePinnedBranchItChecksOut() {
+            def env = checkoutEnv('feat: x | tidb-test=release-8.5')
+
+            assertTrue("the pinned branch must be fetched: ${env}",
+                env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
+        }
+
+        @Test
+        void shouldFetchThePinnedPullRequest() {
+            def env = checkoutEnv('feat: x | tidb-test=pr/259')
+
+            assertTrue("the pinned pull request must be fetched: ${env}", env.contains(
+                "TIPIPELINE_CHECKOUT_FETCH=+refs/heads/master:refs/remotes/origin/master\n" +
+                    '+refs/pull/259/head:refs/remotes/origin/pr/259/head'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REF=origin/pr/259/head'))
+        }
+
+        @Test
+        void shouldFetchEveryRefForAPinnedCommit() {
+            def sha = '4b492c4e16f1a647742f2e0e2ad7033246f8df10'
+            def env = checkoutEnv("feat: x | tidb-test=${sha}")
+
+            assertTrue("a pinned commit has to be reachable: ${env}", env.contains(
+                "TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*\n" +
+                    '+refs/pull/*/head:refs/remotes/origin/pr/*'))
+            assertTrue(env.contains("TIPIPELINE_CHECKOUT_REF=${sha}".toString()))
         }
     }
 
@@ -525,141 +591,106 @@ class TestComponent {
             ] + overrides
         }
 
-        /*
-         * The real prow.groovy drives these checkouts, so the allowlist, the URL
-         * rewrite and the broker shell under test are the shipped ones. Only the
-         * Jenkins steps are recorded.
-         */
-        private static def scriptWithBroker(Map env, List events, Map scmArgs, List scripts = []) {
-            return loadScriptWithBindings([
-                env            : env,
-                checkout       : { Map args ->
-                    events << 'checkout'
-                    scmArgs.putAll(args)
-                },
-                sh             : { Map args ->
-                    events << "sh:${args.label}".toString()
-                    if (args.script) {
-                        scripts << args.script.toString()
-                    }
-                },
-                libraryResource: { String path -> '#!/bin/sh\nexit 0\n' },
-                writeFile      : { Map args -> events << "write:${args.file}".toString() },
-                withEnv        : { List environment, Closure body -> body() },
-            ])
-        }
-
-        /** The checkout shell, not the askpass chmod/cleanup that also runs sh. */
-        private static String checkoutShell(List scripts) {
-            final shell = scripts.find { it.contains('git fetch') }
-            assertNotNull("a checkout shell must be rendered: ${scripts}", shell)
-            return shell
+        /** The broker helper announces itself; the cdn PAT helper does not. */
+        private static boolean minted(List events) {
+            return events.any { it.toString().contains('(token broker)') }
         }
 
         @Test
         void shouldMintAppTokenForAllowlistedOrg() {
             def events = []
-            def scmArgs = [:]
-            def scripts = []
-            def script = scriptWithBroker(brokerEnv(), events, scmArgs, scripts)
+            def script = loadWithTransports(brokerEnv(), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/enterprise-plugin.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
-            assertFalse('the checkout step must be bypassed for broker auth',
-                events.contains('checkout'))
-            assertTrue("the broker helper must be installed: ${events}",
-                events.contains('sh:Prepare Git HTTP credential helper (token broker)'))
-            def remoteUrl = 'http://git-cdn.cache.svc:8000/pingcap-inc/enterprise-plugin.git'
-            assertTrue(checkoutShell(scripts).contains(
-                "git fetch --force --verbose --prune --prune-tags -- \"${remoteUrl}\""))
-            assertTrue(checkoutShell(scripts).contains('git checkout -f "release-8.5"'))
+            assertTrue("the broker helper must be installed: ${events}", minted(events))
+            def env = checkoutEnvs(events)
+            assertTrue(env.contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/pingcap-inc/enterprise-plugin.git'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
         }
 
         @Test
         void shouldKeepPatForOrganizationOutsideTheAllowlist() {
             def events = []
-            def scmArgs = [:]
-            def script = scriptWithBroker(brokerEnv([GIT_BROKER_REPOS: '']), events, scmArgs)
+            def script = loadWithTransports(brokerEnv([GIT_BROKER_REPOS: '']), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/enterprise-plugin.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
-            assertEquals(['checkout'], events)
-            assertEquals('github-bot-https', scmArgs.scm.userRemoteConfigs[0].credentialsId)
+            assertFalse("no broker token may be minted: ${events}", minted(events))
+            assertTrue("the cdn PAT must be used: ${events}",
+                events.contains('credentials:github-bot-https'))
         }
 
         @Test
         void shouldOnlyMintForRepositoriesOnTheRepoAllowlist() {
             def events = []
-            def scmArgs = [:]
-            def script = scriptWithBroker(brokerEnv(), events, scmArgs)
+            def script = loadWithTransports(brokerEnv(), events)
 
             // Same organization, but another repository: still on the PAT path.
             script.checkoutSingle('git@github.com:pingcap-inc/tidb.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
-            assertEquals(['checkout'], events)
-            assertEquals('github-bot-https', scmArgs.scm.userRemoteConfigs[0].credentialsId)
+            assertFalse("no broker token may be minted: ${events}", minted(events))
+            assertTrue("the cdn PAT must be used: ${events}",
+                events.contains('credentials:github-bot-https'))
         }
 
         @Test
         void shouldMintWhenTheRepoAllowlistUsesAWildcard() {
             def events = []
-            def scmArgs = [:]
-            def scripts = []
-            def script = scriptWithBroker(brokerEnv([GIT_BROKER_REPOS: 'pingcap-inc/*']), events, scmArgs, scripts)
+            def script = loadWithTransports(brokerEnv([GIT_BROKER_REPOS: 'pingcap-inc/*']), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/tiflow.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
-            assertFalse('the checkout step must be bypassed for broker auth',
-                events.contains('checkout'))
-            assertTrue(checkoutShell(scripts).contains(
-                'git fetch --force --verbose --prune --prune-tags -- ' +
-                    '"http://git-cdn.cache.svc:8000/pingcap-inc/tiflow.git"'))
+            assertTrue("the broker helper must be installed: ${events}", minted(events))
+            assertTrue(checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/pingcap-inc/tiflow.git'))
         }
 
         @Test
         void shouldKeepPatWhenBrokerDisabled() {
             def events = []
-            def scmArgs = [:]
-            def script = scriptWithBroker(brokerEnv([GIT_BROKER_ENABLED: 'false']), events, scmArgs)
+            def script = loadWithTransports(brokerEnv([GIT_BROKER_ENABLED: 'false']), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/enterprise-plugin.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
-            assertEquals(['checkout'], events)
-            assertEquals('github-bot-https', scmArgs.scm.userRemoteConfigs[0].credentialsId)
+            assertFalse("no broker token may be minted: ${events}", minted(events))
+            assertTrue("the cdn PAT must be used: ${events}",
+                events.contains('credentials:github-bot-https'))
         }
 
         @Test
         void shouldNotMintForNonGithubRepository() {
             def events = []
-            def scmArgs = [:]
-            def script = scriptWithBroker(brokerEnv(), events, scmArgs)
+            def script = loadWithTransports(brokerEnv(), events)
 
             script.checkoutSingle('git@gitlab.example.com:pingcap-inc/enterprise-plugin.git',
                     'release-8.5', 'release-8.5', 'some-ssh-cred')
 
-            assertEquals(['checkout'], events)
-            assertEquals('some-ssh-cred', scmArgs.scm.userRemoteConfigs[0].credentialsId)
+            assertFalse("no broker token may be minted: ${events}", minted(events))
+            assertTrue("the given credential must stay: ${events}",
+                events.contains('sshagent:[some-ssh-cred]'))
+            assertTrue(checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=git@gitlab.example.com:pingcap-inc/enterprise-plugin.git'))
         }
 
         @Test
         void shouldMintForComponentCheckoutToo() {
             def events = []
-            def scmArgs = [:]
-            def scripts = []
-            def script = scriptWithBroker(brokerEnv(), events, scmArgs, scripts)
+            def script = loadWithTransports(brokerEnv(), events)
 
             script.checkout('git@github.com:pingcap-inc/enterprise-plugin.git', 'plugin',
                     'release-8.5', 'build: bump Go | plugin=pr/259', 'github-bot-ssh')
 
-            assertFalse('the checkout step must be bypassed for broker auth',
-                events.contains('checkout'))
-            assertTrue(checkoutShell(scripts).contains('git checkout -f "origin/pr/259/head"'))
-            assertTrue(checkoutShell(scripts).contains('refs/pull/*:refs/remotes/origin/pr/*'))
+            assertTrue("the broker helper must be installed: ${events}", minted(events))
+            def env = checkoutEnvs(events)
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REF=origin/pr/259/head'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/pull/*:refs/remotes/origin/pr/*'))
         }
 
         /**
@@ -670,43 +701,39 @@ class TestComponent {
         @Test
         void shouldMintForPinnedPrCheckout() {
             def events = []
-            def scmArgs = [:]
-            def scripts = []
-            def script = scriptWithBroker(
-                    brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events, scmArgs, scripts)
+            def script = loadWithTransports(
+                    brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events)
 
             script.checkoutPRWithPreMerge('git@github.com:PingCAP-QE/tidb-test.git',
                     'master', ['PR:2829'], 'github-sre-bot-ssh')
 
-            assertFalse('the checkout step must be bypassed for broker auth',
-                events.contains('checkout'))
-            assertTrue(checkoutShell(scripts).contains('git checkout -f "origin/master"'))
-            assertTrue(checkoutShell(scripts).contains(
-                "'+refs/pull/2829/head:refs/remotes/origin/pr/2829/head'"))
-            assertTrue(checkoutShell(scripts).contains('git merge origin/pr/2829/head --no-edit --no-ff'))
+            assertTrue("the broker helper must be installed: ${events}", minted(events))
+            def env = checkoutEnvs(events)
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REF=origin/master'))
+            assertTrue(env.contains(
+                "TIPIPELINE_CHECKOUT_MERGES=\t+refs/pull/2829/head:refs/remotes/origin/pr/2829/head\t" +
+                    'origin/pr/2829/head'))
         }
 
         /**
          * `checkoutSingle` with a 40-character commit asks for two refspecs. The
-         * broker fetch is plain git, which does not split a refspec string the
-         * way the Jenkins `checkout` step does, so each one needs its own
-         * argument.
+         * shell passes each one as its own argument, so a wildcard is never
+         * expanded and the two are never glued into one invalid refspec.
          */
         @Test
         void shouldPassEachRefspecAsItsOwnFetchArgument() {
             def events = []
-            def scmArgs = [:]
-            def scripts = []
-            def script = scriptWithBroker(
-                    brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events, scmArgs, scripts)
+            def script = loadWithTransports(
+                    brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events)
 
             script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git', 'master',
                     '4b492c4e16f1a647742f2e0e2ad7033246f8df10', 'github-sre-bot-ssh')
 
-            assertTrue(checkoutShell(scripts).contains(
-                    "'+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/origin/pr/*'"))
-            assertFalse('a single quoted string is an invalid refspec for plain git', checkoutShell(scripts).contains(
-                    "'+refs/heads/*:refs/remotes/origin/* +refs/pull/*/head:refs/remotes/origin/pr/*'"))
+            assertTrue(checkoutEnvs(events).contains(
+                "TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*\n" +
+                    '+refs/pull/*/head:refs/remotes/origin/pr/*'))
+            def shell = new File('libraries/tipipeline/resources/scripts/git_checkout.sh').text
+            assertTrue('each refspec must be its own argument', shell.contains('refspec_args+=("$refspec")'))
         }
     }
 

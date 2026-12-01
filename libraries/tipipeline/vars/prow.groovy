@@ -353,13 +353,8 @@ private def _checkoutSpecSsh(Map spec) {
 // The peer-component checkouts in component.groovy used to build the GitSCM map
 // three times and the brokered plain-git script a fourth time. They describe
 // what they need as a spec now:
-//   url, branch, refspec, credentialsId, timeout
-//   (and, for the merge flows, fetch / checkout / merges)
-//
-// A repository with a token broker is fetched with plain git: the `checkout`
-// step always sends its own (empty) BasicAuth for an empty credentialsId and
-// never lets GIT_ASKPASS answer the 401, so the broker token could not reach
-// git-cdn. Everything else keeps the GitSCM checkout.
+//   url, branch, refspec (or fetch), credentialsId, timeout
+// and the same renderer as the JOB_SPEC path checks it out.
 def checkoutPeer(Map spec) {
     final gitUrl = spec.url?.toString()?.trim()
     if (!gitUrl) {
@@ -369,42 +364,36 @@ def checkoutPeer(Map spec) {
     if (!branch) {
         error('refusing to check out: the peer checkout spec carries no branch')
     }
-    final cdnUrl = gitCdnRewriteUrl(gitUrl)
-    if (brokerRepoSlug(gitUrl)) {
-        // Derive org/repo from the repository URL (the broker policy and the
-        // credential scope are keyed by them), then point the fetch at the
-        // git-cdn URL: git-cdn forwards the BasicAuth the broker answers with.
-        return checkoutSpec(peerSpec([
-            url      : gitUrl,
-            // A caller may pass the refspecs as one space-separated string; the
-            // plain-git fetch needs each one as its own argument.
-            fetch    : (spec.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it },
-            checkout : branch,
-            localBranch: branch,
-            credentialsId: spec.credentialsId,
-            timeout  : spec.timeout,
-        ]) + [url: cdnUrl])
+    // A caller may pass the refspecs as one space-separated string or as a list;
+    // the renderer needs each one as its own argument.
+    final refspecs = spec.fetch
+        ? spec.fetch.collect { it.toString().trim() }
+        : (spec.refspec?.toString()?.trim() ?: '').split(/\s+/).findAll { it }
+    if (!refspecs) {
+        error('refusing to check out: the peer checkout spec carries no refspec')
     }
-    return checkout([
-        changelog: false,
-        poll     : true,
-        scm      : [
-            $class                           : 'GitSCM',
-            branches                         : [[name: branch]],
-            doGenerateSubmoduleConfigurations: false,
-            extensions                       : [
-                [$class: 'PruneStaleBranch'],
-                [$class: 'CleanBeforeCheckout'],
-                [$class: 'CloneOption', timeout: spec.timeout ?: 5],
-            ],
-            submoduleCfg     : [],
-            userRemoteConfigs: [[
-                credentialsId: (cdnUrl != gitUrl) ? gitCdnHttpCredentialsId() : (spec.credentialsId ?: ''),
-                refspec      : spec.refspec,
-                url          : cdnUrl,
-            ]]
-        ]
+    final cdnUrl = gitCdnRewriteUrl(gitUrl)
+    // A branch is checked out as a local branch so a cached workspace keeps
+    // tracking it; a commit or an explicit remote ref (a pull request head) is
+    // checked out detached, with an explicit resolution step in the shell.
+    final isRemoteRef = branch.startsWith('origin/')
+    final isCommit = branch ==~ /^[0-9a-f]{7,40}$/
+    final localBranch = (isRemoteRef || isCommit) ? null : branch
+    // git-cdn answers over HTTPS, so the credential that can answer its 401 is
+    // the HTTP PAT, not the SSH key. A broker token (if the repository has one)
+    // wins over both.
+    final rewritten = cdnUrl != gitUrl
+    final peer = peerSpec([
+        url          : gitUrl,
+        fetch        : refspecs,
+        checkout     : branch,
+        localBranch  : localBranch,
+        credentialsId: rewritten ? '' : (spec.credentialsId ?: ''),
+        timeout      : spec.timeout,
     ])
+    // Derive org/repo from the repository URL (the broker policy and the
+    // credential scope are keyed by them), then fetch the git-cdn URL.
+    return checkoutSpec(peer + [url: cdnUrl])
 }
 
 // Normalise a peer checkout into the spec the checkout renderer understands.
@@ -649,114 +638,23 @@ def _checkoutSpecImpl(Map spec) {
     }
     final timeout = spec.timeout ?: 5
 
-    final checkoutLines = localBranch
-        ? [
-            '# Prefer the fetched remote branch over a stale cached local branch.',
-            "if git show-ref --verify --quiet \"refs/remotes/origin/${localBranch}\"; then",
-            "    git checkout -B \"${localBranch}\" \"refs/remotes/origin/${localBranch}\"",
-            'else',
-            "    git checkout -f \"${localBranch}\"",
-            'fi',
-        ]
-        : ["git checkout -f \"${checkout}\""]
-    if (checkoutSha) {
-        checkoutLines << ''
-        checkoutLines << "echo \"🚧 Checkouting to base SHA:${checkoutSha}...\""
-        checkoutLines << "git checkout \"${checkoutSha}\""
-        checkoutLines << 'echo "✅ Checked. 🎉"'
+    // The shell lives in resources/scripts/git_checkout.sh: one place for the
+    // quoting, and a script that can be run on its own. Everything this call
+    // decides is passed as an environment variable, already validated.
+    final envs = [
+        "TIPIPELINE_CHECKOUT_REMOTE=${remoteUrl}".toString(),
+        "TIPIPELINE_CHECKOUT_FETCH=${refSpecs.join('\n')}".toString(),
+        "TIPIPELINE_CHECKOUT_TIMEOUT=${timeout}".toString(),
+        "TIPIPELINE_CHECKOUT_BRANCH=${localBranch ?: ''}".toString(),
+        "TIPIPELINE_CHECKOUT_REF=${localBranch ? '' : checkout}".toString(),
+        "TIPIPELINE_CHECKOUT_SHA=${checkoutSha ?: ''}".toString(),
+        "TIPIPELINE_CHECKOUT_MERGE_SHAS=${mergeShas.join(' ')}".toString(),
+        "TIPIPELINE_CHECKOUT_MERGES=${merges.collect { "${it.remote}\t${it.refspec}\t${it.ref}".toString() }.join('\n')}".toString(),
+    ]
+    withEnv(envs) {
+        sh label: 'Checkout and merge pull request(s) to target if exist',
+            script: libraryResource('scripts/git_checkout.sh')
     }
-    final checkoutBlock = checkoutLines.collect { '        ' + it }.join('\n')
-
-    final mergeLines = []
-    if (mergeShas) {
-        final shas = mergeShas.join(' ')
-        mergeLines << '# merge the pull request commits onto the checked out base.'
-        mergeLines << "if [ -n \"${shas}\" ]; then"
-        mergeLines << "    echo \"🚧 Pre-merge heads of pull requests to base SHA:${checkoutSha ?: ''} ...\""
-        mergeLines << "    git merge --no-edit ${shas}"
-        mergeLines << ''
-        mergeLines << '    echo "🧾 Pre-merged result:"'
-        mergeLines << '    git rev-parse HEAD^{commit}'
-        mergeLines << '    git log -n 3 --oneline'
-        mergeLines << ''
-        mergeLines << '    echo "✅ Pre merged 🎉"'
-        mergeLines << 'fi'
-    }
-    merges.each { merge ->
-        if (merge.refspec) {
-            final remote = merge.remote ?: remoteUrl
-            mergeLines << "timeout \"${timeout}m\" git fetch --force --prune --prune-tags -- \"${remote}\" '${merge.refspec}'"
-        }
-        mergeLines << "echo \"🔀 Merge ${merge.ref}\""
-        mergeLines << "git merge ${merge.ref} --no-edit --no-ff || {"
-        mergeLines << '    echo "ERROR: Merge conflict detected. Exiting with error."'
-        mergeLines << '    exit 1'
-        mergeLines << '}'
-        mergeLines << 'echo "🧾 Merge result:"'
-        mergeLines << 'git rev-parse HEAD^{commit}'
-        mergeLines << 'git log -n 3 --oneline'
-    }
-    final mergeBlock = mergeLines.collect { '        ' + it }.join('\n')
-
-    sh label: 'Checkout and merge pull request(s) to target if exist', script: """#!/usr/bin/env bash
-        set -e
-        git --version
-        git init
-        git rev-parse --resolve-git-dir .git
-
-        git config --global user.email "ti-chi-bot@ci" && git config --global user.name "TiChiBot"
-        git config remote.origin.url "${remoteUrl}"
-        git config core.sparsecheckout true
-
-        # reset & clean (worktree only)
-        git reset --hard
-        git clean -ffdx
-
-        # Prune stale PR refs from previous cached runs.
-        # These refs keep old PR commits reachable and make the cached .git grow run by run.
-        git for-each-ref --format='%(refname)' 'refs/remotes/origin/pr/' | xargs -r -n 1 -I {} git update-ref -d "{}" || true
-
-        # fetch the requested refspecs. Each one is quoted: an unquoted wildcard
-        # would be expanded by the shell against the workspace.
-        timeout "${timeout}m" git fetch --force --verbose --prune --prune-tags -- "${remoteUrl}" ${refSpecs.collect { "'${it}'" }.join(' ')}
-
-${checkoutBlock}
-
-        echo "🧾 HEAD info:"
-        git rev-parse HEAD^{commit}
-        git log -n 3 --oneline
-
-${mergeBlock}
-
-        git clean -ffdx
-
-        # Git maintenance to keep cached workspaces bounded in size.
-        # Also run gc in submodules if present (workspace cache includes them).
-        (
-            git reflog expire --expire=now --all || true
-            git gc --prune=now || true
-            if [ -f .gitmodules ]; then
-                git submodule foreach --recursive '
-                    git reflog expire --expire=now --all || true
-                    git gc --prune=now || true
-                ' || true
-            fi
-        ) >/dev/null 2>&1 || true
-
-        # Jenkins `stash` archives only files, so an empty directory is dropped.
-        # `git gc` packs all refs and leaves the refs directory empty; without
-        # any file in it, a workspace restored via `unstash` is not recognized
-        # as a valid git repository, and git commands fall back to an ancestor
-        # repository (e.g. the CI checkout at the workspace root). Keep a
-        # sentinel so a transferred git directory stays valid. Resolve the real
-        # git dir because `.git` is a file for submodule/worktree checkouts
-        # (e.g. tidb/pkg/extension/enterprise).
-        refs_dir="\$(git rev-parse --git-path refs)"
-        mkdir -p "\$refs_dir"
-        touch "\$refs_dir/.keep"
-
-        echo "✅ ~~~~~All done.~~~~~~"
-    """
 
     if (spec.submodules) {
         updateSubmodules(spec)
