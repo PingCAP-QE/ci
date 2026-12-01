@@ -15,3 +15,8 @@
 # One repo-relative Jenkinsfile path per line; `#` starts a comment.
 jenkins/jobs/pingcap/tidb/release-8.5/pull_build/Jenkinsfile
 jenkins/jobs/pingcap/tidb/release-8.5/pull_check/Jenkinsfile
+# The peer checkout path: `component.checkout` -> `prow.checkoutPeer` -> the
+# brokered plain-git fetch of a second repository. Those jobs never appear in a
+# library diff, so without an entry here a change to the checkout transport (or
+# to the credential scope it installs) is replayed against nothing that uses it.
+jenkins/jobs/pingcap/tidb/latest/pull_mysql_client_test/Jenkinsfile
