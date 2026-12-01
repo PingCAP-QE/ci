@@ -16,7 +16,7 @@
 # this file today because no Pod here needs the projected token.
 
 # --- ServiceAccount token kept on for broker-authenticated checkouts ---
-# `pingcap-inc`, `pingcap-qe` and `tidbcloud` enforce SAML SSO, so their Jenkins
+# `pingcap-inc` and `tidbcloud` enforce SAML SSO, so their Jenkins
 # checkouts mint a GitHub App installation token from the in-process token broker
 # instead of using the `ti-chi-bot` SSH key. The broker identifies the caller
 # with the Pod ServiceAccount token (TokenReview), so these templates must keep
