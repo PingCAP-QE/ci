@@ -394,9 +394,11 @@ presubmits:
       labels: *labels
       decorate: true
       max_concurrency: 1
-      # Resources carry behaviour too (the Git askpass helper's host allowlist),
-      # so a resource change must run the shared-library tests.
-      run_if_changed: "^libraries/.*\\.groovy$|^libraries/tipipeline/resources/"
+      # Resources carry behaviour too (the Git askpass host allowlist, the
+      # checkout shell), so a resource change must run the shared-library tests
+      # and the shell checks below.
+      # A change to this file changes the checks themselves, so it runs them too.
+      run_if_changed: "^libraries/.*\\.groovy$|^libraries/tipipeline/resources/|^prow-jobs/pingcap-qe/ci/presubmits\\.yaml$"
       branches:
         - ^main$
       spec:
@@ -409,8 +411,17 @@ presubmits:
             args:
               - |
                 apt-get update
-                apt-get install -y --no-install-recommends git
+                apt-get install -y --no-install-recommends git shellcheck
                 exec runuser -u groovy -- env PATH="$PATH" sh -ce '
+                  # The resource scripts are behaviour too, and each one runs in
+                  # a shell the Groovy tests cannot exercise: check the syntax and
+                  # lint them before spending time on the Groovy suites.
+                  for script in $(find libraries -type f -path "*/resources/scripts/*.sh"); do
+                    echo "Checking ${script}"
+                    bash -n "${script}"
+                    shellcheck "${script}"
+                  done
+
                   # system global trusted libraries
                   for test_file in libraries/tisys/tests/Test*.groovy; do
                     echo "Running ${test_file}"
