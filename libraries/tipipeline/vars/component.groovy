@@ -527,42 +527,7 @@ def checkoutWithMergeBase(gitUrl, component, prTargetBranch, prTitle, trunkBranc
 }
 
 // ============================================================
-// Artifacts
-// ============================================================
-// fetch component artifact from artifactory(current http server)
-// Note: useBranchInArtifactUrl is used for tiflash component, only support master branch and common release branch
-def fetchAndExtractArtifact(serverUrl, component, prTargetBranch, prTitle, artifactPath, pathInArchive="", trunkBranch="master", artifactVerify=false, useBranchInArtifactUrl=false) {
-    def componentBranch = computeBranchFromPR(component, prTargetBranch, prTitle, trunkBranch)
-    sh(label: 'download and extract from server', script: """
-        sha1=""
-
-        if [[ "commit_${componentBranch}" =~ ^commit_[0-9a-f]{40}\$ ]]; then
-            sha1="${componentBranch}"
-        else
-            refUrl="${serverUrl}/download/refs/pingcap/${component}/${componentBranch}/sha1"
-            if [[ "${artifactVerify}" = "true" ]]; then
-                refUrl="${serverUrl}/download/refs/pingcap/${component}/${componentBranch}/sha1.verify"
-            fi
-            echo "🔍 ref url: \${refUrl}"
-            sha1="\$(curl --fail \"\${refUrl}\" | head -1)"
-        fi
-
-        artifactUrl="${serverUrl}/download/builds/pingcap/${component}/\${sha1}/${artifactPath}"
-        if [[ "${useBranchInArtifactUrl}" = "true" ]]; then
-            artifactUrl="${serverUrl}/download/builds/pingcap/${component}/${componentBranch}/\${sha1}/${artifactPath}"
-        fi
-        echo "⬇️📦 artifact url: \${artifactUrl}"
-        saveFile=\$(basename \"\${artifactUrl}\")
-        wget -q --retry-connrefused --waitretry=1 --read-timeout=20 --timeout=15 -t 3 -c -O \"\${saveFile}\" \"\${artifactUrl}\"
-        echo "📂 extract ${pathInArchive} from \${saveFile} ..."
-        tar -xzf \${saveFile} ${pathInArchive}
-        rm \${saveFile}
-        echo "✅ extracted ${pathInArchive} from \${saveFile} ."
-    """)
-}
-
-// ============================================================
-// Misc helpers
+// Pull request helpers
 // ============================================================
 def getPrDiffFiles(fullRepoName, prId, credentialsId) {
     withCredentials([string(credentialsId: "${credentialsId}", variable: 'token')]) {
