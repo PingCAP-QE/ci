@@ -16,8 +16,8 @@
 # this file today because no Pod here needs the projected token.
 
 # --- ServiceAccount token kept on for broker-authenticated checkouts ---
-# `pingcap-inc` and `tidbcloud` enforce SAML SSO, so their Jenkins checkouts
-# mint a GitHub App installation token from the in-process token broker
+# `pingcap-inc`, `pingcap-qe` and `tidbcloud` enforce SAML SSO, so their Jenkins
+# checkouts mint a GitHub App installation token from the in-process token broker
 # instead of using the `ti-chi-bot` SSH key. The broker identifies the caller
 # with the Pod ServiceAccount token (TokenReview), so these templates must keep
 # `automountServiceAccountToken` enabled. No RBAC is bound to the `default`
@@ -25,6 +25,13 @@
 # broker's policy, which grants read-only contents on an explicit repository
 # list. Remove these entries once the broker accepts a projected token with a
 # dedicated audience.
+#
+# The `automount` check only covers Pods that run a privileged container, so an
+# unprivileged template does not need the switch: do not set it there. A job
+# that checks out a repository of one of those organizations fails its whole
+# checkout when the Pod has no ServiceAccount token. A privileged template that
+# really needs the token records an `automount` entry here (see below) instead of
+# switching the token off.
 automount	^jenkins/jobs/pingcap-inc/tidb/release\-8\.5/pull_build/pod\.yaml$	<pod>	2026-12-31	checkout mints a broker token; the Pod ServiceAccount is the caller identity
 automount	^jenkins/jobs/pingcap-inc/enterprise\-extensions/latest/pr_verify/pod\.yaml$	<pod>	2026-12-31	checkout mints a broker token; the Pod ServiceAccount is the caller identity
 automount	^jenkins/jobs/pingcap-inc/tidb/release\-8\.5/pull_check/pod\.yaml$	<pod>	2026-12-31	checkout mints a broker token; the Pod ServiceAccount is the caller identity
