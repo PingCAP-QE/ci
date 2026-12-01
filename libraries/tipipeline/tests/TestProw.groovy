@@ -1028,11 +1028,12 @@ class TestProw {
         private static final File SCRIPT =
             new File('libraries/tipipeline/resources/scripts/git_askpass_broker.sh').absoluteFile
 
-        private static Map run(String prompt, File cache) {
+        private static Map run(String prompt, File cache, Map extraEnv = [:]) {
             def builder = new ProcessBuilder(['sh', SCRIPT.path, prompt])
             def env = builder.environment()
             env.put('TIPIPELINE_BROKER_URL', 'https://broker.invalid')
             env.put('TIPIPELINE_BROKER_CACHE', cache.path)
+            extraEnv.each { key, value -> env.put(key.toString(), value.toString()) }
             def process = builder.start()
             def out = process.inputStream.text
             def err = process.errorStream.text
@@ -1067,6 +1068,34 @@ class TestProw {
                     assertEquals("stdout for prompt [${testCase.prompt}]",
                         testCase.out, actual.out)
                 }
+            } finally {
+                cache.delete()
+            }
+        }
+
+        /**
+         * A Pod that does not mount its ServiceAccount token has no caller
+         * identity to give the broker. That is a misconfiguration, so the helper
+         * must say which file is missing instead of leaving the user with git's
+         * "unable to read askpass response" and an unexplained exit code 128.
+         */
+        @Test
+        void shouldExplainAMissingCallerToken() {
+            File cache = File.createTempFile('broker-token', '.cache')
+            // No cached token, so the helper has to mint one.
+            cache.delete()
+            File missing = new File(cache.parentFile, 'no-such-serviceaccount-token')
+            missing.delete()
+            try {
+                def actual = run("Password for 'https://github.com/org/repo.git': ", cache,
+                    [TIPIPELINE_BROKER_TOKEN_FILE: missing.path])
+
+                assertEquals('a missing caller token fails the helper', 1, actual.rc)
+                assertEquals('no credential is printed', '', actual.out)
+                assertTrue("the message names the missing token file [${actual.err}]",
+                    actual.err.contains(missing.path))
+                assertTrue('the message points at the mount switch',
+                    actual.err.contains('automountServiceAccountToken'))
             } finally {
                 cache.delete()
             }
