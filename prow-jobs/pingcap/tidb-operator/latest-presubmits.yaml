@@ -33,22 +33,33 @@ presubmits:
       rerun_command: "/test ready-for-review"
 
       spec:
+        # The broker identifies the caller by ServiceAccount, so this Pod needs a
+        # token the API server will vouch for. Ask for it explicitly instead of
+        # relying on the cluster default.
+        automountServiceAccountToken: true
+        serviceAccountName: ti-operator-ready-for-review
+        # Prow's checkconfig refuses init containers, so the mint and the API
+        # call share one container. The `gh` image already carries wget and a CA
+        # bundle, so nothing has to be installed at run time.
         containers:
           - name: main
             image: maniator/gh:v2.100.0
-            env:
-              - name: GH_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
-            command:
-              - gh
-              - pr
-              - ready
-              - $(PULL_NUMBER)
-              - --repo
-              - pingcap/tidb-operator
+            command: [sh, -c]
+            args:
+              - |
+                set -o errexit -o nounset -o pipefail
+                # One narrow installation token: pingcap/tidb-operator with
+                # `pull_requests: write`, which is everything `gh pr ready`
+                # needs. The org bot PAT (`github-token`) is no longer mounted,
+                # so a PR that reaches this Pod cannot read it.
+                token=$(wget -q -O - \
+                  --header "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
+                  --header 'Content-Type: application/json' \
+                  --post-data '{"repo":"pingcap/tidb-operator","permissions":{"pull_requests":"write"}}' \
+                  https://github-token-broker-gcp.pingcap.net/v1/token \
+                  | sed -E 's/.*"token":"([^"]+)".*/\1/')
+                test -n "$token"
+                GH_TOKEN="$token" exec gh pr ready "${PULL_NUMBER}" --repo pingcap/tidb-operator
 
     - name: pull-e2e
       decorate: true # need add this.
