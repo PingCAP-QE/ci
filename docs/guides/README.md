@@ -13,6 +13,7 @@ Welcome to the guides section of our CI repository. This directory contains docu
 - [Prow Pod Timeouts](./prow-pod-timeouts.md) - Guide to Prow's pod lifecycle timeouts (`pod_pending_timeout` and friends), how to override them per job via `decoration_config`, and how to diagnose slow-clone "Pod pending timeout" failures
 - [Jenkins Job Folder Layout](./jenkins-job-folder-layout.md) - The one-folder-per-job layout for Jenkins jobs: file names, reference rules, and how to add or modify a job
 - [Jenkins Job Folder Migration Runbook](./jenkins-job-folder-migration-runbook.md) - How to migrate the remaining legacy Jenkins jobs to the one-folder-per-job layout and retire the legacy trees
+- [TiCDC Integration Test Binaries](./ticdc-integration-test-binaries.md) - Where `cdc`, `cdc.test`, the consumer binaries and `oauth2-server` come from in the TiCDC integration jobs, which branch builds or borrows the unified consumer, and how its digest-keyed cache behaves
 
 ### Development Workflow
 
