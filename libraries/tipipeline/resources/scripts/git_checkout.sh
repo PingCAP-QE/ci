@@ -109,7 +109,12 @@ fi
 # Merge refs in order, fetching each one that did not come with the main fetch
 # (a pinned pull request, another repository's branch).
 if [ -n "$merges" ]; then
-    while IFS=$'\t' read -r merge_remote merge_refspec merge_ref; do
+    while IFS= read -r merge_line; do
+        # Bash treats tab as IFS whitespace and drops leading empty fields.
+        merge_remote=${merge_line%%$'\t'*}
+        merge_rest=${merge_line#*$'\t'}
+        merge_refspec=${merge_rest%%$'\t'*}
+        merge_ref=${merge_rest#*$'\t'}
         [ -n "$merge_ref" ] || continue
         if [ -n "$merge_refspec" ]; then
             timeout "${timeout_minutes}m" git fetch --force --prune --prune-tags -- \

@@ -73,6 +73,10 @@ class TestComponentCheckoutStep {
             GIT_CONFIG_GLOBAL : '/dev/null',
             GIT_CONFIG_NOSYSTEM: '1',
             GIT_ALLOW_PROTOCOL: 'file',
+            GIT_AUTHOR_NAME   : 'Checkout Test',
+            GIT_AUTHOR_EMAIL  : 'test@example.com',
+            GIT_COMMITTER_NAME : 'Checkout Test',
+            GIT_COMMITTER_EMAIL: 'test@example.com',
         ]
     }
 
@@ -280,5 +284,37 @@ class TestComponentCheckoutStep {
             output.contains("is not a branch or tag that was fetched"))
         assertEquals('a file with the pinned name must not satisfy the checkout', head,
             git(directory, 'rev-parse', 'HEAD'))
+    }
+
+    @Test
+    void shouldMergePullRequestWhenOptionalMergeFieldsAreEmpty() {
+        git(remote, 'update-ref', 'refs/heads/release-8.5', firstCommit)
+        final baseFetch = '+refs/heads/release-8.5:refs/remotes/origin/release-8.5'
+        final pullFetch = '+refs/pull/259/head:refs/remotes/origin/pr/259/head'
+        final cases = [
+            [name: 'fetch during merge', fetch: [baseFetch],
+             merge: [refspec: pullFetch, ref: 'origin/pr/259/head']],
+            [name: 'merge an already fetched ref', fetch: [baseFetch, pullFetch],
+             merge: [ref: 'origin/pr/259/head']],
+        ]
+
+        cases.eachWithIndex { c, index ->
+            final directory = new File(root, "pr-merge-${index}")
+            directory.mkdirs()
+            bindCheckoutSteps(directory) { int rc, String output ->
+                assertEquals("${c.name}: checkout failed:\n${output}", 0, rc)
+            }
+
+            prow.checkoutSpec(prow.peerSpec([
+                url     : remote.absolutePath,
+                fetch   : c.fetch,
+                checkout: 'origin/release-8.5',
+                merges  : [c.merge],
+                timeout : 1,
+            ]))
+
+            assertEquals("${c.name}: PR head must be the merge's second parent",
+                secondCommit, git(directory, 'rev-parse', 'HEAD^2'))
+        }
     }
 }
