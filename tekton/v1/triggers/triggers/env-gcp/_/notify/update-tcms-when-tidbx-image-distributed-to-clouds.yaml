@@ -57,6 +57,7 @@ spec:
           metadata:
             generateName: pingcap-notify-to-add-image-records-to-tcms-
           spec:
+            serviceAccountName: tibuild-publisher
             taskRef:
               name: pingcap-notify-to-update-tcms-tidbx
             params:

@@ -69,6 +69,7 @@ spec:
           metadata:
             generateName: pingcap-notify-to-deliver-images-to-cloud-tidbx-
           spec:
+            serviceAccountName: tibuild-publisher
             taskRef:
               name: pingcap-notify-to-update-ops-tidbx
             params:

@@ -18,6 +18,17 @@ const publisherAccount = "tibuild-publisher";
 // match the shared prefix.
 const buildPackagePipelinePrefix = "pingcap-build-package-";
 
+// The two notify tasks post to TiDB Cloud routes the same way, so they carry
+// the same requirement.
+const notifyTasks = [
+  "tekton/v1/tasks/delivery/pingcap-notify-to-update-ops-tidbx.yaml",
+  "tekton/v1/tasks/delivery/pingcap-notify-to-update-tcms-tidbx.yaml",
+];
+const notifyTriggers = [
+  "tekton/v1/triggers/triggers/env-gcp/_/notify/update-ops-when-tidbx-image-distributed-to-clouds.yaml",
+  "tekton/v1/triggers/triggers/env-gcp/_/notify/update-tcms-when-tidbx-image-distributed-to-clouds.yaml",
+];
+
 type TaskRunSpec = {
   pipelineTaskName?: string;
   serviceAccountName?: string;
@@ -141,4 +152,36 @@ Deno.test("the kernel-image TaskRun runs on the publisher account", () => {
 
   assert(taskRun, "the notify template must create a TaskRun");
   assertEquals(taskRun.spec.serviceAccountName, publisherAccount);
+});
+
+Deno.test("the notify tasks send the service account token", () => {
+  for (const path of notifyTasks) {
+    const task = load<InlineScript>(path);
+    const script = [
+      task.spec.script ?? "",
+      ...(task.spec.steps ?? []).map((step) => step.script ?? ""),
+    ].join("\n");
+    assert(
+      script.includes(tokenFile),
+      `${path} must read the pod's service account token`,
+    );
+    assert(
+      script.includes(bearerHeader),
+      `${path} must send the token as a bearer credential`,
+    );
+  }
+});
+
+Deno.test("the notify TaskRuns run on the publisher account", () => {
+  for (const path of notifyTriggers) {
+    const runs =
+      load<TriggerTemplate>(path).spec.template.spec.resourcetemplates;
+    const taskRun = runs.find((run) => run.kind === "TaskRun");
+    assert(taskRun, `${path} has no TaskRun`);
+    assertEquals(
+      taskRun!.spec.serviceAccountName,
+      publisherAccount,
+      `${path}: the account of the notify TaskRun`,
+    );
+  }
 });
