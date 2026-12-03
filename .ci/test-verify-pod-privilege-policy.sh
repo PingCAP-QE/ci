@@ -223,6 +223,76 @@ spec:
         path: /lib/modules
         type: Directory'
 
+HOST_NETWORK_POD='apiVersion: v1
+kind: Pod
+spec:
+  hostNetwork: true
+  containers:
+    - name: golang
+      image: example.invalid/image:1'
+
+HOST_PID_POD='apiVersion: v1
+kind: Pod
+spec:
+  hostPID: true
+  containers:
+    - name: golang
+      image: example.invalid/image:1'
+
+HOST_IPC_POD='apiVersion: v1
+kind: Pod
+spec:
+  hostIPC: true
+  containers:
+    - name: golang
+      image: example.invalid/image:1'
+
+CAPABILITIES_POD='apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: golang
+      image: example.invalid/image:1
+      securityContext:
+        capabilities:
+          add: ["SYS_ADMIN"]'
+
+ALLOW_PRIV_ESC_POD='apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: golang
+      image: example.invalid/image:1
+      securityContext:
+        allowPrivilegeEscalation: true'
+
+HOST_PORT_POD='apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: golang
+      image: example.invalid/image:1
+      ports:
+        - containerPort: 8080
+          hostPort: 8080'
+
+SERVICE_ACCOUNT_ALIAS_POD='apiVersion: v1
+kind: Pod
+spec:
+  serviceAccount: prow-pusher
+  containers:
+    - name: golang
+      image: example.invalid/image:1'
+
+NO_ESCALATION_FLAG_POD='apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: golang
+      image: example.invalid/image:1
+      securityContext:
+        allowPrivilegeEscalation: false'
+
 PROW_PRIVILEGED='presubmits:
   pingcap/demo:
     - name: pull-e2e
@@ -376,6 +446,24 @@ run_case "run_as_root_allowlisted" "pass" "${POD_PATH}" "${RUN_AS_ROOT_POD_LEVEL
 run_case "hostpath_volume" "fail" "${POD_PATH}" "${HOSTPATH_POD}" || failed=1
 run_case "hostpath_volume_allowlisted" "pass" "${POD_PATH}" "${HOSTPATH_POD}" \
   "hostPath\t${POD_REGEX}\tmodules\t2999-12-31\tkind needs /lib/modules" || failed=1
+
+# Namespace and node-level grants that are not spelled `privileged`.
+run_case "host_network" "fail" "${POD_PATH}" "${HOST_NETWORK_POD}" || failed=1
+run_case "host_network_allowlisted" "pass" "${POD_PATH}" "${HOST_NETWORK_POD}" \
+  "hostNetwork\t${POD_REGEX}\t<pod>\t2999-12-31\tjob must reach the node itself" || failed=1
+run_case "host_pid" "fail" "${POD_PATH}" "${HOST_PID_POD}" || failed=1
+run_case "host_pid_allowlisted" "pass" "${POD_PATH}" "${HOST_PID_POD}" \
+  "hostPID\t${POD_REGEX}\t<pod>\t2999-12-31\tnode exporter needs the host PID namespace" || failed=1
+run_case "host_ipc" "fail" "${POD_PATH}" "${HOST_IPC_POD}" || failed=1
+run_case "capabilities_added" "fail" "${POD_PATH}" "${CAPABILITIES_POD}" || failed=1
+run_case "capabilities_allowlisted" "pass" "${POD_PATH}" "${CAPABILITIES_POD}" \
+  "capabilities\t${POD_REGEX}\tgolang\t2999-12-31\tneeds SYS_ADMIN to mount a loop device" || failed=1
+run_case "allow_privilege_escalation_true" "fail" "${POD_PATH}" "${ALLOW_PRIV_ESC_POD}" || failed=1
+run_case "allow_privilege_escalation_false_is_fine" "pass" "${POD_PATH}" "${NO_ESCALATION_FLAG_POD}" || failed=1
+run_case "host_port" "fail" "${POD_PATH}" "${HOST_PORT_POD}" || failed=1
+run_case "service_account_alias" "fail" "${POD_PATH}" "${SERVICE_ACCOUNT_ALIAS_POD}" || failed=1
+run_case "service_account_alias_allowlisted" "pass" "${POD_PATH}" "${SERVICE_ACCOUNT_ALIAS_POD}" \
+  "serviceAccount\t${POD_REGEX}\tprow-pusher\t2999-12-31\ttest exemption" || failed=1
 
 run_case "prow_privileged" "fail" "${PROW_PATH}" "${PROW_PRIVILEGED}" || failed=1
 run_case "prow_privileged_with_automount_only" "fail" "${PROW_PATH}" "${PROW_PRIVILEGED_AUTOMOUNT}" || failed=1

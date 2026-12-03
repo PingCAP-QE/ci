@@ -3,7 +3,8 @@
 #
 # Format: <check>\t<path-regex>\t<subject>\t<review-date>\t<reason>
 # <check> is privileged | hostPath | runAsUser | automount | secret |
-# serviceAccount, or * for all of them.
+# serviceAccount | hostNetwork | hostPID | hostIPC | capabilities |
+# allowPrivilegeEscalation | hostPort, or * for all of them.
 # <subject> is the container name (a volume name for hostPath, <pod> for a
 # Pod-level securityContext), the Secret name for `secret`, the
 # ServiceAccount name for `serviceAccount`, or * for any subject.
