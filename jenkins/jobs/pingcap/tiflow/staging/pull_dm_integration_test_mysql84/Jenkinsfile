@@ -78,11 +78,17 @@ pipeline {
                 }
                 dir(REFS.repo) {
                     cache(path: "./bin", includes: '**/*', key: prow.getCacheKey('binary', REFS, 'dm-integration-test-mysql84')) {
-                        // build dm-master.test for integration test
-                        // only build binarys if not exist, use the cached binarys if exist
-                        // TODO: how to update cached binarys if needed
+                        // The key includes the base and PR SHAs and is isolated from the 8.0 job.
+                        // Rebuild an incomplete cache instead of failing later on a missing binary.
                         sh label: "prepare", script: """
-                            if [[ ! -f "bin/sync_diff_inspector" || ! -f "bin/dm-master.test" || ! -f "bin/dm-test-tools/check_master_online" || ! -f "bin/dm-test-tools/check_worker_online" ]]; then
+                            rebuild=false
+                            for binary in sync_diff_inspector dm-master.test dm-syncer.test dm-worker.test dmctl.test dm-test-tools/check_master_online dm-test-tools/check_worker_online; do
+                                if [ ! -x "bin/\$binary" ]; then
+                                    echo "Missing or non-executable cached binary: bin/\$binary"
+                                    rebuild=true
+                                fi
+                            done
+                            if [ "\$rebuild" = true ]; then
                                 echo "Building binaries..."
                                 make dm_integration_test_build
                                 mkdir -p bin/dm-test-tools && cp -r ./dm/tests/bin/* ./bin/dm-test-tools
@@ -132,6 +138,32 @@ pipeline {
                 stages {
                     stage("Test") {
                         steps {
+                            sh label: "wait mysql ready", script: '''
+                                set -eu
+                                wait_for_mysql() {
+                                    port=$1
+                                    attempts=90
+                                    interval=2
+                                    for attempt in $(seq 1 "$attempts"); do
+                                        # A listening socket (or mysqladmin ping) is not enough:
+                                        # verify the credentials used by the tests actually work.
+                                        if MYSQL_PWD=123456 mysql --protocol=tcp --connect-timeout=2 \
+                                            -h127.0.0.1 -P "$port" -uroot -e 'SELECT 1' >/dev/null 2>&1; then
+                                            echo "MySQL on port $port is ready (attempt $attempt)."
+                                            return 0
+                                        fi
+                                        if [ "$attempt" -lt "$attempts" ]; then
+                                            sleep "$interval"
+                                        fi
+                                    done
+                                    echo "MySQL on port $port is not ready after $attempts attempts; check the database container logs and credentials." >&2
+                                    return 2
+                                }
+                                for port in 3306 3307 3308; do
+                                    wait_for_mysql "$port"
+                                done
+                            '''
+                            // Wait for initialization before reading generated TLS certificates.
                             container("mysql1") {
                                 sh label: "copy mysql certs", script: """
                                     # Export only the TLS client fixtures, not the CA/server private keys.
@@ -146,13 +178,6 @@ pipeline {
 
                             dir(REFS.repo) {
                                 unstash 'tiflow-dm'
-                                sh label: "wait mysql ready", script: """
-                                    pwd && ls -alh
-                                    # TODO use wait-for-mysql-ready.sh
-                                    set +e && for i in {1..90}; do mysqladmin ping -h127.0.0.1 -P 3306 -p123456 -uroot --silent; if [ \$? -eq 0 ]; then set -e; break; else if [ \$i -eq 90 ]; then set -e; exit 2; fi; sleep 2; fi; done
-                                    set +e && for i in {1..90}; do mysqladmin ping -h127.0.0.1 -P 3307 -p123456 -uroot --silent; if [ \$? -eq 0 ]; then set -e; break; else if [ \$i -eq 90 ]; then set -e; exit 2; fi; sleep 2; fi; done
-                                    set +e && for i in {1..90}; do mysqladmin ping -h127.0.0.1 -P 3308 -p123456 -uroot --silent; if [ \$? -eq 0 ]; then set -e; break; else if [ \$i -eq 90 ]; then set -e; exit 2; fi; sleep 2; fi; done
-                                """
                                 sh label: "record database versions", script: """
                                     for port in 3306 3307 3308; do
                                         echo "Database on port \$port"
