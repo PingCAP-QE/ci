@@ -15,7 +15,7 @@ set -euo pipefail
 #   * Prow job definitions: `prow-jobs/**/*.yaml`
 #     (`.presubmits.<repo>[].spec`, `.postsubmits.<repo>[].spec`, `.periodics[].spec`)
 #
-# Six checks:
+# Twelve checks:
 #   1. `securityContext.privileged: true` on a container   -> allowlist
 #   2. a `hostPath` volume                                -> allowlist
 #   3. UID 0: `runAsUser: 0` on a container or the Pod    -> allowlist
@@ -23,6 +23,20 @@ set -euo pipefail
 #      `automountServiceAccountToken: false`              -> allowlist
 #   5. a container or volume that binds a Secret           -> allowlist
 #   6. a `serviceAccountName` other than `default`         -> allowlist
+#   7. `hostNetwork: true` on the Pod                      -> allowlist
+#   8. `hostPID: true` on the Pod                          -> allowlist
+#   9. `hostIPC: true` on the Pod                          -> allowlist
+#  10. `securityContext.capabilities.add` on a container   -> allowlist
+#  11. `allowPrivilegeEscalation: true` on a container     -> allowlist
+#  12. a container port with `hostPort`                    -> allowlist
+#
+# 7-12 are the same class of grant as 1: they hand over a node-level primitive
+# that `privileged` is gated for. hostPID exposes every co-tenant Pod's /proc
+# (those Pods hold the clone key and the org token); hostNetwork reaches the
+# kubelet and the cloud metadata service; capabilities.add supplies the mount
+# and escape primitives; hostPort binds a node port. `allowPrivilegeEscalation`
+# is checked only when it is written as `true` — the field defaults to true, so
+# flagging its absence would fire on every template and stop being a signal.
 #
 # Checks 5 and 6 exist because the merge ACL is delegated per OWNERS subtree
 # while the Secrets and ServiceAccounts a pod may bind are namespace-wide: a
@@ -205,6 +219,21 @@ list_violations() {
       ((($spec.initContainers // []) + ($spec.containers // []))) as $containers |
       [
         ($containers[] | select((.securityContext.privileged // false) == true) | [$job.unit, "privileged", (.name // "<unnamed>")]),
+        # `privileged` is not the only node-level grant. Each of the fields
+        # below reaches the same class of primitive: shared kernel/namespace
+        # views, extra capabilities, or a listener on the node network. A gate
+        # that only reads `privileged` cannot bound what a template actually
+        # gets, so they are checked with the same allowlist requirement.
+        (($spec.hostNetwork // false) | select(. == true) | [$job.unit, "hostNetwork", "<pod>"]),
+        (($spec.hostPID // false) | select(. == true) | [$job.unit, "hostPID", "<pod>"]),
+        (($spec.hostIPC // false) | select(. == true) | [$job.unit, "hostIPC", "<pod>"]),
+        ($containers[] | select(((.securityContext.capabilities.add // []) | length) > 0) | [$job.unit, "capabilities", (.name // "<unnamed>")]),
+        # Only an explicit `true` is a finding: the field defaults to true when
+        # it is absent, so flagging absence would fire on every template in the
+        # repository and turn the check into noise. An explicit `true` is a
+        # decision someone wrote down.
+        ($containers[] | select((.securityContext.allowPrivilegeEscalation // false) == true) | [$job.unit, "allowPrivilegeEscalation", (.name // "<unnamed>")]),
+        ($containers[] as $c | ($c.ports // [])[]? | select(.hostPort? != null) | [$job.unit, "hostPort", ($c.name // "<unnamed>")]),
         (($spec.volumes // [])[] | select(has("hostPath")) | [$job.unit, "hostPath", (.name // "<unnamed>")]),
         ($containers[] | select((.securityContext.runAsUser // null) == 0) | [$job.unit, "runAsUser", (.name // "<unnamed>")]),
         (select(($spec.securityContext.runAsUser // null) == 0) | [$job.unit, "runAsUser", "<pod>"]),
@@ -216,6 +245,10 @@ list_violations() {
         (($spec.volumes // [])[] | select(.secret.secretName? != null) | [$job.unit, "secret", .secret.secretName]),
         (($spec.volumes // [])[] | (.projected.sources // [])[]? | select(.secret.name? != null) | [$job.unit, "secret", .secret.name]),
         ($spec.serviceAccountName // "" | select(. != "" and . != "default") | [$job.unit, "serviceAccount", .]),
+        # `spec.serviceAccount` is the deprecated alias of `serviceAccountName`.
+        # The API server still honours it, so a template could bind a
+        # non-default identity under a key the gate did not read.
+        ($spec.serviceAccount // "" | select(. != "" and . != "default") | [$job.unit, "serviceAccount", .]),
         # The Prow decoration injects its own credentials into the job pod: the
         # SSH key used for the clone, the OAuth token for the GitHub client and
         # the GCS writer key. They are namespace-wide Secrets like any other, so
@@ -282,6 +315,24 @@ violation_message() {
       ;;
     serviceAccount)
       echo "serviceAccount \"${subject}\": pod binds this ServiceAccount without an allowlist entry"
+      ;;
+    hostNetwork)
+      echo "pod \"${subject}\": hostNetwork: true shares the node's network namespace (kubelet, cloud metadata) without an allowlist entry"
+      ;;
+    hostPID)
+      echo "pod \"${subject}\": hostPID: true exposes every co-tenant Pod's /proc without an allowlist entry"
+      ;;
+    hostIPC)
+      echo "pod \"${subject}\": hostIPC: true shares the node's IPC namespace without an allowlist entry"
+      ;;
+    capabilities)
+      echo "container \"${subject}\": securityContext.capabilities.add without an allowlist entry"
+      ;;
+    allowPrivilegeEscalation)
+      echo "container \"${subject}\": allowPrivilegeEscalation: true without an allowlist entry"
+      ;;
+    hostPort)
+      echo "container \"${subject}\": a port with hostPort binds a node port without an allowlist entry"
       ;;
   esac
 }
