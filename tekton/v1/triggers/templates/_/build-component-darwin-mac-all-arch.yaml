@@ -81,6 +81,9 @@ spec:
             value: $(tt.params.git-secret-ref)
           - name: submodules
             value: $(tt.params.submodules)
+        taskRunSpecs:
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         # Fixed for darwin: the 6h covers time queued for a macOS worker plus
         # the build itself. Two arches share the same (small) macOS fleet, so
         # queueing is expected and must not be mistaken for a build timeout.
@@ -126,5 +129,8 @@ spec:
             value: $(tt.params.git-secret-ref)
           - name: submodules
             value: $(tt.params.submodules)
+        taskRunSpecs:
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         timeouts:
           pipeline: 6h

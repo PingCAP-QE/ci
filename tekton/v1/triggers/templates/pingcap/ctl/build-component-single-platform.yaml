@@ -109,6 +109,8 @@ spec:
                     memory: $(tt.params.builder-resources-memory)
                     cpu: $(tt.params.builder-resources-cpu)
           - pipelineTaskName: build-images
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         timeouts:
           pipeline: $(tt.params.timeout)
         workspaces:

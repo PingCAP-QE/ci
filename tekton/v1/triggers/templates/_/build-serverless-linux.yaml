@@ -93,6 +93,8 @@ spec:
           nodeSelector:
             kubernetes.io/arch: amd64
       taskRunSpecs:
+      - pipelineTaskName: deliver-binaries
+        serviceAccountName: tibuild-publisher
       - pipelineTaskName: checkout
         serviceAccountName: github-bot
       - pipelineTaskName: build-binaries
@@ -166,6 +168,8 @@ spec:
           nodeSelector:
             kubernetes.io/arch: arm64
       taskRunSpecs:
+      - pipelineTaskName: deliver-binaries
+        serviceAccountName: tibuild-publisher
       - pipelineTaskName: checkout
         serviceAccountName: github-bot
       - pipelineTaskName: build-binaries
