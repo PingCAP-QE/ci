@@ -53,6 +53,10 @@ spec:
         #!/usr/bin/env bash
         set -euo pipefail
 
+        # TiBuild only accepts a mutation from a listed principal; the pod
+        # proves itself with its own service account token.
+        token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+
         function update_ops_config_for_image() {
           local stage="$1"
           local image="$2"
@@ -66,7 +70,8 @@ spec:
 
           # Call API
           local api_url="$publisher_url/tidbcloud/devops/cloudconfig/versions/component"
-          curl --fail -X POST -H "Content-Type: application/json" -d "@$body_file" "$api_url" | \
+          curl --fail -X POST -H "Content-Type: application/json" \
+            -H "Authorization: Bearer ${token}" -d "@$body_file" "$api_url" | \
             jq -r '.tickets[] | "\(.component)@\(.component_version): \(.url)"' | tee -a "$save_file"
 
           # Clean up

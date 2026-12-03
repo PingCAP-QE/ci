@@ -29,6 +29,10 @@ spec:
         #!/usr/bin/env bash
         set -euo pipefail
 
+        # TiBuild only accepts a mutation from a listed principal; the pod
+        # proves itself with its own service account token.
+        token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+
         function make_api_call() {
             local image="$1"
             local api_url="$PUBLISHER_BASE_URL/tidbcloud/tidbx-component-image-builds"
@@ -36,6 +40,7 @@ spec:
               --request POST \
               --location "$api_url" \
               --header "Content-Type: application/json" \
+              --header "Authorization: Bearer ${token}" \
               --data "{\"image\": \"${image}\"}"
         }
 
