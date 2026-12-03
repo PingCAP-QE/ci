@@ -134,6 +134,8 @@ spec:
             serviceAccountName: image-releaser
           - pipelineTaskName: deliver-images
             serviceAccountName: image-releaser
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         timeouts:
           pipeline: $(tt.params.timeout)
         workspaces:
@@ -222,6 +224,8 @@ spec:
             serviceAccountName: image-releaser
           - pipelineTaskName: deliver-images
             serviceAccountName: image-releaser
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         timeouts:
           pipeline: $(tt.params.timeout)
         workspaces:
@@ -280,6 +284,9 @@ spec:
             value: $(tt.params.git-secret-ref)
           - name: submodules
             value: $(tt.params.submodules)
+        taskRunSpecs:
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         # Fixed for darwin: 6h covers time queued for a macOS worker plus the
         # build itself; the trigger's timeout parameter must not apply here.
         timeouts:
@@ -324,6 +331,9 @@ spec:
             value: $(tt.params.git-secret-ref)
           - name: submodules
             value: $(tt.params.submodules)
+        taskRunSpecs:
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         # Fixed for darwin: 6h covers time queued for a macOS worker plus the
         # build itself; the trigger's timeout parameter must not apply here.
         timeouts:

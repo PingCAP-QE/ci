@@ -35,6 +35,11 @@ spec:
     #!/usr/bin/env bash
     set -euo pipefail
 
+    # The publisher only accepts a mutation from a principal it lists, and a
+    # Tekton pod proves itself with its own service account token; the TaskRun
+    # uses the tibuild-publisher account.
+    token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+
     printf '%s\n' "$IMAGES_SRC" > /workspace/images.yaml
 
     images_json=$(yq -o=json '.images // []' /workspace/images.yaml)
@@ -48,7 +53,8 @@ spec:
       body_file=$(mktemp)
       jq -n --arg stage "$stage" --argjson images "$images_json" \
         '{ stage: $stage, images: $images }' > "$body_file"
-      curl --fail -X POST -H "Content-Type: application/json" -d "@$body_file" \
+      curl --fail -X POST -H "Content-Type: application/json" \
+        -H "Authorization: Bearer ${token}" -d "@$body_file" \
         "$PUBLISHER_URL/tidbcloud/sync-kernel-images"
       rm -f "$body_file"
     done

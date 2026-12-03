@@ -26,6 +26,9 @@ spec:
           metadata:
             generateName: pingcap-notify-to-deliver-images-to-cloud-tidbx-
           spec:
+            # The kernel-image sync call is a mutation on the publisher, so the
+            # pod proves itself with this account's token.
+            serviceAccountName: tibuild-publisher
             params:
               - name: src
                 value: $(tt.params.data)

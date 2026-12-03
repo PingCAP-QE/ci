@@ -131,6 +131,8 @@ spec:
             serviceAccountName: image-releaser
           - pipelineTaskName: deliver-images
             serviceAccountName: image-releaser
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         timeouts:
           pipeline: $(tt.params.timeout)
         workspaces:
@@ -219,6 +221,8 @@ spec:
             serviceAccountName: image-releaser
           - pipelineTaskName: deliver-images
             serviceAccountName: image-releaser
+          - pipelineTaskName: deliver-binaries
+            serviceAccountName: tibuild-publisher
         timeouts:
           pipeline: $(tt.params.timeout)
         workspaces:
