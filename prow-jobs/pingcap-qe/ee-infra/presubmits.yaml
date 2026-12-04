@@ -19,6 +19,10 @@ presubmits:
       branches:
         - ^main$
       spec:
+        # The broker identifies the caller by ServiceAccount, so the Pod needs
+        # its projected token. Prow decorates with automountServiceAccountToken:
+        # false unless the job asks for it.
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: ghcr.io/opentofu/opentofu:1.12
@@ -49,6 +53,8 @@ presubmits:
       branches:
         - ^main$
       spec:
+        # Same as the GCP job: the broker needs the Pod identity.
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: ghcr.io/opentofu/opentofu:1.12
