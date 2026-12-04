@@ -142,3 +142,26 @@ build:
     useBuildkit: true
     concurrency: 0
     tryImportMissing: true
+---
+apiVersion: skaffold/v4beta6
+kind: Config
+metadata:
+  name: ci-prow-clonerefs-broker
+build:
+  artifacts:
+    - image: prow-clonerefs-broker
+      # The upstream clonerefs image has no arm64 manifest.
+      platforms: [linux/amd64]
+      # The module is built with --module from dockerfiles/ci, so the artifact
+      # context is set here instead of relying on the workspace directory.
+      context: prow-clonerefs-broker
+      docker:
+        dockerfile: Dockerfile
+  tagPolicy:
+    customTemplate:
+      template: "{{ .GIT }}"
+  local:
+    useDockerCLI: true
+    useBuildkit: true
+    concurrency: 0
+    tryImportMissing: true

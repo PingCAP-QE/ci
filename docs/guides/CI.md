@@ -85,6 +85,14 @@ for the caller namespace of every job that builds the repository. Public
 submodules need no entry: git only asks for credentials after a `401`, so
 anonymous fetches never reach the broker.
 
+Prow presubmits get the same treatment through
+[`dockerfiles/ci/prow-clonerefs-broker`](../../dockerfiles/ci/prow-clonerefs-broker/README.md):
+the decorated `clonerefs` image mints a per-repository `contents: read` token
+from the broker using the Pod's ServiceAccount, so no PAT, SSH key or App
+private key has to be mounted into `prow-test-pods`. Its policy caller is that
+namespace's ServiceAccount, and the same rule applies: a private repository or
+submodule the policy does not list fails the clone at broker time.
+
 ## Rolling Out a Shared Library Change
 
 A folder-scoped shared library (`tipipeline`, `tisys`) is cached on the
