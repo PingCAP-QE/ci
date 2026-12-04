@@ -6,15 +6,23 @@ presubmits:
     # path. fmt/init -backend=false/validate need no provider credentials.
     - name: pull-ee-infra-validate-gcp-terraform
       decorate: true
+      # The repository is private, so clonerefs needs a credential. This image
+      # mints a per-repository, contents:read token from github-token-broker with
+      # the Pod's ServiceAccount, so no standing credential is mounted. The
+      # oauth_token_secret (org bot PAT) is deliberately gone: an unauthenticated
+      # public clone never reaches the broker.
       decoration_config:
-        oauth_token_secret:
-          name: github-token
-          key: token
+        utility_images:
+          clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
       max_concurrency: 1
       run_if_changed: "^terraform/gcp/pingcap-testing-account/.*\\.tf$"
       branches:
         - ^main$
       spec:
+        # The broker identifies the caller by ServiceAccount, so the Pod needs
+        # its projected token. Prow decorates with automountServiceAccountToken:
+        # false unless the job asks for it.
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: ghcr.io/opentofu/opentofu:1.12
@@ -36,15 +44,17 @@ presubmits:
     # mounted for PR-authored HCL.
     - name: pull-ee-infra-validate-tencentcloud-terraform
       decorate: true
+      # Same broker-backed clonerefs as the GCP job: no standing credential.
       decoration_config:
-        oauth_token_secret:
-          name: github-token
-          key: token
+        utility_images:
+          clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
       max_concurrency: 1
       run_if_changed: "^terraform/tencentcloud/.*\\.tf$"
       branches:
         - ^main$
       spec:
+        # Same as the GCP job: the broker needs the Pod identity.
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: ghcr.io/opentofu/opentofu:1.12
