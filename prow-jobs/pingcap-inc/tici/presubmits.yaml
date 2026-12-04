@@ -9,9 +9,11 @@ global_definitions:
 
   decoration_config: &decoration_config
     timeout: 80m
-    oauth_token_secret:
-      name: github-token
-      key: token
+    # Private repository: clonerefs mints a per-repository, contents:read token
+    # from github-token-broker with the Pod's ServiceAccount, so the decoration
+    # carries no standing credential (oauth_token_secret is deliberately gone).
+    utility_images:
+      clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
 
 # struct ref: https://pkg.go.dev/sigs.k8s.io/prow/pkg/config#Presubmit
 presubmits:
@@ -22,6 +24,9 @@ presubmits:
       decoration_config: *decoration_config
       skip_if_only_changed: *skip_if_only_changed
       spec:
+        # The broker identifies the caller by ServiceAccount; Prow decorates
+        # with automountServiceAccountToken: false unless the job asks for it.
+        automountServiceAccountToken: true
         containers:
           - name: build-debug
             image: ghcr.io/pingcap-qe/ci/tici:v2025.10.12-22-g0eba311
@@ -58,6 +63,9 @@ presubmits:
       decoration_config: *decoration_config
       skip_if_only_changed: *skip_if_only_changed
       spec:
+        # The broker identifies the caller by ServiceAccount; Prow decorates
+        # with automountServiceAccountToken: false unless the job asks for it.
+        automountServiceAccountToken: true
         containers:
           - name: it
             image: ghcr.io/pingcap-qe/ci/tici:v2025.10.12-22-g0eba311
@@ -88,6 +96,9 @@ presubmits:
       decoration_config: *decoration_config
       skip_if_only_changed: *skip_if_only_changed
       spec:
+        # The broker identifies the caller by ServiceAccount; Prow decorates
+        # with automountServiceAccountToken: false unless the job asks for it.
+        automountServiceAccountToken: true
         containers:
           - name: e2e
             image: ghcr.io/pingcap-qe/ci/tici:v2026.3.1-1-gaebccea

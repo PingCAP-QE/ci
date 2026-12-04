@@ -6,11 +6,13 @@ global_definitions:
   skip_if_only_changed: &skip_if_only_changed "(\\.(md|png|jpeg|jpg|gif|svg|pdf|gitignore)|Dockerfile|OWNERS|OWNERS_ALIASES)$"
   decoration: &decoration
     decorate: true
+    # Private repository: clonerefs mints a per-repository, contents:read token
+    # from github-token-broker with the Pod's ServiceAccount, so no standing
+    # credential is mounted (oauth_token_secret is deliberately gone).
     decoration_config:
       timeout: 30m
-      oauth_token_secret:
-        name: github-token
-        key: token
+      utility_images:
+        clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
 
 # struct ref: https://pkg.go.dev/sigs.k8s.io/prow/pkg/config#Presubmit
 presubmits:
@@ -19,6 +21,8 @@ presubmits:
       name: pull-build
       skip_if_only_changed: *skip_if_only_changed
       spec:
+        # The broker needs the Pod's projected ServiceAccount token.
+        automountServiceAccountToken: true
         containers:
           - name: build
             image: ghcr.io/pingcap-qe/cd/builders/tidb:v2025.8.10-8-g63921ca-centos7-go1.23
