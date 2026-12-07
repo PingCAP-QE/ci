@@ -278,6 +278,17 @@ This repository has two related presubmit jobs for pipeline changes:
   - Runs regression tests for `.ci/verify-jenkins-credential-policy.sh` with both positive and negative fixtures.
   - Includes allowlist regression fixtures (allowlisted vs non-allowlisted secret echo).
   - Triggered when `.ci/verify-jenkins-credential-policy.sh`, `.ci/test-verify-jenkins-credential-policy.sh`, or `.ci/security-policy-allowlist.txt` changes.
+- `pull-verify-prow-job-credentials`
+  - Fails closed when a `prow-jobs/**` YAML file introduces
+    `oauth_token_secret` or `ssh_key_secrets`.
+  - Current exceptions are explicit, path-scoped, owned and expiring in
+    `.ci/prow-job-credential-allowlist.txt`; the file records the remaining
+    legacy SSH jobs, the inert `pingcap-inc/tidb` anchor and the postsubmit
+    outside the org-token admission selector.
+  - Run locally with `bash .ci/test-verify-prow-job-credentials.sh` followed by
+    `bash .ci/verify-prow-job-credentials.sh`. A new private presubmit must use
+    the digest-pinned broker clonerefs image, enable the Pod ServiceAccount
+    token, and remove the old decoration credential.
 - `pull-replay-jenkins-pipelines`
   - Optional replay validation using `--auto-changed`.
   - Triggered by changes to a job folder’s `Jenkinsfile`, `pod.yaml`, or `pod-<purpose>.yaml`; pod-only changes replay the sibling Jenkinsfile.

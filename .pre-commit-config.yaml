@@ -39,6 +39,12 @@ repos:
         entry: bash .ci/pre-commit-verify-pod-privilege-policy.sh
         language: system
         files: '^(jenkins/jobs/.*/pod[^/]*\.ya?ml|prow-jobs/.*\.ya?ml)$'
+      - id: verify-prow-job-credentials
+        name: Verify Prow job clone credentials
+        entry: bash .ci/verify-prow-job-credentials.sh
+        language: system
+        pass_filenames: false
+        files: '^(prow-jobs/.*\.ya?ml|\.ci/(verify-prow-job-credentials|test-verify-prow-job-credentials)\.sh|\.ci/prow-job-credential-allowlist\.txt)$'
       - id: test-flush-jenkins-library-cache
         name: Test the Jenkins library cache flush script
         entry: bash .ci/test-flush-jenkins-library-cache.sh
