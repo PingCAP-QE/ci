@@ -193,7 +193,7 @@ This example triggers a TaskRun only when an issue comment is created in selecte
                   - name: stage
                     value: $(tt.params.stage)
                 taskRef:
-                  name: pingcap-notify-to-update-ops-tidbx
+                  name: pingcap-notify-image-delivery-tidbx
                 workspaces:
                   - name: notify-config
                     secret:

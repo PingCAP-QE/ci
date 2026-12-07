@@ -1,7 +1,7 @@
 apiVersion: triggers.tekton.dev/v1beta1
 kind: Trigger
 metadata:
-  name: update-ops-when-tidbx-image-distributed-to-clouds
+  name: notify-when-tidbx-image-distributed-to-clouds
   labels:
     type: github-issue-comment
 spec:
@@ -20,7 +20,7 @@ spec:
           # 6. The comment was written by a bot or by a repository owner/member.
           #    Only the image controller posts these results, but a maintainer
           #    comments by hand when the bot is down; an arbitrary commenter must
-          #    not be able to drive the TiDB Cloud ops-config update.
+          #    not be able to send image delivery notifications.
           value: >-
             body.action == 'created'
             &&
@@ -55,23 +55,20 @@ spec:
     - { name: images, value: $(extensions.images) }
     - { name: target_images, value: $(extensions.target_images) }
     - { name: stage, value: $(extensions.stage) }
-    - { name: publisher-url, value: "http://v2-tibuild-v2.tibuild.svc/api/v2" }
   template:
     spec:
       params:
         - name: images
         - name: target_images
         - name: stage
-        - name: publisher-url
       resourcetemplates:
         - apiVersion: tekton.dev/v1
           kind: TaskRun
           metadata:
             generateName: pingcap-notify-to-deliver-images-to-cloud-tidbx-
           spec:
-            serviceAccountName: tibuild-publisher
             taskRef:
-              name: pingcap-notify-to-update-ops-tidbx
+              name: pingcap-notify-image-delivery-tidbx
             params:
               - name: images
                 value: $(tt.params.images)
@@ -79,8 +76,6 @@ spec:
                 value: $(tt.params.target_images)
               - name: stage
                 value: $(tt.params.stage)
-              - name: publisher-url
-                value: $(tt.params.publisher-url)
             workspaces:
               - name: notify-config
                 secret:
