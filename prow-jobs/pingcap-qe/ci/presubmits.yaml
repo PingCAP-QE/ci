@@ -202,6 +202,29 @@ presubmits:
                 memory: 256Mi
                 cpu: 200m
 
+    - name: pull-verify-prow-job-credentials
+      labels: *labels
+      decorate: true
+      max_concurrency: 1
+      run_if_changed: '^(prow-jobs/.*\.ya?ml|\.ci/(verify-prow-job-credentials|test-verify-prow-job-credentials)\.sh|\.ci/prow-job-credential-allowlist\.txt)$'
+      timeout: 10m
+      branches:
+        - ^main$
+      spec:
+        containers:
+          - name: main
+            image: alpine:3.24
+            command: [sh, -ce]
+            args:
+              - |
+                apk add --no-cache bash git ripgrep
+                bash .ci/test-verify-prow-job-credentials.sh
+                bash .ci/verify-prow-job-credentials.sh
+            resources:
+              limits:
+                memory: 256Mi
+                cpu: 200m
+
     - name: pull-test-replay-scripts
       labels: *labels
       decorate: true
