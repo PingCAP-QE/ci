@@ -145,14 +145,11 @@ either, and their listener authentication is owned by the EventListeners in
 Two content controls compensate inside this repository:
 
 - **Issue-comment routes require a bot or a repository member.** `type:
-  github-issue-comment` triggers send image delivery notifications to Lark and
-  update TCMS from a META block in a comment on
-  `tidbcloud/docker-image-controller`. The
-  comment must come from a bot (`body.comment.user.type == 'Bot'`) or from a
-  repository `OWNER`/`MEMBER` (`body.comment.author_association`): only the
+  github-issue-comment` triggers update TCMS from a META block in a comment on
+  `tidbcloud/docker-image-controller`. The comment must come from a bot
+  (`body.comment.user.type == 'Bot'`) or from a repository `OWNER`/`MEMBER` (`body.comment.author_association`): only the
   image controller posts these results, but a maintainer comments by hand when
-  the bot is down, and an arbitrary commenter must not be able to send those
-  notifications or update TCMS.
+  the bot is down, and an arbitrary commenter must not be able to update TCMS.
 - **The CloudEvent route has no image allowlist here.** The `images` list in
   `net.pingcap.tibuild.notify.delivery.images.success` holds delivery
   *destination* references (`result.copied` from the publish units, for example

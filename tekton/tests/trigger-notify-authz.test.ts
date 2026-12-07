@@ -47,7 +47,6 @@ Deno.test("issue-comment notifications require a bot or a repository member", ()
   ];
   for (
     const name of [
-      "notify-when-tidbx-image-distributed-to-clouds.yaml",
       "update-tcms-when-tidbx-image-distributed-to-clouds.yaml",
     ]
   ) {

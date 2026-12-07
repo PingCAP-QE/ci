@@ -130,7 +130,7 @@ Note the double escaping of `\` for YAML strings and the `(?s)` flag for multi-l
 
 ## 8) End-to-end example trigger (GitHub issue_comment)
 
-This example triggers a TaskRun only when an issue comment is created in selected repos and contains a META JSON block with a non-empty `images` list. It parses the JSON once and passes `images` and `stage` to the Task.
+This example triggers a TaskRun only when an issue comment is created in selected repos and contains a META JSON block with a non-empty `images` list. It parses the JSON once and passes `images` and `stage` to the Task. `example-process-delivered-images` is a placeholder for a Task accepting those parameters.
 
     apiVersion: triggers.tekton.dev/v1beta1
     kind: Trigger
@@ -193,11 +193,7 @@ This example triggers a TaskRun only when an issue comment is created in selecte
                   - name: stage
                     value: $(tt.params.stage)
                 taskRef:
-                  name: pingcap-notify-image-delivery-tidbx
-                workspaces:
-                  - name: notify-config
-                    secret:
-                      secretName: image-delivery-notify-config-tidbx
+                  name: example-process-delivered-images
 
 ## 9) Validation and troubleshooting
 

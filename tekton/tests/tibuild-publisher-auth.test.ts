@@ -19,7 +19,7 @@ const publisherAccount = "tibuild-publisher";
 const buildPackagePipelinePrefix = "pingcap-build-package-";
 
 // The TCMS notification posts to a TiDB Cloud route, so it carries the same
-// requirement. Image-delivery notifications only call Lark.
+// requirement.
 const notifyTasks = [
   "tekton/v1/tasks/delivery/pingcap-notify-to-update-tcms-tidbx.yaml",
 ];
