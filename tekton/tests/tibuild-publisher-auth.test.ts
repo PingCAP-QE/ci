@@ -18,14 +18,12 @@ const publisherAccount = "tibuild-publisher";
 // match the shared prefix.
 const buildPackagePipelinePrefix = "pingcap-build-package-";
 
-// The two notify tasks post to TiDB Cloud routes the same way, so they carry
-// the same requirement.
+// The TCMS notification posts to a TiDB Cloud route, so it carries the same
+// requirement.
 const notifyTasks = [
-  "tekton/v1/tasks/delivery/pingcap-notify-to-update-ops-tidbx.yaml",
   "tekton/v1/tasks/delivery/pingcap-notify-to-update-tcms-tidbx.yaml",
 ];
 const notifyTriggers = [
-  "tekton/v1/triggers/triggers/env-gcp/_/notify/update-ops-when-tidbx-image-distributed-to-clouds.yaml",
   "tekton/v1/triggers/triggers/env-gcp/_/notify/update-tcms-when-tidbx-image-distributed-to-clouds.yaml",
 ];
 

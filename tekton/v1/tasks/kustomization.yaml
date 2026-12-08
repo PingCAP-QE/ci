@@ -7,7 +7,6 @@ resources:
   - delivery/pingcap-deliver-binaries.yaml
   - delivery/pingcap-deliver-images.yaml
   - delivery/pingcap-notify-to-deliver-images-to-cloud-tidbx.yaml
-  - delivery/pingcap-notify-to-update-ops-tidbx.yaml
   - delivery/pingcap-notify-to-update-tcms-tidbx.yaml
   - hotfix/create-pr-to-sync-owners.yaml
   - multi-arch-image-collect.yaml
