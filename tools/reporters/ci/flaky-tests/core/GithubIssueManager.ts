@@ -636,6 +636,7 @@ export class GithubIssueManager {
         issue,
         score: this.scoreIssueCandidate(issue, title, sample),
       }))
+      .filter(({ score }) => score.match > 0)
       .sort((a, b) => {
         if (b.score.state !== a.score.state) {
           return b.score.state - a.score.state;
@@ -666,6 +667,7 @@ export class GithubIssueManager {
         issue,
         score: this.scoreIssueCandidate(issue, title, sample),
       }))
+      .filter(({ score }) => score.match > 0)
       .sort((a, b) => {
         if (b.score.state !== a.score.state) {
           return b.score.state - a.score.state;
@@ -717,7 +719,14 @@ export class GithubIssueManager {
 
     const caseTerm = normalizeIssueTitle(sample.case_name);
     const suiteTerm = normalizeIssueTitle(formatSuiteName(sample.suite_name));
-    const hasCase = caseTerm ? normalizedIssueTitle.includes(caseTerm) : false;
+    // Keep subtests and qualified names distinct from their parent case.
+    const escapedCase = caseTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const hasCase = caseTerm
+      ? new RegExp(
+        `(?:^|[^\\p{L}\\p{N}_/.:+-])${escapedCase}(?=$|[^\\p{L}\\p{N}_/.:+-])`,
+        "u",
+      ).test(normalizedIssueTitle)
+      : false;
     const hasSuite = suiteTerm
       ? normalizedIssueTitle.includes(suiteTerm)
       : false;
