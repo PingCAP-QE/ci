@@ -100,7 +100,7 @@ sys.exit(int(os.environ['STUB_REPORT_EXIT']))
             assert len(downloads) == attempts, context
             assert calls[:attempts] == downloads, context
             assert all(args == ["cache", "--no-check",
-                                "https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@47114a416bc51e2504d38b292615c1d0dd30b4c2/tools/reporters/ci/flaky-tests/main.ts"]
+                                "https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@42844f1109d6a147274ef2d057bb63181b47b64c/tools/reporters/ci/flaky-tests/main.ts"]
                        for args in downloads), context
             assert len(reports) == (0 if failures == 3 else 1), context
             sleeps = sleep_file.read_text().splitlines() if sleep_file.exists() else []
