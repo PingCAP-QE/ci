@@ -463,6 +463,172 @@ Deno.test("GithubIssueManager.sync prefers open issue over closed exact title ma
   assertEquals(flakyCase.issue?.status, "open");
 });
 
+Deno.test("GithubIssueManager.sync comments on the parent case issue instead of an open subtest issue", async () => {
+  const parent: TestIssue = {
+    number: 69695,
+    title:
+      "Flaky test: TestPlanStatsLoad in pkg/planner/core/casetest/planstats",
+    state: "closed",
+    html_url: "https://github.com/pingcap/tidb/issues/69695",
+    closed_at: "2026-09-11T10:12:51Z",
+  };
+  const child: TestIssue = {
+    number: 69696,
+    title:
+      "Flaky test: TestPlanStatsLoad/off in pkg/planner/core/casetest/planstats",
+    state: "open",
+    html_url: "https://github.com/pingcap/tidb/issues/69696",
+  };
+  const comments: Array<{ issue_number: number; body: string }> = [];
+  let reopenCalls = 0;
+  const manager = createManager(
+    mockOctokit({
+      search: {
+        issuesAndPullRequests: () =>
+          Promise.resolve({ data: { items: [child, parent] } }),
+      },
+      issues: {
+        createComment: (params) => {
+          comments.push(params);
+          return Promise.resolve();
+        },
+        update: () => {
+          reopenCalls += 1;
+          return Promise.resolve({ data: { ...parent, state: "open" } });
+        },
+      },
+    }),
+    { allowCreate: true, allowComment: true, allowReopen: false },
+  );
+  const flakyCase = {
+    ...buildCase(),
+    branch: "release-8.5",
+    suite_name: "//pkg/planner/core/casetest/planstats:planstats_test",
+    case_name: "TestPlanStatsLoad",
+  };
+
+  await manager.sync(buildReport(), [flakyCase]);
+
+  assertEquals(flakyCase.issue?.number, 69695);
+  assertEquals(flakyCase.issue?.status, "closed");
+  assertEquals(reopenCalls, 0);
+  assertEquals(comments.length, 1);
+  assertEquals(comments[0].issue_number, 69695);
+  assertEquals(comments[0].body.includes("- Case: TestPlanStatsLoad\n"), true);
+  assertEquals(comments[0].body.includes("- Branch: release-8.5"), true);
+});
+
+Deno.test("GithubIssueManager.sync matches literal case names without accepting partial search hits", async (t) => {
+  const cases = [
+    ["child", "TestFlakyCase", "TestFlakyCase/off", false],
+    ["parent", "TestFlakyCase/off", "TestFlakyCase", false],
+    ["sibling", "TestFlakyCase/off", "TestFlakyCase/on", false],
+    ["nested child", "TestFlakyCase/off", "TestFlakyCase/off/nested", false],
+    ["case suffix", "TestFlakyCase", "TestFlakyCaseExtra", false],
+    ["number suffix", "TestFlakyCase", "TestFlakyCase2", false],
+    ["underscore suffix", "TestFlakyCase", "TestFlakyCase_extra", false],
+    ["unicode suffix", "TestFlakyCase", "TestFlakyCase中文", false],
+    ["case prefix", "TestFlakyCase", "OtherTestFlakyCase", false],
+    ["qualified prefix", "TestFlakyCase", "suite::TestFlakyCase", false],
+    ["qualified suffix", "TestFlakyCase", "TestFlakyCase.method", false],
+    ["hyphen suffix", "TestFlakyCase", "TestFlakyCase-extra", false],
+    ["unrelated result", "TestFlakyCase", "TestOtherCase", false],
+    ["renamed title", "TestFlakyCase", "TestFlakyCase", true],
+    ["case normalization", "TestFlakyCase", "TESTFLAKYCASE", true],
+    ["space normalization", " Test Case ", "TEST  CASE", true],
+    ["quoted case", "TestFlakyCase", "`TestFlakyCase`", true],
+    ["punctuation", "TestFlakyCase", "(TestFlakyCase),", true],
+    ["literal regex characters", "TestCase[1]+(x)", "TestCase[1]+(x)", true],
+    ["no regex expansion", "TestCase[1]+(x)", "TestCase1x", false],
+    ["complete subtest", "TestFlakyCase/off", "TestFlakyCase/off", true],
+  ] as const;
+  for (const [name, caseName, titleCase, expectedMatch] of cases) {
+    await t.step(name, async () => {
+      const issue: TestIssue = {
+        number: 100,
+        title: `Flaky test: ${titleCase} intermittently fails in pkg/executor`,
+        state: "open",
+        html_url: "https://github.com/pingcap/tidb/issues/100",
+      };
+      const commentedIssues: number[] = [];
+      const manager = createManager(
+        mockOctokit({
+          search: {
+            issuesAndPullRequests: () =>
+              Promise.resolve({ data: { items: [issue] } }),
+          },
+          issues: {
+            createComment: (params) => {
+              commentedIssues.push(params.issue_number);
+              return Promise.resolve();
+            },
+          },
+        }),
+        { allowComment: true, allowReopen: false },
+      );
+      const flakyCase = { ...buildCase(), case_name: caseName };
+
+      await manager.sync(buildReport(), [flakyCase]);
+
+      assertEquals(flakyCase.issue?.number, expectedMatch ? 100 : undefined);
+      assertEquals(flakyCase.issue?.status, expectedMatch ? "open" : "missing");
+      assertEquals(commentedIssues, expectedMatch ? [100] : []);
+    });
+  }
+});
+
+Deno.test("GithubIssueManager.sync creates only the reported case after rejecting false search hits", async (t) => {
+  for (const dryRun of [false, true]) {
+    await t.step(dryRun ? "dry run" : "create", async () => {
+      const falseHit: TestIssue = {
+        number: 100,
+        title: "Flaky test: TestFlakyCase/off in pkg/executor",
+        state: "open",
+        html_url: "https://github.com/pingcap/tidb/issues/100",
+      };
+      const createdTitles: string[] = [];
+      const comments: number[] = [];
+      const manager = createManager(
+        mockOctokit({
+          search: {
+            issuesAndPullRequests: () =>
+              Promise.resolve({ data: { items: [falseHit] } }),
+          },
+          issues: {
+            create: (params) => {
+              createdTitles.push(params.title);
+              return Promise.resolve({
+                data: {
+                  ...falseHit,
+                  number: 101,
+                  title: params.title,
+                  html_url: "https://github.com/pingcap/tidb/issues/101",
+                },
+              });
+            },
+            createComment: (params) => {
+              comments.push(params.issue_number);
+              return Promise.resolve();
+            },
+          },
+        }),
+        { allowCreate: true, allowComment: true, dryRun },
+      );
+      const flakyCase = buildCase();
+
+      await manager.sync(buildReport(), [flakyCase]);
+
+      assertEquals(flakyCase.issue?.status, "new");
+      assertEquals(flakyCase.issue?.number, dryRun ? undefined : 101);
+      assertEquals(
+        createdTitles,
+        dryRun ? [] : ["Flaky test: TestFlakyCase in pkg/executor"],
+      );
+      assertEquals(comments, []);
+    });
+  }
+});
+
 Deno.test("GithubIssueManager.sync prefers exact title when issue state is same", async () => {
   const openExact: TestIssue = {
     number: 300,
