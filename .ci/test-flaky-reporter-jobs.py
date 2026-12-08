@@ -4,6 +4,8 @@
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -56,6 +58,60 @@ def flag(args, name):
     return values[0]
 
 
+def check_download_timeout(container, values):
+    """Exercise stalled cache processes with real GNU timeout and scaled timers."""
+    timeout = shutil.which("timeout") or shutil.which("gtimeout")
+    assert timeout, "GNU timeout is required for stalled-download tests"
+    for failures, ignore_term in [(1, False), (3, False), (1, True)]:
+        with tempfile.TemporaryDirectory(prefix="flaky-timeout-test-") as directory:
+            work = Path(directory)
+            for name, body in {
+                "date": "print('2026-12-08')",
+                "sleep": "pass",  # Skip retry delays; production arguments are checked below.
+                "timeout": f"""import os, sys
+assert sys.argv[1:4] == ['--kill-after=5s', '60s', 'deno'], sys.argv
+os.execv({timeout!r}, [{timeout!r}, '--kill-after=0.1s', '0.2s'] + sys.argv[3:])
+""",
+                "deno": """import json, os, pathlib, signal, sys, time
+calls = pathlib.Path(os.environ['STUB_CALLS'])
+with calls.open('a') as out:
+    out.write(json.dumps(sys.argv[1:]) + '\\n')
+if sys.argv[1] == 'cache':
+    attempts = sum(json.loads(line)[0] == 'cache' for line in calls.read_text().splitlines())
+    if attempts <= int(os.environ['STUB_FAILURES']):
+        if os.environ['STUB_IGNORE_TERM'] == 'True':
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(30)
+else:
+    assert sys.argv[1] == 'run', sys.argv
+""",
+            }.items():
+                executable = work / name
+                executable.write_text("#!/usr/bin/env python3\n" + body + "\n")
+                executable.chmod(0o755)
+            calls_file = work / "calls.jsonl"
+            runtime_env = {name: item.get("value", "synthetic-secret")
+                           for name, item in values.items()}
+            runtime_env.update(PATH=str(work) + os.pathsep + os.environ["PATH"],
+                               STUB_CALLS=str(calls_file), STUB_FAILURES=str(failures),
+                               STUB_IGNORE_TERM=str(ignore_term))
+            process = subprocess.Popen(container["command"] + [container["args"][0]],
+                                       cwd=work, env=runtime_env, text=True,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       start_new_session=True)
+            try:
+                stdout, stderr = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.communicate()
+                raise AssertionError("stalled dependency prevented retries/report completion")
+            context = (failures, ignore_term, stdout, stderr)
+            calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
+            assert process.returncode == (1 if failures == 3 else 0), context
+            assert sum(args[0] == "cache" for args in calls) == min(failures + 1, 3), context
+            assert sum(args[0] == "run" for args in calls) == (0 if failures == 3 else 1), context
+
+
 def check_download_retry(container, values, branch, repository):
     scenarios = [
         (0, 0, 1),  # First download succeeds.
@@ -70,6 +126,10 @@ def check_download_retry(container, values, branch, repository):
             for name, body in {
                 "date": "import sys; print('2026-12-06' if '-d' in sys.argv else '2026-12-07')",
                 "sleep": "import os, pathlib, sys; pathlib.Path(os.environ['STUB_SLEEP']).open('a').write(sys.argv[1] + '\\n')",
+                "timeout": """import os, sys
+assert sys.argv[1:4] == ['--kill-after=5s', '60s', 'deno'], sys.argv
+os.execvp(sys.argv[3], sys.argv[3:])
+""",
                 "deno": """import json, os, pathlib, sys
 calls = pathlib.Path(os.environ['STUB_CALLS'])
 with calls.open('a') as out:
@@ -134,6 +194,7 @@ assert {j["name"] for j in JOBS if j["name"].startswith(PREFIX)} == {
 }, "unexpected reporter branch scope"
 tidb_base = job("tidb", "")["spec"]["containers"][0]
 shared_env = env(tidb_base)
+check_download_timeout(tidb_base, shared_env)
 for repo, repository, branches, crons, labels in PROFILES:
     base = job(repo, "")["spec"]["containers"][0]
     assert len(branches) == len(crons)
@@ -228,4 +289,4 @@ else:
                     "--issue-create", "--issue-comment", "--issue-reopen"
                 }} == set(operations)
     print(f"PASS: {repo}: branch scope, runner, policy, and shared settings")
-print("PASS: all 14 reporters; 50 TiDB/PD retry scenarios; all 8 CSE success/failure runs keep private output pod-local")
+print("PASS: all 14 reporters; 50 TiDB/PD retry scenarios; 3 stalled-download scenarios; all 8 CSE success/failure runs keep private output pod-local")
