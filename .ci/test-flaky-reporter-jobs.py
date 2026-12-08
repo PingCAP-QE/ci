@@ -56,6 +56,79 @@ def flag(args, name):
     return values[0]
 
 
+def check_download_retry(container, values, branch, repository):
+    scenarios = [
+        (0, 0, 1),  # First download succeeds.
+        (1, 0, 2),  # Recover on the second attempt.
+        (2, 0, 3),  # Recover on the last attempt.
+        (3, 0, 3),  # Exhaust downloads without running the reporter.
+        (0, 19, 1),  # Never retry reporter side effects.
+    ]
+    for failures, report_exit, attempts in scenarios:
+        with tempfile.TemporaryDirectory(prefix="flaky-retry-test-") as directory:
+            work = Path(directory)
+            for name, body in {
+                "date": "import sys; print('2026-12-06' if '-d' in sys.argv else '2026-12-07')",
+                "sleep": "import os, pathlib, sys; pathlib.Path(os.environ['STUB_SLEEP']).open('a').write(sys.argv[1] + '\\n')",
+                "deno": """import json, os, pathlib, sys
+calls = pathlib.Path(os.environ['STUB_CALLS'])
+with calls.open('a') as out:
+    out.write(json.dumps(sys.argv[1:]) + '\\n')
+if sys.argv[1] == 'cache':
+    attempts = sum(json.loads(line)[0] == 'cache' for line in calls.read_text().splitlines())
+    sys.exit(1 if attempts <= int(os.environ['STUB_FAILURES']) else 0)
+assert sys.argv[1] == 'run', sys.argv
+sys.exit(int(os.environ['STUB_REPORT_EXIT']))
+""",
+            }.items():
+                executable = work / name
+                executable.write_text("#!/usr/bin/env python3\n" + body + "\n")
+                executable.chmod(0o755)
+            calls_file, sleep_file = work / "calls.jsonl", work / "sleep.txt"
+            runtime_env = {name: item.get("value", "synthetic-secret")
+                           for name, item in values.items()}
+            runtime_env.update(PATH=str(work) + os.pathsep + os.environ["PATH"],
+                               STUB_CALLS=str(calls_file), STUB_SLEEP=str(sleep_file),
+                               STUB_FAILURES=str(failures), STUB_REPORT_EXIT=str(report_exit))
+            result = subprocess.run(container["command"] + [container["args"][0]],
+                                    cwd=work, env=runtime_env, text=True, capture_output=True)
+            context = (repository, branch, failures, report_exit, result.stdout, result.stderr)
+            assert result.returncode == (1 if failures == 3 else report_exit), context
+            calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
+            downloads = [args for args in calls if args[0] == "cache"]
+            reports = [args for args in calls if args[0] == "run"]
+            assert len(downloads) == attempts, context
+            assert calls[:attempts] == downloads, context
+            assert all(args == ["cache", "--no-check",
+                                "https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@47114a416bc51e2504d38b292615c1d0dd30b4c2/tools/reporters/ci/flaky-tests/main.ts"]
+                       for args in downloads), context
+            assert len(reports) == (0 if failures == 3 else 1), context
+            sleeps = sleep_file.read_text().splitlines() if sleep_file.exists() else []
+            assert sleeps == ["5"] * (attempts - 1), context
+            if reports:
+                args = reports[0]
+                for permission in ("--cached-only", "--allow-env", "--allow-net", "--allow-write"):
+                    assert permission in args, context
+                assert downloads[0][-1] in args, context
+                assert flag(args, "--repo") == repository, context
+                assert flag(args, "--branch") == branch, context
+                assert flag(args, "--from") == "2026-12-06", context
+                assert flag(args, "--to") == "2026-12-07", context
+                assert flag(args, "--threshold-ms") == values["PARAM_CASE_THRESHOLD_MS"]["value"], context
+                assert flag(args, "--db-url") == runtime_env["PARAM_DSN"], context
+                assert {arg for arg in args if arg in {
+                    "--issue-create", "--issue-comment", "--issue-reopen"
+                }} == set(values["PARAM_ISSUE_OPS_OPTIONS"]["value"].split()), context
+                assert flag(args, "--issue-labels") == values["PARAM_ISSUE_LABELS"]["value"], context
+                assert flag(args, "--email-to") == runtime_env["PARAM_EMAIL_TO"], context
+                assert flag(args, "--email-cc") == runtime_env["PARAM_EMAIL_CC"], context
+                assert flag(args, "--email-from") == runtime_env["SMTP_USER"], context
+                assert flag(args, "--email-subject") == (
+                    f"Flaky Tests Report of {repository} repository (branch: {branch}) "
+                    "between 2026-12-06 and 2026-12-07"
+                ), context
+
+
 assert {j["name"] for j in JOBS if j["name"].startswith(PREFIX)} == {
     PREFIX + repo + suffix for repo, _, branches, _, _ in PROFILES for suffix, _, _ in branches
 }, "unexpected reporter branch scope"
@@ -97,6 +170,7 @@ for repo, repository, branches, crons, labels in PROFILES:
             assert {k: v for k, v in values.items() if k not in excluded} == {
                 k: v for k, v in env(tidb_container).items() if k not in excluded
             }, "PD/TiDB environment mismatch"
+            check_download_retry(container, values, branch, repository)
             continue
         assert reporter["hidden"] and reporter["max_concurrency"] == 1
         assert ">/tmp/cse-flaky-reporter.log 2>&1" in script
@@ -154,4 +228,4 @@ else:
                     "--issue-create", "--issue-comment", "--issue-reopen"
                 }} == set(operations)
     print(f"PASS: {repo}: branch scope, runner, policy, and shared settings")
-print("PASS: all 14 reporters; all 8 CSE success/failure runs keep private output pod-local")
+print("PASS: all 14 reporters; 50 TiDB/PD retry scenarios; all 8 CSE success/failure runs keep private output pod-local")
