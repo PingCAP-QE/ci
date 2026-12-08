@@ -88,7 +88,20 @@ periodics:
               end_date=$(date +%Y-%m-%d)
               email_subject="Flaky Tests Report of $PARAM_REPO repository (branch: $PARAM_BRANCH) between ${start_date} and ${end_date}"
 
-              deno run --allow-env --allow-net --allow-write ${script_url} \
+              # Retry downloads only; rerunning the reporter could duplicate issues or email.
+              for attempt in 1 2 3; do
+                echo "Caching reporter dependencies (attempt ${attempt}/3)"
+                if deno cache --no-check "${script_url}"; then
+                  break
+                fi
+                if [ "${attempt}" -eq 3 ]; then
+                  echo "Failed to cache reporter dependencies after 3 attempts" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+
+              deno run --cached-only --allow-env --allow-net --allow-write "${script_url}" \
                 --repo ${PARAM_REPO} \
                 --branch ${PARAM_BRANCH} \
                 --from ${start_date} \
