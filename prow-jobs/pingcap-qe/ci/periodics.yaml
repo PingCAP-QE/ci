@@ -89,9 +89,10 @@ periodics:
               email_subject="Flaky Tests Report of $PARAM_REPO repository (branch: $PARAM_BRANCH) between ${start_date} and ${end_date}"
 
               # Retry downloads only; rerunning the reporter could duplicate issues or email.
+              # Budget 3 * (60s + 5s kill grace) + 2 * 5s retry delay = 205s of the 300s deadline.
               for attempt in 1 2 3; do
                 echo "Caching reporter dependencies (attempt ${attempt}/3)"
-                if deno cache --no-check "${script_url}"; then
+                if timeout --kill-after=5s 60s deno cache --no-check "${script_url}"; then
                   break
                 fi
                 if [ "${attempt}" -eq 3 ]; then
