@@ -83,7 +83,7 @@ periodics:
               #!/usr/bin/env bash
               set -euo pipefail
 
-              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@47114a416bc51e2504d38b292615c1d0dd30b4c2/tools/reporters/ci/flaky-tests/main.ts"
+              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@42844f1109d6a147274ef2d057bb63181b47b64c/tools/reporters/ci/flaky-tests/main.ts"
               start_date=$(date -d "1 days ago" +%Y-%m-%d)
               end_date=$(date +%Y-%m-%d)
               email_subject="Flaky Tests Report of $PARAM_REPO repository (branch: $PARAM_BRANCH) between ${start_date} and ${end_date}"
@@ -359,7 +359,7 @@ periodics:
               ')
               start_date=$(date -u -d "1 days ago" +%Y-%m-%d)
               end_date=$(date -u +%Y-%m-%d)
-              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@47114a416bc51e2504d38b292615c1d0dd30b4c2/tools/reporters/ci/flaky-tests/main.ts"
+              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@42844f1109d6a147274ef2d057bb63181b47b64c/tools/reporters/ci/flaky-tests/main.ts"
               email_subject="Flaky Tests Report of ${repo} repository (branch: ${PARAM_BRANCH}) between ${start_date} and ${end_date}"
               # The shared reporter can log private case names; keep both streams
               # and generated HTML pod-local, outside public Prow artifacts.
