@@ -363,7 +363,7 @@ spec:
         printf "" > "$(results.external-commit.path)"
         printf "" > "$(results.external-url.path)"
     - name: resolve-external
-      image: alpine/git:v2.54.1
+      image: alpine/git:v2.56.1
       when:
         - input: "$(params.fetch-external)"
           operator: in
