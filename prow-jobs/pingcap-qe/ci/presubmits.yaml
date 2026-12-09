@@ -191,7 +191,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -213,7 +213,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -240,7 +240,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -265,7 +265,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -291,7 +291,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -434,7 +434,7 @@ presubmits:
         serviceAccountName: pod-yaml-reader
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -490,7 +490,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -515,7 +515,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
@@ -541,7 +541,7 @@ presubmits:
       spec:
         containers:
           - name: main
-            image: alpine:3.24
+            image: alpine:3.25
             command: [sh, -ce]
             args:
               - |
