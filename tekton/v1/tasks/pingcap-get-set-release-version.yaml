@@ -73,7 +73,7 @@ spec:
         git branch --contains > /workspace/branches.txt
         cat /workspace/branches.txt
     - name: compute-version
-      image: denoland/deno:2.9.8
+      image: denoland/deno:2.9.9
       when:
         - input: $(params.component)
           operator: notin
