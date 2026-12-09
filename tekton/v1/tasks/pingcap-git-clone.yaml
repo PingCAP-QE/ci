@@ -342,7 +342,7 @@ spec:
           printf "%s" "unused" > "$(results.git-auth-mode.path)"
         fi
     - name: init-external
-      image: alpine:3.24
+      image: alpine:3.25
       when:
         - input: "$(params.fetch-external)"
           operator: in
