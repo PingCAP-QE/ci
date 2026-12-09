@@ -2,6 +2,6 @@ module github.com/PingCAP-QE/ci/tools/gomod-sync
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require golang.org/x/mod v0.41.0
