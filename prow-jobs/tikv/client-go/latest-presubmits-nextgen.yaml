@@ -208,4 +208,4 @@ presubmits:
             image: us-docker.pkg.dev/pingcap-testing-account/tidbx/tikv/tikv/image:release-nextgen-202609
         containers:
           - <<: *test-container
-            image: ghcr.io/pingcap-qe/ci/base:v2026.10.18-10-g831adac9-go1.25
+            image: ghcr.io/pingcap-qe/ci/base:v2026.10.18-10-g831adac9-go1.27
