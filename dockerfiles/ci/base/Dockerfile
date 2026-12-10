@@ -86,7 +86,7 @@ ENV PATH=$PATH:/opt/apache-maven-${MAVEN_VER}/bin
 
 #### install tools: bazelisk, codecov, codecovcli, oras
 # renovate: datasource=github-tags depName=bazelbuild/bazelisk
-ARG BAZELISK_VERSION=v1.29.0
+ARG BAZELISK_VERSION=v1.31.0
 RUN OS=linux; ARCH=$([ "$(arch)" = "x86_64" ] && echo amd64 || echo arm64); \
     curl -fsSL "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-${OS}-${ARCH}" -o /usr/local/bin/bazel && chmod +x /usr/local/bin/bazel
 
