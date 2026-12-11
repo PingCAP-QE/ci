@@ -51,3 +51,10 @@ repos:
         language: system
         pass_filenames: false
         files: '^\.ci/(flush-jenkins-library-cache|test-flush-jenkins-library-cache)\.sh$'
+      - id: test-kafka-cert-download
+        name: Test Kafka certificate download recovery
+        entry: python .ci/test-kafka-cert-download.py
+        language: python
+        additional_dependencies: [PyYAML==6.0.3]
+        pass_filenames: false
+        files: '^(jenkins/jobs/pingcap/ticdc/latest/pull_cdc_kafka_integration_heavy/pod-test\.yaml|\.ci/test-kafka-cert-download\.py)$'
