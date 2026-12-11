@@ -123,6 +123,9 @@ pipeline {
                                     ./bin/pd-server -V
                                     ./bin/tikv-server -V
                                     ./bin/tiflash --version
+                                    cp tests/integration_tests/_certificates/kafka.server.keystore.jks /tmp/
+                                    cp tests/integration_tests/_certificates/kafka.server.truststore.jks /tmp/
+                                    touch /tmp/kafka-certs-ready
                                 '''
                                 container('kafka') {
                                     timeout(time: 6, unit: 'MINUTES') {
