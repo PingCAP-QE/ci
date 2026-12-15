@@ -1,0 +1,5 @@
+{
+  "TIBUILD_REGISTRY_DEV": "us-docker.pkg.dev/pingcap-testing-account/dev",
+  "TIBUILD_REGISTRY_HOTFIX": "us-docker.pkg.dev/pingcap-testing-account/hotfix",
+  "TIBUILD_REGISTRY_GSA": "us-docker.pkg.dev/pingcap-testing-account/security"
+}
