@@ -6,8 +6,9 @@ metadata:
 spec:
   description: >-
     Resolve the release version and build ref of the checked-out repository.
-    Request-derived parameters (`git-ref`, `git-refspec`) are passed to the
-    scripts as environment variables and every shell expansion is quoted.
+    Validate the resolved version as SemVer before publishing the version result.
+    Request-derived parameters (`git-ref`, `git-refspec`) are passed as arguments
+    or environment variables and every shell expansion is quoted.
   params:
     - name: component
       default: ""
@@ -19,7 +20,7 @@ spec:
       default: ""
   results:
     - name: version
-      description: The release version of the git repo
+      description: The SemVer release version of the git repo (optional v prefix).
     - name: build-ref
       description: The git-ref to use for build-bin, used to set the artifact tags.
   workspaces:
@@ -32,7 +33,7 @@ spec:
         requests:
           memory: 512Mi
           cpu: "100m"
-      args: ["$(params.component)", "$(results.version.path)"]
+      args: ["$(params.component)", "/workspace/release-version.txt"]
       script: |
         #!/bin/sh
         set -e
@@ -91,7 +92,29 @@ spec:
         # released commit becomes a candidate instead.
         - --git_ref=$(params.git-ref)
         - --save_build_git_tag_file=/workspace/new-tag
-        - --save_release_version_file=$(results.version.path)
+        - --save_release_version_file=/workspace/release-version.txt
+    - name: validate-version
+      image: denoland/deno:2.9.8
+      args:
+        - $(params.component)
+        - $(params.git-ref)
+        - /workspace/release-version.txt
+        - $(results.version.path)
+      script: |
+        #!/usr/bin/env -S deno run --allow-read --allow-write
+        import { parse } from "jsr:@std/semver@1.0.4";
+
+        const [component, gitRef, versionFile, resultFile] = Deno.args;
+        const version = Deno.readTextFileSync(versionFile).trim();
+        try {
+          parse(version);
+        } catch {
+          console.error(
+            `Invalid release version ${JSON.stringify(version)} for component ${JSON.stringify(component)}, git-ref ${JSON.stringify(gitRef)}: expected SemVer (optional v prefix), e.g. v0.1.0-alpha.0. Ensure git describe resolves to a SemVer tag rather than a bare commit SHA.`,
+          );
+          Deno.exit(1);
+        }
+        Deno.writeTextFileSync(resultFile, version);
     - name: apply-tags
       image: alpine/git:v2.56.1
       workingDir: $(workspaces.source.path)
