@@ -168,6 +168,10 @@ spec:
                   'pingcap/ticse': 'tikv',
                 }[body.repository.full_name]
                 : body.repository.name
+            - key: scenario
+              expression: >-
+                has(body.tibuild) ? body.tibuild.scenario :
+                (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')
             - key: registry
               expression: >-
                 has(body.tibuild) ? body.tibuild.registry :
@@ -184,6 +188,8 @@ spec:
                 }
 
   bindings:
+    - name: scenario
+      value: $(extensions.scenario)
     - { name: git-url, value: "https://github.com/$(body.repository.full_name).git" }
     - { name: git-ref, value: $(extensions.source.ref) }
     - { name: git-revision, value: $(extensions.source.revision) }

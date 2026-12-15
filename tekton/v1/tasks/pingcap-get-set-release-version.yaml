@@ -9,6 +9,13 @@ spec:
     Request-derived parameters (`git-ref`, `git-refspec`) are passed to the
     scripts as environment variables and every shell expansion is quoted.
   params:
+    - name: scenario
+      type: string
+      default: dev
+    - name: gsa-request-id
+      type: string
+      default: ""
+      description: Unique opaque candidate build ID; never an advisory identifier.
     - name: component
       default: ""
     - name: git-ref
@@ -33,9 +40,27 @@ spec:
           memory: 512Mi
           cpu: "100m"
       args: ["$(params.component)", "$(results.version.path)"]
+      env:
+        - name: BUILD_SCENARIO
+          value: "$(params.scenario)"
+        - name: GSA_REQUEST_ID
+          value: "$(params.gsa-request-id)"
       script: |
         #!/bin/sh
         set -e
+
+        if [ "$BUILD_SCENARIO" = gsa ]; then
+          printf '%s' "$GSA_REQUEST_ID" | grep -Eq '^[a-z][a-z0-9-]{7,39}$'
+          sha=$(git rev-parse HEAD)
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          raw=$(git describe --tags --always --match 'v[0-9]*')
+          core=$(printf '%s' "$raw" | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+).*$/\1/p')
+          test -n "$core"
+          # Never reuse a GA/hotfix release tag, even at a tagged commit.
+          printf 'v%s-gsa.%s.g%s' "$core" "$GSA_REQUEST_ID" "$sha" > "$2"
+          exit 0
+        fi
+        case "$BUILD_SCENARIO" in dev|hotfix) ;; *) exit 1 ;; esac
 
         echo "Delete the none-standard tags"
         # keep these the tags matched these styles:
@@ -75,6 +100,9 @@ spec:
     - name: compute-version
       image: denoland/deno:2.9.8
       when:
+        - input: $(params.scenario)
+          operator: notin
+          values: [gsa]
         - input: $(params.component)
           operator: notin
           values: [tidb-cse, pd-cse, tidb-operator-cse, cassandra-on-mysql, qdrant-on-tidb]
@@ -109,7 +137,10 @@ spec:
         fi
     - name: set-ref
       image: alpine/git:v2.56.1
+      workingDir: $(workspaces.source.path)
       env:
+        - name: BUILD_SCENARIO
+          value: "$(params.scenario)"
         - name: GIT_REF
           value: "$(params.git-ref)"
         - name: GIT_REFSPEC
@@ -119,6 +150,11 @@ spec:
       script: |
         #!/bin/sh
         set -e
+
+        if [ "$BUILD_SCENARIO" = gsa ]; then
+          git rev-parse HEAD | tr -d '\n' > "$BUILD_REF_RESULT"
+          exit 0
+        fi
 
         if printf '%s' "${GIT_REFSPEC}" | grep -E '^refs/pull/[0-9]+(/.+)?:pull/[0-9]+$'; then
           # Extract the part after the colon

@@ -38,7 +38,17 @@ spec:
       description: |
         A workspace containing CA certificates, this will be used by Git to
         verify the peer with when fetching or pushing over HTTPS.
+    - name: gsa-source-token
+      optional: true
+      description: Source bot PAT in a token file; bound only to the checkout Task.
   params:
+    - name: expected-tree
+      type: string
+      default: ""
+    - name: scenario
+      type: string
+      default: dev
+      description: Use gsa for a pinned private-fork checkout with no credential fallback.
     - name: url
       description: Repository URL to clone from.
       type: string
@@ -163,6 +173,8 @@ spec:
       type: string
       default: ""
   results:
+    - name: tree
+      description: The tree OID of the checked-out commit.
     - name: commit
       description: The precise commit SHA that was fetched by this Task.
     - name: url
@@ -183,6 +195,9 @@ spec:
   steps:
     - name: setup-git-auth
       when:
+        - input: "$(params.scenario)"
+          operator: notin
+          values: ["gsa"]
         - input: "$(params.git-auth-app)"
           operator: in
           values: ["true"]
@@ -204,6 +219,16 @@ spec:
           value: "$(params.userHome)"
         - name: PARAM_URL
           value: "$(params.url)"
+        - name: EXPECTED_TREE
+          value: "$(params.expected-tree)"
+        - name: BUILD_SCENARIO
+          value: "$(params.scenario)"
+        - name: GSA_TOKEN_BOUND
+          value: "$(workspaces.gsa-source-token.bound)"
+        - name: GSA_TOKEN_PATH
+          value: "$(workspaces.gsa-source-token.path)/token"
+        - name: FETCH_EXTERNAL
+          value: "$(params.fetch-external)"
         - name: PARAM_REVISION
           value: "$(params.revision)"
         - name: PARAM_REFSPEC
@@ -255,6 +280,62 @@ spec:
       script: |
         #!/usr/bin/env sh
         set -eu
+
+        if [ "$BUILD_SCENARIO" = gsa ]; then
+          # No PAT is copied into the source workspace or Git configuration.
+          # The source credential is never available to a later build Task.
+          set +x
+          test "$GSA_TOKEN_BOUND" = true
+          test -s "$GSA_TOKEN_PATH"
+          test "$FETCH_EXTERNAL" = false
+          test "$PARAM_DELETE_EXISTING" = true
+          test -z "$PARAM_GIT_INSTEAD_OF"
+          test "$PARAM_SSL_VERIFY" = true
+          printf '%s' "$PARAM_REVISION" | grep -Eq '^[0-9a-f]{40}$'
+          printf '%s' "$EXPECTED_TREE" | grep -Eq '^[0-9a-f]{40}$'
+          printf '%s' "$PARAM_URL" | grep -Eq '^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+([.]git)?$'
+          printf '%s' "$PARAM_SUBDIRECTORY" | grep -Eq '^[A-Za-z0-9_-]+$'
+          CHECKOUT_DIR="${WORKSPACE_OUTPUT_PATH}/${PARAM_SUBDIRECTORY}"
+          test "$CHECKOUT_DIR" != "$WORKSPACE_OUTPUT_PATH/"
+          auth_dir=$(mktemp -d)
+          trap 'rm -rf "$auth_dir"' EXIT
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+          unset GIT_TRACE GIT_TRACE_PACKET GIT_TRACE_CURL GIT_CURL_VERBOSE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+          export GIT_ASKPASS="$auth_dir/askpass" GSA_TOKEN_PATH
+          cat > "$GIT_ASKPASS" <<'ASKPASS'
+        #!/bin/sh
+        case "$1" in
+          *Username*) printf '%s\n' ti-security-bot ;;
+          *Password*) cat "$GSA_TOKEN_PATH" ;;
+          *) exit 1 ;;
+        esac
+        ASKPASS
+          chmod 700 "$GIT_ASKPASS"
+          git_gsa() {
+            git -c credential.helper= -c core.hooksPath=/dev/null -c http.followRedirects=false -c protocol.file.allow=never "$@"
+          }
+          mkdir -p "$CHECKOUT_DIR"
+          # Match deleteExisting semantics, including a previous failed attempt.
+          if [ "$PARAM_DELETE_EXISTING" = true ]; then
+            rm -rf "${CHECKOUT_DIR:?}"/* "$CHECKOUT_DIR"/.[!.]* "$CHECKOUT_DIR"/..?*
+          fi
+          git_gsa init -q "$CHECKOUT_DIR"
+          cd "$CHECKOUT_DIR"
+          git_gsa remote add origin "$PARAM_URL"
+          # Fetch the immutable SHA, never resolve a mutable ref again. Tags
+          # provide the existing version/build machinery with release context.
+          git_gsa fetch --tags origin "$PARAM_REVISION"
+          git_gsa checkout --detach -q "$PARAM_REVISION"
+          test "$(git_gsa rev-parse HEAD)" = "$PARAM_REVISION"
+          test "$(git_gsa rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git_gsa rev-parse HEAD | tr -d '\n' > "$(results.commit.path)"
+          git_gsa rev-parse 'HEAD^{tree}' | tr -d '\n' > "$(results.tree.path)"
+          git_gsa log -1 --pretty=%ct | tr -d '\n' > "$(results.committer-date.path)"
+          printf '%s' "$PARAM_URL" > "$(results.url.path)"
+          printf '%s' gsa-bot > "$(results.git-auth-mode.path)"
+          exit 0
+        fi
+        case "$BUILD_SCENARIO" in dev|hotfix) ;; *) exit 1 ;; esac
 
         if [ "${PARAM_VERBOSE}" = "true" ] ; then
           set -x
@@ -327,6 +408,7 @@ spec:
           -sparseCheckoutDirectories="${PARAM_SPARSE_CHECKOUT_DIRECTORIES}"
         cd "${CHECKOUT_DIR}"
         RESULT_SHA="$(git rev-parse HEAD)"
+        git rev-parse 'HEAD^{tree}' | tr -d '\n' > "$(results.tree.path)"
         RESULT_COMMITTER_DATE="$(git log -1 --pretty=%ct)"
         printf "%s" "${RESULT_COMMITTER_DATE}" > "$(results.committer-date.path)"
         printf "%s" "${RESULT_SHA}" > "$(results.commit.path)"

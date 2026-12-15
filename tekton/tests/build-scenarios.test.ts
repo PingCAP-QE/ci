@@ -48,6 +48,7 @@ Deno.test("manual build routes consume signed scenario destinations and reject m
           body.tibuild = { scenario, registry };
           assert(filter(trigger, body, header));
           assertEquals(overlay(trigger, "registry", body, header), registry);
+          assertEquals(overlay(trigger, "scenario", body, header), scenario);
           const invalid: Body[] = [
             { scenario: scenario === "dev" ? "hotfix" : "dev", registry },
             {

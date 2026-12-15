@@ -5,6 +5,18 @@ metadata:
   name: pingcap-build-package-linux
 spec:
   params:
+    - name: scenario
+      type: string
+      default: dev
+    - name: expected-tree
+      type: string
+      default: ""
+    - name: build-request-expires
+      type: string
+      default: ""
+    - name: gsa-request-id
+      type: string
+      default: ""
     - name: git-url
       type: string
     - name: git-ref
@@ -92,6 +104,14 @@ spec:
       type: string
       default: ""
   results:
+    - name: source-commit
+      description: Actual checked-out commit.
+      value: "$(tasks.checkout.results.commit)"
+    - name: source-tree
+      description: Actual checked-out tree.
+      value: "$(tasks.checkout.results.tree)"
+    - name: build-version
+      value: "$(tasks.get-release-ver.results.version)"
     - name: git-auth-mode
       description: Credential source used by checkout (app, pat, unused or disabled).
       value: "$(tasks.checkout.results.git-auth-mode)"
@@ -102,6 +122,9 @@ spec:
       description: pushed single images.
       value: "$(tasks.build-images.results.pushed)"
   workspaces:
+    - name: gsa-source-token
+      optional: true
+      description: Source bot PAT; bound exclusively to checkout, never to compilation.
     - name: git-credentials
       optional: true
     - name: source
@@ -113,11 +136,125 @@ spec:
       description: cache for cypress installation files when building frontend projects.
       optional: true
   tasks:
+    - name: validate-gsa-build
+      when:
+        - input: $(params.scenario)
+          operator: in
+          values: [gsa]
+      params:
+        - name: revision
+          value: $(params.git-revision)
+        - name: expected-tree
+          value: $(params.expected-tree)
+        - name: expires
+          value: $(params.build-request-expires)
+        - name: registry
+          value: $(params.registry)
+        - name: publisher
+          value: $(params.publisher-url)
+        - name: image-publisher
+          value: $(params.image-publisher-url)
+        - name: component
+          value: $(params.component)
+        - name: platform
+          value: $(params.os)/$(params.arch)
+        - name: fetch-external
+          value: $(params.fetch-external)
+        - name: auth-app
+          value: $(params.git-auth-app)
+        - name: fallback
+          value: $(params.git-auth-fallback-credentials)
+        - name: builder
+          value: $(params.force-builder-image)
+        - name: request-id
+          value: $(params.gsa-request-id)
+      taskSpec:
+        params:
+          - name: expected-tree
+          - name: expires
+          - name: revision
+          - name: registry
+          - name: publisher
+          - name: image-publisher
+          - name: component
+          - name: platform
+          - name: fetch-external
+          - name: auth-app
+          - name: fallback
+          - name: builder
+          - name: request-id
+        volumes:
+          - name: scenario-registries
+            configMap:
+              name: tibuild-build-scenarios
+        steps:
+          - name: validate
+            image: alpine:3.25
+            volumeMounts:
+              - name: scenario-registries
+                mountPath: /etc/build-scenarios
+                readOnly: true
+            env:
+              - name: SCENARIO_REGISTRY_FILE
+                value: /etc/build-scenarios/gsa
+              - name: EXPECTED_TREE
+                value: $(params.expected-tree)
+              - name: REQUEST_EXPIRES
+                value: $(params.expires)
+              - name: REVISION
+                value: $(params.revision)
+              - name: REGISTRY
+                value: $(params.registry)
+              - name: PUBLISHER
+                value: $(params.publisher)
+              - name: IMAGE_PUBLISHER
+                value: $(params.image-publisher)
+              - name: COMPONENT
+                value: $(params.component)
+              - name: PLATFORM
+                value: $(params.platform)
+              - name: FETCH_EXTERNAL
+                value: $(params.fetch-external)
+              - name: AUTH_APP
+                value: $(params.auth-app)
+              - name: FALLBACK
+                value: $(params.fallback)
+              - name: BUILDER
+                value: $(params.builder)
+              - name: REQUEST_ID
+                value: $(params.request-id)
+            script: |
+              #!/bin/sh
+              set -eu
+              printf '%s' "$REVISION" | grep -Eq '^[0-9a-f]{40}$'
+              printf '%s' "$REQUEST_ID" | grep -Eq '^[a-z][a-z0-9-]{7,39}$'
+              printf '%s' "$EXPECTED_TREE" | grep -Eq '^[0-9a-f]{40}$'
+              printf '%s' "$REQUEST_EXPIRES" | grep -Eq '^[0-9]{10}$'
+              now=$(date -u +%s)
+              test "$REQUEST_EXPIRES" -gt "$now"
+              test "$REQUEST_EXPIRES" -le "$((now + 900))"
+              test -s "$SCENARIO_REGISTRY_FILE"
+              configured=$(cat "$SCENARIO_REGISTRY_FILE")
+              printf '%s' "$configured" | grep -Eq '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$'
+              test "$REGISTRY" = "$configured"
+              test -z "$PUBLISHER"
+              test -z "$IMAGE_PUBLISHER"
+              test "$COMPONENT" = tidb
+              test "$PLATFORM" = linux/amd64
+              test "$FETCH_EXTERNAL" = false
+              test "$AUTH_APP" = false
+              test -z "$FALLBACK"
+              test -z "$BUILDER"
     - name: checkout
+      runAfter: [validate-gsa-build]
       retries: 2
       taskRef:
         name: pingcap-git-clone
       params:
+        - name: scenario
+          value: $(params.scenario)
+        - name: expected-tree
+          value: $(params.expected-tree)
         - name: url
           value: $(params.git-url)
         - name: revision
@@ -143,6 +280,8 @@ spec:
         - name: git-auth-fallback-credentials
           value: $(params.git-auth-fallback-credentials)
       workspaces:
+        - name: gsa-source-token
+          workspace: gsa-source-token
         - name: output
           workspace: source
     - name: get-release-ver
@@ -152,6 +291,10 @@ spec:
       taskRef:
         name: pingcap-get-set-release-version
       params:
+        - name: scenario
+          value: $(params.scenario)
+        - name: gsa-request-id
+          value: $(params.gsa-request-id)
         - name: component
           value: $(params.component)
         - name: git-ref
@@ -257,6 +400,9 @@ spec:
           workspace: source
     - name: deliver-binaries
       when:
+        - input: $(params.scenario)
+          operator: notin
+          values: [gsa]
         - input: $(tasks.build-binaries.results.pushed)
           operator: notin
           values: ["{}", '"{}"']
@@ -277,6 +423,9 @@ spec:
     - name: deliver-images
       retries: 2
       when:
+        - input: $(params.scenario)
+          operator: notin
+          values: [gsa]
         - input: $(tasks.build-images.results.pushed)
           operator: notin
           values: ["{}", '"{}"']

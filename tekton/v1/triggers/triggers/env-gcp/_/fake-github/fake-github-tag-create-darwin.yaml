@@ -144,6 +144,10 @@ spec:
                   'pingcap/ticse': 'tikv',
                 }[body.repository.full_name]
                 : body.repository.name
+            - key: scenario
+              expression: >-
+                has(body.tibuild) ? body.tibuild.scenario :
+                (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')
             - key: registry
               expression: >-
                 has(body.tibuild) ? body.tibuild.registry :
@@ -152,6 +156,8 @@ spec:
                 'us-docker.pkg.dev/pingcap-testing-account/dev')
 
   bindings:
+    - name: scenario
+      value: $(extensions.scenario)
     - ref: github-tag-create
     - ref: gcp-dev-build-params
     - { name: os, value: $(extensions.custom-params.os) }

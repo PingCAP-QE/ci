@@ -4,6 +4,8 @@ metadata:
   name: build-component-all-platforms-mac
 spec:
   params:
+    - name: scenario
+      default: dev
     - name: git-url
       description: The git repository full url
     - name: git-refspec
@@ -69,6 +71,7 @@ spec:
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-linux-amd64-
         annotations:
+          "tibuild.pingcap.net/scenario": $(tt.params.scenario)
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
           "tibuild.pingcap.net/git-ref": $(tt.params.git-ref)
@@ -80,6 +83,8 @@ spec:
         pipelineRef:
           name: pingcap-build-package-linux
         params:
+          - name: scenario
+            value: $(tt.params.scenario)
           - name: git-url
             value: $(tt.params.git-url)
           - name: git-refspec
@@ -159,6 +164,7 @@ spec:
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-linux-arm64-
         annotations:
+          "tibuild.pingcap.net/scenario": $(tt.params.scenario)
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
           "tibuild.pingcap.net/git-ref": $(tt.params.git-ref)
@@ -170,6 +176,8 @@ spec:
         pipelineRef:
           name: pingcap-build-package-linux
         params:
+          - name: scenario
+            value: $(tt.params.scenario)
           - name: git-url
             value: $(tt.params.git-url)
           - name: git-refspec
@@ -249,6 +257,7 @@ spec:
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-darwin-amd64-
         annotations:
+          "tibuild.pingcap.net/scenario": $(tt.params.scenario)
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
           "tibuild.pingcap.net/git-ref": $(tt.params.git-ref)
@@ -296,6 +305,7 @@ spec:
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-darwin-arm64-
         annotations:
+          "tibuild.pingcap.net/scenario": $(tt.params.scenario)
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
           "tibuild.pingcap.net/git-ref": $(tt.params.git-ref)
