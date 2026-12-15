@@ -6,6 +6,19 @@ metadata:
     type: fake-github-pr
 spec:
   interceptors:
+    # el-tibuild verifies HMAC over the body before selecting these triggers.
+    # Headers alone cannot select a registry; old senders retain their defaults.
+    - name: validate scenario metadata
+      ref: { name: cel }
+      params:
+        - name: filter
+          value: >-
+            !has(body.tibuild) ||
+            (has(body.tibuild.scenario) && has(body.tibuild.registry) &&
+            body.tibuild.scenario in ['dev', 'hotfix'] &&
+            body.tibuild.scenario ==
+              (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev') &&
+            body.tibuild.registry.matches('^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$'))
     - name: filter on repo
       ref: { name: cel }
       params:
@@ -132,9 +145,10 @@ spec:
                 : body.repository.name
             - key: registry
               expression: >-
-                header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ?
+                has(body.tibuild) ? body.tibuild.registry :
+                (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ?
                 'us-docker.pkg.dev/pingcap-testing-account/hotfix' :
-                'us-docker.pkg.dev/pingcap-testing-account/dev'
+                'us-docker.pkg.dev/pingcap-testing-account/dev')
 
   bindings:
     - ref: github-pr
