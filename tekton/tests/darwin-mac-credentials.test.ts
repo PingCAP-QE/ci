@@ -17,7 +17,8 @@ type NamedTrigger = Trigger & {
 
 type Overlay = { key: string; expression: string };
 
-const fakeGithubDir = "tekton/v1/triggers/triggers/env-gcp/_/fake-github/";
+const fakeGithubDir =
+  "tekton/v1/triggers/triggers/env-gcp/_/fake-github/";
 const communityPath =
   "tekton/v1/triggers/triggers/env-gcp/_/git-push-branch-build-community-darwin.yaml";
 
@@ -91,20 +92,8 @@ Deno.test("darwin triggers pass github-ssh-secret for tiflash", async (t) => {
   for (const [file, kind] of fakeGithubTriggers) {
     await t.step(file, () => {
       const trigger = load<Trigger>(`${fakeGithubDir}${file}`);
-      assertSecret(
-        trigger,
-        "custom-params",
-        kind,
-        "pingcap/tiflash",
-        "github-ssh-secret",
-      );
-      assertSecret(
-        trigger,
-        "custom-params",
-        kind,
-        "pingcap-inc/tici",
-        "github-pat-secret",
-      );
+      assertSecret(trigger, "custom-params", kind, "pingcap/tiflash", "github-ssh-secret");
+      assertSecret(trigger, "custom-params", kind, "pingcap-inc/tici", "github-pat-secret");
       assertSecret(trigger, "custom-params", kind, "tikv/tikv", "");
     });
   }
@@ -125,25 +114,11 @@ Deno.test("darwin triggers pass github-ssh-secret for tiflash", async (t) => {
         "build-component-darwin-mac-all-arch",
       );
       assert(
-        trigger.spec.bindings.some((binding) =>
-          binding.name === "git-secret-ref"
-        ),
+        trigger.spec.bindings.some((binding) => binding.name === "git-secret-ref"),
         "community trigger must bind git-secret-ref",
       );
-      assertSecret(
-        trigger,
-        "git-secret-ref",
-        "branch-push",
-        "pingcap/tiflash",
-        "github-ssh-secret",
-      );
-      assertSecret(
-        trigger,
-        "git-secret-ref",
-        "branch-push",
-        "pingcap/tidb",
-        "",
-      );
+      assertSecret(trigger, "git-secret-ref", "branch-push", "pingcap/tiflash", "github-ssh-secret");
+      assertSecret(trigger, "git-secret-ref", "branch-push", "pingcap/tidb", "");
       assertSecret(trigger, "git-secret-ref", "branch-push", "tikv/tikv", "");
     });
   }
