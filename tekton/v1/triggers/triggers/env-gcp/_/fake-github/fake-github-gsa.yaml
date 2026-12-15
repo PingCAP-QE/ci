@@ -224,7 +224,7 @@ spec:
                   kubernetes.io/arch: $(tt.params.arch)
             taskRunSpecs:
               - pipelineTaskName: checkout
-                serviceAccountName: gsa-checkout
+                serviceAccountName: github-bot
               - pipelineTaskName: build-binaries
                 serviceAccountName: image-releaser
                 stepSpecs:

@@ -173,11 +173,6 @@ spec:
         Credential source used by the checkout: app (installation token), gsa
         (delegated source credential), unused (no authentication was requested) or
         disabled (git-auth-app=false).
-  stepTemplate:
-    volumeMounts:
-      - name: git-broker-identity
-        mountPath: /var/run/git-broker
-        readOnly: true
   steps:
     - name: setup-git-auth
       when:
@@ -191,8 +186,6 @@ spec:
           value: "$(params.git-auth-broker-url)"
         - name: permissions
           value: "$(params.git-auth-permissions)"
-        - name: caller-token-file
-          value: /var/run/git-broker/token
         - name: user-home
           value: "$(params.userHome)"
     - name: clone
@@ -647,10 +640,3 @@ spec:
         printf "%s" "${RESULT_COMMITTER_DATE}" > "$(results.external-committer-date.path)"
         printf "%s" "${RESULT_SHA}" > "$(results.external-commit.path)"
         printf "%s" "${PARAM_URL}" > "$(results.external-url.path)"
-  volumes:
-    - name: git-broker-identity
-      projected:
-        sources:
-          - serviceAccountToken:
-              path: token
-              expirationSeconds: 600

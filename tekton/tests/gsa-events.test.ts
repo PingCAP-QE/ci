@@ -64,7 +64,7 @@ Deno.test("GSA simulated PR events reuse the Linux build with a CI-owned destina
     assertEquals(
       run.spec.taskRunSpecs.find((t: any) => t.pipelineTaskName === "checkout")
         .serviceAccountName,
-      "gsa-checkout",
+      "github-bot",
     );
     assertEquals(run.spec.workspaces.map((w: any) => w.name), ["source"]);
     const params = run.spec.params.map((p: any) => p.name);

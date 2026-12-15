@@ -8,8 +8,9 @@ against the existing hotfix repository boundary, selects the configured
 existing `pingcap-build-package-linux` Pipeline.
 
 The small inline run template omits the legacy SSH/PAT workspace and selects the
-credential-free `gsa-checkout` ServiceAccount for checkout. The same clone Task
-uses the published GitHub token broker helper and a projected Kubernetes identity.
+existing `github-bot` ServiceAccount for checkout, after its old PAT/SSH Secret
+associations are removed by ee-ops#3122. The same clone Task uses the published
+GitHub token broker helper and default Kubernetes ServiceAccount token path.
 The broker prefers App installation coverage, then delegates registered private
 forks to GSA broker. GSA credentials are never cached or stored in a CI Secret.
 
