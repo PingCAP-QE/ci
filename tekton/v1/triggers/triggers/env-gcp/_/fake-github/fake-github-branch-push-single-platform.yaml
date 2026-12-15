@@ -190,8 +190,6 @@ spec:
                 }
 
   bindings:
-    - name: scenario
-      value: $(extensions.scenario)
     - { name: git-url, value: "https://github.com/$(body.repository.full_name).git" }
     - { name: git-ref, value: $(extensions.source.ref) }
     - { name: git-revision, value: $(extensions.source.revision) }

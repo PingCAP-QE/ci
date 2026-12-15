@@ -162,8 +162,6 @@ spec:
                   (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')]
 
   bindings:
-    - name: scenario
-      value: $(extensions.scenario)
     - ref: github-tag-create
     - ref: gcp-dev-build-params
     - { name: git-secret-ref, value: $(extensions.custom-params.git-secret-ref) }

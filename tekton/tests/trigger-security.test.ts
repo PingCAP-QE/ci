@@ -120,7 +120,10 @@ Deno.test("request headers cannot waive a repository allowlist", () => {
     assert(repoFilters.length > 0, `${path} must filter on body.repository.*`);
     for (const value of repoFilters) {
       assert(
-        value.includes("body.repository.full_name in ["),
+        value.includes("body.repository.full_name in [") ||
+          value.includes(
+            "body.repository.full_name.matches('^pingcap/tidb-ghsa(-[a-z0-9]{4}){3}$')",
+          ),
         `${path} must keep a strict repository.full_name allowlist`,
       );
       // A repository name is not a unique key across organisations, so it
@@ -177,7 +180,8 @@ Deno.test("a forged devbuild request cannot select an arbitrary repository", () 
   for (const repo of ["custom-owner/custom-fork", "custom-owner/tidb"]) {
     const fork = payload(repo, "branch-push");
     assertEquals(
-      routes.filter((trigger) => filter(trigger, fork, branchPushHeaders)).length,
+      routes.filter((trigger) => filter(trigger, fork, branchPushHeaders))
+        .length,
       0,
       `${repo} must not be selectable`,
     );
@@ -200,7 +204,8 @@ Deno.test("devbuild routes derive git-url from the allowlisted full_name", () =>
   }
   // The single-platform routes declare their bindings inline.
   for (const kind of ["branch-push", "pr", "tag-create"]) {
-    const path = `${fakeGithubDirectory}fake-github-${kind}-single-platform.yaml`;
+    const path =
+      `${fakeGithubDirectory}fake-github-${kind}-single-platform.yaml`;
     const trigger = load<{
       spec: { bindings?: { name?: string; value?: string }[] };
     }>(path);

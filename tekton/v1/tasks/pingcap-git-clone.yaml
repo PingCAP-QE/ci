@@ -39,13 +39,6 @@ spec:
         A workspace containing CA certificates, this will be used by Git to
         verify the peer with when fetching or pushing over HTTPS.
   params:
-    - name: expected-tree
-      type: string
-      default: ""
-    - name: scenario
-      type: string
-      default: dev
-      description: Use gsa for a pinned private-fork checkout with no credential fallback.
     - name: url
       description: Repository URL to clone from.
       type: string
@@ -163,8 +156,6 @@ spec:
       type: string
       default: "contents=read"
   results:
-    - name: tree
-      description: The tree OID of the checked-out commit.
     - name: commit
       description: The precise commit SHA that was fetched by this Task.
     - name: url
@@ -182,12 +173,14 @@ spec:
         Credential source used by the checkout: app (installation token), gsa
         (delegated source credential), unused (no authentication was requested) or
         disabled (git-auth-app=false).
+  stepTemplate:
+    volumeMounts:
+      - name: git-broker-identity
+        mountPath: /var/run/git-broker
+        readOnly: true
   steps:
     - name: setup-git-auth
       when:
-        - input: "$(params.scenario)"
-          operator: notin
-          values: ["gsa"]
         - input: "$(params.git-auth-app)"
           operator: in
           values: ["true"]
@@ -198,41 +191,17 @@ spec:
           value: "$(params.git-auth-broker-url)"
         - name: permissions
           value: "$(params.git-auth-permissions)"
-        - name: user-home
-          value: "$(params.userHome)"
-    - name: setup-gsa-git-auth
-      when:
-        - input: "$(params.scenario)"
-          operator: in
-          values: ["gsa"]
-      ref:
-        name: setup-git-auth
-      params:
-        - name: broker-url
-          value: "$(params.git-auth-broker-url)"
-        - name: permissions
-          value: contents=read
         - name: caller-token-file
           value: /var/run/git-broker/token
         - name: user-home
           value: "$(params.userHome)"
     - name: clone
-      volumeMounts:
-        - name: git-broker-identity
-          mountPath: /var/run/git-broker
-          readOnly: true
       image: "$(params.gitInitImage)"
       env:
         - name: HOME
           value: "$(params.userHome)"
         - name: PARAM_URL
           value: "$(params.url)"
-        - name: EXPECTED_TREE
-          value: "$(params.expected-tree)"
-        - name: BUILD_SCENARIO
-          value: "$(params.scenario)"
-        - name: FETCH_EXTERNAL
-          value: "$(params.fetch-external)"
         - name: PARAM_REVISION
           value: "$(params.revision)"
         - name: PARAM_REFSPEC
@@ -284,58 +253,6 @@ spec:
       script: |
         #!/usr/bin/env sh
         set -eu
-
-        if [ "$BUILD_SCENARIO" = gsa ]; then
-          # Broker delegates only App-uncovered repositories to GSA broker.
-          # No PAT Secret is mounted; only this Task has the caller identity.
-          set +x
-          helper="${PARAM_USER_HOME}/.git-auth/bin/git-credential"
-          helper_config="${PARAM_USER_HOME}/.git-auth/config.json"
-          test -x "$helper"
-          # Fail before requesting credentials if the helper image predates
-          # GSA source handling and its no-disk-cache contract.
-          "$helper" check-gsa-support
-          test "$FETCH_EXTERNAL" = false
-          test "$PARAM_DELETE_EXISTING" = true
-          test -z "$PARAM_GIT_INSTEAD_OF"
-          test "$PARAM_SSL_VERIFY" = true
-          printf '%s' "$PARAM_REVISION" | grep -Eq '^[0-9a-f]{40}$'
-          printf '%s' "$EXPECTED_TREE" | grep -Eq '^[0-9a-f]{40}$'
-          printf '%s' "$PARAM_URL" | grep -Eq '^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+([.]git)?$'
-          printf '%s' "$PARAM_SUBDIRECTORY" | grep -Eq '^[A-Za-z0-9_-]+$'
-          CHECKOUT_DIR="${WORKSPACE_OUTPUT_PATH}/${PARAM_SUBDIRECTORY}"
-          test "$CHECKOUT_DIR" != "$WORKSPACE_OUTPUT_PATH/"
-          trap 'rm -rf "${PARAM_USER_HOME}/.git-auth"' EXIT
-          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
-          export GIT_ASKPASS=/bin/false
-          unset GIT_TRACE GIT_TRACE_PACKET GIT_TRACE_CURL GIT_CURL_VERBOSE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-          git_gsa() {
-            git -c credential.helper= -c credential.useHttpPath=true -c "credential.helper=$helper -config $helper_config" -c core.hooksPath=/dev/null -c http.followRedirects=false -c protocol.file.allow=never "$@"
-          }
-          mkdir -p "$CHECKOUT_DIR"
-          # Match deleteExisting semantics, including a previous failed attempt.
-          if [ "$PARAM_DELETE_EXISTING" = true ]; then
-            rm -rf "${CHECKOUT_DIR:?}"/* "$CHECKOUT_DIR"/.[!.]* "$CHECKOUT_DIR"/..?*
-          fi
-          git_gsa init -q "$CHECKOUT_DIR"
-          cd "$CHECKOUT_DIR"
-          git_gsa remote add origin "$PARAM_URL"
-          # Fetch the immutable SHA, never resolve a mutable ref again. Tags
-          # provide the existing version/build machinery with release context.
-          git_gsa fetch --tags origin "$PARAM_REVISION"
-          git_gsa checkout --detach -q "$PARAM_REVISION"
-          test "$(git_gsa rev-parse HEAD)" = "$PARAM_REVISION"
-          test "$(git_gsa rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
-          auth_mode=$(cat "${PARAM_USER_HOME}/.git-auth/source")
-          case "$auth_mode" in app|gsa) ;; *) exit 1 ;; esac
-          git_gsa rev-parse HEAD | tr -d '\n' > "$(results.commit.path)"
-          git_gsa rev-parse 'HEAD^{tree}' | tr -d '\n' > "$(results.tree.path)"
-          git_gsa log -1 --pretty=%ct | tr -d '\n' > "$(results.committer-date.path)"
-          printf '%s' "$PARAM_URL" > "$(results.url.path)"
-          printf '%s' "$auth_mode" > "$(results.git-auth-mode.path)"
-          exit 0
-        fi
-        case "$BUILD_SCENARIO" in dev|hotfix) ;; *) exit 1 ;; esac
 
         if [ "${PARAM_VERBOSE}" = "true" ] ; then
           set -x
@@ -408,7 +325,6 @@ spec:
           -sparseCheckoutDirectories="${PARAM_SPARSE_CHECKOUT_DIRECTORIES}"
         cd "${CHECKOUT_DIR}"
         RESULT_SHA="$(git rev-parse HEAD)"
-        git rev-parse 'HEAD^{tree}' | tr -d '\n' > "$(results.tree.path)"
         RESULT_COMMITTER_DATE="$(git log -1 --pretty=%ct)"
         printf "%s" "${RESULT_COMMITTER_DATE}" > "$(results.committer-date.path)"
         printf "%s" "${RESULT_SHA}" > "$(results.commit.path)"

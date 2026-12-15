@@ -1,0 +1,130 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: Trigger
+metadata:
+  name: fake-github-gsa
+  labels:
+    type: fake-github-gsa
+spec:
+  interceptors:
+    # The existing tibuild EventListener verifies the body HMAC first.
+    # Registration and credential authorization stay in the token brokers.
+    - name: validate private source event
+      ref: { name: cel }
+      params:
+        - name: filter
+          value: >-
+            has(body.tibuild) && body.tibuild.scenario == 'gsa' && !has(body.tibuild.registry) &&
+            body.repository.full_name.matches('^pingcap/tidb-ghsa(-[a-z0-9]{4}){3}$') &&
+            body.repository.full_name == 'pingcap/' + body.repository.name &&
+            header.canonical('ce-paramPlatform') == 'linux/amd64' &&
+            '${TIBUILD_REGISTRY_GSA}'.matches('^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
+            ((header.canonical('ce-type') == 'net.pingcap.tibuild.gsa.push' &&
+              body.after.matches('^[0-9a-f]{40}$')) ||
+             (header.canonical('ce-type') == 'net.pingcap.tibuild.gsa.pull_request' &&
+              body.pull_request.number > 0 && body.pull_request.head.sha.matches('^[0-9a-f]{40}$')))
+        - name: overlays
+          value:
+            - key: component
+              expression: "'tidb'"
+            - key: registry
+              expression: "'${TIBUILD_REGISTRY_GSA}'"
+            - key: resource-config
+              expression: "{'timeout': '40m', 'sourceWsSize': '50Gi', 'cpu': '6', 'memory': '24Gi'}"
+            - key: custom-params
+              expression: "{'builder-image': '', 'profile': 'release', 'external-git-ref': '', 'fetch-external': 'false'}"
+            - key: source
+              expression: >-
+                header.canonical('ce-type') == 'net.pingcap.tibuild.gsa.pull_request' ?
+                {'ref': body.pull_request.base.ref, 'revision': body.pull_request.head.sha,
+                 'refspec': 'refs/pull/' + string(body.pull_request.number) + '/head:pull/' + string(body.pull_request.number)} :
+                {'ref': body.ref, 'revision': body.after, 'refspec': '+refs/heads/*:refs/heads/*'}
+  bindings:
+    - { name: git-url, value: 'https://github.com/$(body.repository.full_name).git' }
+    - { name: git-ref, value: $(extensions.source.ref) }
+    - { name: git-revision, value: $(extensions.source.revision) }
+    - { name: git-refspec, value: $(extensions.source.refspec) }
+    - { name: ce-context, value: $(extensions.ce-context) }
+    - ref: gcp-dev-build-params
+  # Source-only binding: the legacy shared TriggerTemplate also binds an SSH/PAT
+  # workspace. This run uses the same Pipeline and Tasks without that Secret.
+  template:
+    spec:
+      params:
+        - name: git-url
+        - name: git-ref
+        - name: git-revision
+        - name: git-refspec
+        - name: ce-context
+        - name: registry
+        - name: git-auth-broker-url
+        - name: component
+        - name: profile
+        - name: force-builder-image
+        - name: publisher-url
+        - name: source-ws-size
+        - name: timeout
+        - name: external-git-ref
+        - name: fetch-external
+        - name: builder-resources-cpu
+        - name: builder-resources-memory
+      resourcetemplates:
+        - apiVersion: tekton.dev/v1
+          kind: PipelineRun
+          metadata:
+            generateName: bp-tidb-release-linux-amd64-
+            annotations:
+              tibuild.pingcap.net/scenario: gsa
+              tekton.dev/ce-context: $(tt.params.ce-context)
+              tibuild.pingcap.net/git-repo: $(tt.params.git-url)
+              tibuild.pingcap.net/git-ref: $(tt.params.git-ref)
+              tibuild.pingcap.net/git-revision: $(tt.params.git-revision)
+              tibuild.pingcap.net/component: tidb
+              tibuild.pingcap.net/profile: release
+              tibuild.pingcap.net/platform: linux/amd64
+          spec:
+            pipelineRef:
+              name: pingcap-build-package-linux
+            params:
+              - { name: git-url, value: $(tt.params.git-url) }
+              - { name: git-ref, value: $(tt.params.git-ref) }
+              - { name: git-revision, value: $(tt.params.git-revision) }
+              - { name: git-refspec, value: $(tt.params.git-refspec) }
+              - { name: registry, value: $(tt.params.registry) }
+              - { name: git-auth-broker-url, value: $(tt.params.git-auth-broker-url) }
+              - { name: component, value: tidb }
+              - { name: profile, value: release }
+              - { name: os, value: linux }
+              - { name: arch, value: amd64 }
+              - { name: publisher-url, value: '' }
+              - { name: image-publisher-url, value: '' }
+            taskRunTemplate:
+              podTemplate:
+                nodeSelector:
+                  kubernetes.io/arch: amd64
+            taskRunSpecs:
+              - pipelineTaskName: checkout
+                serviceAccountName: gsa-checkout
+              - pipelineTaskName: build-binaries
+                serviceAccountName: image-releaser
+                stepSpecs:
+                  - name: build
+                    computeResources:
+                      requests: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
+                      limits: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
+              - pipelineTaskName: build-images
+                serviceAccountName: image-releaser
+              - pipelineTaskName: deliver-images
+                serviceAccountName: image-releaser
+              - pipelineTaskName: deliver-binaries
+                serviceAccountName: tibuild-publisher
+            timeouts:
+              pipeline: $(tt.params.timeout)
+            workspaces:
+              - name: source
+                volumeClaimTemplate:
+                  spec:
+                    storageClassName: ${STORAGE_CLASSNAME_RWO}
+                    accessModes: [ReadWriteOnce]
+                    resources:
+                      requests:
+                        storage: $(tt.params.source-ws-size)

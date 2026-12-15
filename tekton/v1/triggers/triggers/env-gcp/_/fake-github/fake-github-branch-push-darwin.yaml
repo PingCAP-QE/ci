@@ -158,8 +158,6 @@ spec:
                   (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')]
 
   bindings:
-    - name: scenario
-      value: $(extensions.scenario)
     - ref: github-branch-push
     - ref: gcp-dev-build-params
     - { name: os, value: $(extensions.custom-params.os) }

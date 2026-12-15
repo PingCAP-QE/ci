@@ -90,17 +90,12 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
     "--git_version_file=/workspace/raw-version.txt --contain_branches_file=/workspace/branches.txt --git_ref=$(params.git-ref) --save_build_git_tag_file=/workspace/new-tag --save_release_version_file=$(results.version.path)",
   );
   assertEquals(compute.when, [{
-    input: "$(params.scenario)",
-    operator: "notin",
-    values: ["gsa"],
-  }, {
     input: "$(params.component)",
     operator: "notin",
     values: products,
   }]);
 
   type Case = {
-    scenario?: string;
     product: string;
     branch: string;
     baseline: string;
@@ -175,17 +170,14 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
       tag: "v8.5.3",
     },
   );
-  cases.push(...cases.map((tc) => ({ ...tc, scenario: "hotfix" })));
   for (const tc of cases) {
-    await t.step(`${tc.scenario ?? "dev"}/${tc.product}/${tc.ref}`, () => {
+    await t.step(`${tc.product}/${tc.ref}`, () => {
       const tmp = Deno.makeTempDirSync();
       try {
         const dir = `${tmp}/repo`, output = `${tmp}/output`;
         Deno.mkdirSync(dir);
         Deno.mkdirSync(output);
         const env = {
-          BUILD_SCENARIO: tc.scenario ?? "dev",
-          GSA_REQUEST_ID: "",
           GIT_CONFIG_GLOBAL: "/dev/null",
           GIT_CONFIG_NOSYSTEM: "1",
         };
@@ -1124,7 +1116,7 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
         results: { name: string; value: string }[];
         tasks: {
           name: string;
-          taskRef?: { name: string };
+          taskRef: { name: string };
           params: Param[];
           when?: { input: string }[];
         }[];
@@ -1136,10 +1128,6 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       pipeline.spec.results.map((result) => [result.name, result.value]),
     ),
     {
-      "registry": "$(tasks.resolve-build-scenario.results.registry)",
-      "source-commit": "$(tasks.checkout.results.commit)",
-      "source-tree": "$(tasks.checkout.results.tree)",
-      "build-version": "$(tasks.get-release-ver.results.version)",
       "git-auth-mode": "$(tasks.checkout.results.git-auth-mode)",
       "pushed-binaries": "$(tasks.build-binaries.results.pushed)",
       "pushed-images": "$(tasks.build-images.results.pushed)",
@@ -1163,12 +1151,10 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
     )
   );
   for (const task of pipeline.spec.tasks) {
-    const taskRef = task.taskRef;
-    if (!taskRef) continue; // GSA's inline preflight has no reusable Task.
     const definition = definitions.find((definition) =>
-      definition.metadata.name === taskRef.name
+      definition.metadata.name === task.taskRef.name
     );
-    assert(definition, `missing Task: ${taskRef.name}`);
+    assert(definition, `missing Task: ${task.taskRef.name}`);
     const declared = definition.spec.params?.map((param) => param.name) ?? [];
     for (const param of task.params ?? []) {
       assert(
@@ -1177,7 +1163,7 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       );
     }
     if (task.name.startsWith("deliver-")) {
-      assertEquals(task.when?.length, task.name === "deliver-binaries" ? 3 : 2);
+      assertEquals(task.when?.length, task.name === "deliver-binaries" ? 2 : 1);
     }
   }
 });

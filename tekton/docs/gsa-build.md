@@ -1,46 +1,23 @@
-# Registered GSA builds
+# GSA builds through tibuild events
 
-This is an operator-submitted, build-only extension of the existing Linux
-Pipeline, initially TiDB on linux/amd64. The common fake-GitHub routes continue
-to reject GSA: a registered-source resolver must independently validate current
-bot/advisory/fork/PR access and generate a fixed commit/tree request.
+Tibuild resolves the private fork ref to a fixed SHA and sends its normal signed
+synthetic GitHub event with `scenario=gsa`. The existing EventListener verifies
+the HMAC; `fake-github-gsa` handles PR/branch events for the initial TiDB
+linux/amd64 scope, selects the configured `TIBUILD_REGISTRY_GSA`, and invokes the
+existing `pingcap-build-package-linux` Pipeline.
 
-The source plan carries only the scene, never a GAR address. The Pipeline takes the existing scene enum `scenario=dev|hotfix|gsa`; there is no
-separate GSA mode boolean. Dev/hotfix keep their normal checkout/version/delivery
-paths. For GSA, an inline scene resolver runs before checkout and requires:
+The small inline run template omits the legacy SSH/PAT workspace and selects the
+credential-free `gsa-checkout` ServiceAccount for checkout. The same clone Task
+uses the published GitHub token broker helper and a projected Kubernetes identity.
+The broker prefers App installation coverage, then delegates registered private
+forks to GSA broker. GSA credentials are never cached or stored in a CI Secret.
 
-- a full SHA, expected tree OID, opaque unique request ID, and a request expiry
-  no more than 15 minutes in the future;
-- a destination resolved exclusively from the trusted `ee-cd/tibuild-build-scenarios`
-  ConfigMap's `TIBUILD_REGISTRY_GSA` key; GSA requests omit registry overrides;
-- TiDB/linux/amd64, no external fetch, no forced builder, broker authentication enabled and no local credential fallback, and empty binary/image publisher endpoints.
+Build Tasks and version generation are unchanged. The Pipeline receives the
+existing repository/ref/SHA/registry inputs; it has no GSA request ID, tree,
+request-expiry or scene-resolver Task. Empty publisher URLs preserve the existing
+manual-build behavior without public delivery/TiUP. Ordinary automatic build
+bindings continue to select their original registries.
 
-Runtime preparation in ee-ops must provision the ConfigMap and `gsa-checkout`
-ServiceAccount, then deploy the GSA credential API and token broker delegation.
-No source PAT Secret is mounted into CI. Checkout projects its own short-lived
-Kubernetes identity, requests credentials from GitHub token broker, and uses
-GSA broker only when App installation discovery returns not found. Its helper
-must pass `check-gsa-support` before any credential request; update the helper
-release pin after ee-apps publishes the delegation image. GSA PATs are not
-cached. The dedicated branch disables redirects/hooks/local credential fallback,
-fetches the immutable SHA, and verifies commit/tree before emitting results.
-It does not copy the PAT into Git configuration or the source workspace. Submodules/external fetch are
-not enabled by this branch. Compile/image tasks reuse existing runtime trust
-and registry identity; no new namespace or sandbox is implied.
-
-GSA versions use `v<core>-gsa.<opaque-request-id>.g<full-sha>` to avoid overwriting
-official/hotfix tags, including when the candidate commit itself has a release
-tag. Both public delivery Tasks are skipped. Pipeline results expose the CI-resolved destination, actual
-commit/tree, version and uploaded binary/image references. The operator must
-persist the run snapshot and verify artifact digests/checksums before completion.
-No product CI tests or test gates run, and private records retain `tests=not_run`.
-
-Read task details, API responses and logs through the existing OIDC-protected
-Tekton Dashboard. Verify anonymous denial, logged-in reads and private artifact
-retrieval on the actual canary. Never submit real advisory identifiers or source
-metadata to public Prow jobs, PR examples, or public log storage.
-
-The resolver runs for all Linux scenes: absent legacy registry inputs resolve
-from the CI mapping; existing non-GSA formal callers keep their explicit
-registry parameter. Both build Tasks consume the resolved result. Deploy the
-ConfigMap before this Pipeline; tibuild has no registry configuration or defaults.
+Deploy the receiver and HMAC listener configuration before enabling tibuild GSA
+requests. Keep task/API/log/artifact reads authenticated. Do not submit the old
+operator-generated PipelineRun plans: tibuild is the submission/record entry point.

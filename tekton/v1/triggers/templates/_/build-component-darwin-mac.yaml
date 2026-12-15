@@ -4,8 +4,6 @@ metadata:
   name: build-component-darwin-mac
 spec:
   params:
-    - name: scenario
-      default: dev
     - name: git-url
       description: The git repository full url
     - name: git-refspec
@@ -53,7 +51,6 @@ spec:
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-$(tt.params.os)-$(tt.params.arch)-
         annotations:
-          "tibuild.pingcap.net/scenario": $(tt.params.scenario)
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
           "tibuild.pingcap.net/git-ref": $(tt.params.git-ref)

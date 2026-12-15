@@ -4,6 +4,7 @@ resources:
   - _/fake-github/fake-github-branch-push-darwin.yaml
   - _/fake-github/fake-github-branch-push-single-platform.yaml
   - _/fake-github/fake-github-branch-push.yaml
+  - _/fake-github/fake-github-gsa.yaml
   - _/fake-github/fake-github-pr-darwin.yaml
   - _/fake-github/fake-github-pr-single-platform.yaml
   - _/fake-github/fake-github-pr.yaml
