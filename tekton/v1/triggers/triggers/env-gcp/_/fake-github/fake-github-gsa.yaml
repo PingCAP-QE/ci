@@ -1,0 +1,251 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: Trigger
+metadata:
+  name: fake-github-gsa
+  labels:
+    type: fake-github-gsa
+spec:
+  interceptors:
+    # The existing tibuild EventListener verifies the body HMAC first.
+    # Registration and credential authorization stay in the token brokers.
+    - name: validate private source event
+      ref: { name: cel }
+      params:
+        - name: filter
+          value: >-
+            has(body.tibuild) && body.tibuild.scenario == 'gsa' && !has(body.tibuild.registry) &&
+            body.repository.full_name.matches('^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+-ghsa(-[a-z0-9]{4}){3}$') &&
+            body.repository.name == body.repository.full_name.split('/')[1] &&
+            header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64'] &&
+            '${TIBUILD_REGISTRY_GSA}'.matches('^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.gsa.pull_request' &&
+            body.pull_request.number > 0 && body.pull_request.head.sha.matches('^[0-9a-f]{40}$')
+        - name: overlays
+          value:
+            - key: upstream
+              expression: >-
+                {'full_name': body.repository.full_name.substring(0, size(body.repository.full_name) - 20),
+                 'name': body.repository.name.substring(0, size(body.repository.name) - 20)}
+    # Use the same upstream repository boundary and product mappings as hotfix.
+    - name: resolve existing build capabilities
+      ref: { name: cel }
+      params:
+        - name: filter
+          value: >-
+            extensions.upstream.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tidbcloud/cloud-storage-engine', 'tidbcloud/tiflash-cse', 'tikv/pd', 'tikv/tikv']
+        - name: overlays
+          value:
+            - key: resource-config
+              expression: >-
+                {
+                  'tici': {
+                    'timeout': '2h',
+                    'sourceWsSize': '50Gi',
+                    'cpu': '8',
+                    'memory': '32Gi'
+                  },
+                  'ng-monitoring': {
+                    'timeout': '30m',
+                    'sourceWsSize': '20Gi',
+                    'cpu': '2',
+                    'memory': '4Gi'
+                  },
+                  'ticdc': {
+                    'timeout': '20m',
+                    'sourceWsSize': '50Gi',
+                    'cpu': '4',
+                    'memory': '16Gi'
+                  },
+                  'tidb': {
+                    'timeout': '40m',
+                    'sourceWsSize': '50Gi',
+                    'cpu': '6',
+                    'memory': '24Gi'
+                  },
+                  'tidb-binlog': {
+                    'timeout': '2h',
+                    'sourceWsSize': '100Gi',
+                    'cpu': '8',
+                    'memory': '32Gi'
+                  },
+                  'tidb-dashboard': {
+                    'timeout': '40m',
+                    'sourceWsSize': '20Gi',
+                    'cpu': '2',
+                    'memory': '4Gi'
+                  },
+                  'tidb-operator': {
+                    'timeout': '30m',
+                    'sourceWsSize': '10Gi',
+                    'cpu': '2',
+                    'memory': '8Gi'
+                  },
+                  'tidb-tools': {
+                    'timeout': '1h',
+                    'sourceWsSize': '10Gi',
+                    'cpu': '4',
+                    'memory': '16Gi'
+                  },
+                  'tiflash': {
+                    'timeout': '5h',
+                    'sourceWsSize': '100Gi',
+                    'cpu': '12',
+                    'memory': '48Gi'
+                  },
+                  'tiflow': {
+                    'timeout': '40m',
+                    'sourceWsSize': '50Gi',
+                    'cpu': '6',
+                    'memory': '24Gi'
+                  },
+                  'tiproxy': {
+                    'timeout': '30m',
+                    'sourceWsSize': '20Gi',
+                    'cpu': '3',
+                    'memory': '12Gi'
+                  },
+                  'cloud-storage-engine': {
+                    'timeout': '2h30m',
+                    'sourceWsSize': '100Gi',
+                    'cpu': '12',
+                    'memory': '48Gi'
+                  },
+                  'tiflash-cse': {
+                    'timeout': '2h',
+                    'sourceWsSize': '100Gi',
+                    'cpu': '12',
+                    'memory': '48Gi'
+                  },
+                  'pd': {
+                    'timeout': '40m',
+                    'sourceWsSize': '50Gi',
+                    'cpu': '6',
+                    'memory': '24Gi'
+                  },
+                  'tikv': {
+                    'timeout': '2h30m',
+                    'sourceWsSize': '100Gi',
+                    'cpu': '12',
+                    'memory': '56Gi'
+                  }
+                }[extensions.upstream.full_name == 'pingcap/ticse' ? 'cloud-storage-engine' : extensions.upstream.name]
+            - key: custom-params
+              expression: >-
+                {
+                  'builder-image': header.canonical('ce-paramBuilderImage'),
+                  'profile': header.canonical('ce-paramProfile') == '' ?
+                  'release' : (header.canonical('ce-paramProfile') == 'community' ? 'release' : header.canonical('ce-paramProfile')),
+                  'os': header.canonical('ce-paramPlatform').split('/')[0],
+                  'arch': header.canonical('ce-paramPlatform').split('/')[1],
+                  'external-git-ref': header.canonical('ce-paramPluginGitRef').replace('branch/', '').replace('tag/', ''),
+                  'fetch-external': (extensions.upstream.name == 'tidb' && header.canonical('ce-paramProfile') == 'enterprise') ? 'true' : 'false',
+                }
+            - key: component
+              expression: >-
+                (extensions.upstream.full_name.startsWith('tidbcloud/') || extensions.upstream.full_name == 'pingcap/ticse') ? {
+                  'tidbcloud/tiflash-cse': 'tiflash',
+                  'tidbcloud/cloud-storage-engine': 'tikv',
+                  'pingcap/ticse': 'tikv',
+                }[extensions.upstream.full_name]
+                : extensions.upstream.name
+            - key: registry
+              expression: "'${TIBUILD_REGISTRY_GSA}'"
+            - key: source
+              expression: >-
+                {'ref': 'pull/' + string(body.pull_request.number), 'revision': body.pull_request.head.sha,
+                 'refspec': '+refs/heads/*:refs/heads/* ' + body.pull_request.head.sha}
+  bindings:
+    - { name: git-url, value: 'https://github.com/$(body.repository.full_name).git' }
+    - { name: git-ref, value: $(extensions.source.ref) }
+    - { name: git-revision, value: $(extensions.source.revision) }
+    - { name: git-refspec, value: $(extensions.source.refspec) }
+    - { name: ce-context, value: $(extensions.ce-context) }
+    - { name: arch, value: $(extensions.custom-params.arch) }
+    - ref: gcp-dev-build-params
+  # Source-only binding: the legacy shared TriggerTemplate also binds an SSH/PAT
+  # workspace. This run uses the same Pipeline and Tasks without that Secret.
+  template:
+    spec:
+      params:
+        - name: git-url
+        - name: git-ref
+        - name: git-revision
+        - name: git-refspec
+        - name: ce-context
+        - name: registry
+        - name: git-auth-broker-url
+        - name: component
+        - name: arch
+        - name: profile
+        - name: force-builder-image
+        - name: publisher-url
+        - name: source-ws-size
+        - name: timeout
+        - name: external-git-ref
+        - name: fetch-external
+        - name: builder-resources-cpu
+        - name: builder-resources-memory
+      resourcetemplates:
+        - apiVersion: tekton.dev/v1
+          kind: PipelineRun
+          metadata:
+            generateName: bp-$(tt.params.component)-$(tt.params.profile)-linux-$(tt.params.arch)-
+            annotations:
+              tibuild.pingcap.net/scenario: gsa
+              tekton.dev/ce-context: $(tt.params.ce-context)
+              tibuild.pingcap.net/git-repo: $(tt.params.git-url)
+              tibuild.pingcap.net/git-ref: $(tt.params.git-ref)
+              tibuild.pingcap.net/git-revision: $(tt.params.git-revision)
+              tibuild.pingcap.net/component: $(tt.params.component)
+              tibuild.pingcap.net/profile: $(tt.params.profile)
+              tibuild.pingcap.net/platform: linux/$(tt.params.arch)
+          spec:
+            pipelineRef:
+              name: pingcap-build-package-linux
+            params:
+              - { name: git-url, value: $(tt.params.git-url) }
+              - { name: git-ref, value: $(tt.params.git-ref) }
+              - { name: git-revision, value: $(tt.params.git-revision) }
+              - { name: git-refspec, value: $(tt.params.git-refspec) }
+              - { name: registry, value: $(tt.params.registry) }
+              - { name: git-auth-broker-url, value: $(tt.params.git-auth-broker-url) }
+              - { name: component, value: $(tt.params.component) }
+              - { name: profile, value: $(tt.params.profile) }
+              - { name: os, value: linux }
+              - { name: arch, value: $(tt.params.arch) }
+              - { name: force-builder-image, value: $(tt.params.force-builder-image) }
+              - { name: external-git-ref, value: $(tt.params.external-git-ref) }
+              - { name: fetch-external, value: $(tt.params.fetch-external) }
+              - { name: publisher-url, value: '' }
+              - { name: image-publisher-url, value: '' }
+            taskRunTemplate:
+              podTemplate:
+                nodeSelector:
+                  kubernetes.io/arch: $(tt.params.arch)
+            taskRunSpecs:
+              - pipelineTaskName: checkout
+                serviceAccountName: github-bot
+              - pipelineTaskName: build-binaries
+                serviceAccountName: image-releaser
+                stepSpecs:
+                  - name: build
+                    computeResources:
+                      requests: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
+                      limits: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
+              - pipelineTaskName: build-images
+                serviceAccountName: image-releaser
+              - pipelineTaskName: deliver-images
+                serviceAccountName: image-releaser
+              - pipelineTaskName: deliver-binaries
+                serviceAccountName: tibuild-publisher
+            timeouts:
+              pipeline: $(tt.params.timeout)
+            workspaces:
+              - name: source
+                volumeClaimTemplate:
+                  spec:
+                    storageClassName: ${STORAGE_CLASSNAME_RWO}
+                    accessModes: [ReadWriteOnce]
+                    resources:
+                      requests:
+                        storage: $(tt.params.source-ws-size)

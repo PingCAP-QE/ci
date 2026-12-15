@@ -85,15 +85,9 @@ spec:
     - name: git-auth-broker-url
       description: Base URL of the in-cluster token broker.
       type: string
-    - name: git-auth-fallback-credentials
-      description: >-
-        Path to a .git-credentials file used when the broker denies the request.
-        Empty makes git fail explicitly for repositories outside the App.
-      type: string
-      default: ""
   results:
     - name: git-auth-mode
-      description: Credential source used by checkout (app, pat, unused or disabled).
+      description: Credential source used by checkout (app, gsa, unused or disabled).
       value: "$(tasks.checkout.results.git-auth-mode)"
     - name: pushed-binaries
       description: pushed binaries.
@@ -140,8 +134,6 @@ spec:
           value: $(params.git-auth-app)
         - name: git-auth-broker-url
           value: $(params.git-auth-broker-url)
-        - name: git-auth-fallback-credentials
-          value: $(params.git-auth-fallback-credentials)
       workspaces:
         - name: output
           workspace: source

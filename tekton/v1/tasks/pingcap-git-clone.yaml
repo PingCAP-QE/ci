@@ -155,13 +155,6 @@ spec:
         semicolons. Checkout only needs read access.
       type: string
       default: "contents=read"
-    - name: git-auth-fallback-credentials
-      description: >-
-        Path to a .git-credentials file used when the broker denies the request,
-        for repositories outside the App installation. Empty disables the
-        fallback, so git fails with the broker error instead of prompting.
-      type: string
-      default: ""
   results:
     - name: commit
       description: The precise commit SHA that was fetched by this Task.
@@ -177,8 +170,8 @@ spec:
       description: The epoch timestamp of the fetched external repository commit, or empty when skipped.
     - name: git-auth-mode
       description: >-
-        Credential source used by the checkout: app (broker minted a token), pat
-        (fallback credentials file), unused (no authentication was requested) or
+        Credential source used by the checkout: app (installation token), gsa
+        (delegated source credential), unused (no authentication was requested) or
         disabled (git-auth-app=false).
   steps:
     - name: setup-git-auth
@@ -193,8 +186,6 @@ spec:
           value: "$(params.git-auth-broker-url)"
         - name: permissions
           value: "$(params.git-auth-permissions)"
-        - name: fallback-credentials-path
-          value: "$(params.git-auth-fallback-credentials)"
         - name: user-home
           value: "$(params.userHome)"
     - name: clone
