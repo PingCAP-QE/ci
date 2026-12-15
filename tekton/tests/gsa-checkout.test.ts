@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "jsr:@std/assert@1.0.11";
 import { parse } from "jsr:@std/yaml@1.0.9";
-import { join } from "jsr:@std/path@1.0.8";
+import { join } from "jsr:@std/path@^1.1.1";
 
 const root = new URL("../../", import.meta.url);
 const sha = "0123456789abcdef0123456789abcdef01234567";
