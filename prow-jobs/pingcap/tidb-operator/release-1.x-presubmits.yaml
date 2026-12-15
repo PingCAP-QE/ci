@@ -14,6 +14,12 @@ global_definitions:
                   - amd64
   decoration_config: &decoration_config
     timeout: 3h
+  # hack/e2e.sh adds this as the docker.io mirror of containerd on the kind nodes. Without
+  # it the nodes pull every image of the test pods from Docker Hub anonymously and hit the
+  # pull rate limit (429). containerd falls back to docker.io for what the mirror cannot serve.
+  e2e_runner_env: &e2e_runner_env
+    - name: DOCKER_IO_MIRROR
+      value: https://us-docker.pkg.dev/v2/pingcap-testing-account/dockerhub-remote
 
 # struct ref: https://pkg.go.dev/sigs.k8s.io/prow/pkg/config#Presubmit
 presubmits:
@@ -97,6 +103,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
@@ -206,6 +213,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
@@ -315,6 +323,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
@@ -425,6 +434,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
@@ -534,6 +544,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
@@ -644,6 +655,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
@@ -753,6 +765,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
@@ -863,6 +876,7 @@ presubmits:
         containers:
           - name: e2e-runner
             image: ubuntu:22.04
+            env: *e2e_runner_env
             command: ["bash", "-ce"]
             args:
               - |
