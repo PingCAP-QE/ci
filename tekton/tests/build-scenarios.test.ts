@@ -5,10 +5,11 @@ import {
   load,
   overlay,
   payload,
+  registryConfig,
   type Trigger,
 } from "./trigger-test-utils.ts";
 
-Deno.test("manual build routes consume signed scenario destinations and reject mismatches", async (t) => {
+Deno.test("manual build routes resolve CI configured destinations and reject caller overrides", async (t) => {
   for (const kind of ["branch-push", "pr", "tag-create"]) {
     for (
       const [suffix, platform] of [["", ""], [
@@ -45,10 +46,32 @@ Deno.test("manual build routes consume signed scenario destinations and reject m
           );
           const registry =
             `europe-docker.pkg.dev/build-project/${scenario}-configured`;
-          body.tibuild = { scenario, registry };
+          body.tibuild = { scenario };
           assert(filter(trigger, body, header));
-          assertEquals(overlay(trigger, "registry", body, header), registry);
-          assertEquals(overlay(trigger, "scenario", body, header), scenario);
+          assertEquals(
+            overlay(trigger, "registry", body, header),
+            registryConfig[`TIBUILD_REGISTRY_${scenario.toUpperCase()}`],
+          );
+          const configured = load<Trigger>(
+            `tekton/v1/triggers/triggers/env-gcp/_/fake-github/fake-github-${kind}${suffix}.yaml`,
+            {
+              ...registryConfig,
+              [`TIBUILD_REGISTRY_${scenario.toUpperCase()}`]: registry,
+            },
+          );
+          assert(filter(configured, body, header));
+          assertEquals(overlay(configured, "registry", body, header), registry);
+          const missing = load<Trigger>(
+            `tekton/v1/triggers/triggers/env-gcp/_/fake-github/fake-github-${kind}${suffix}.yaml`,
+            {
+              ...registryConfig,
+              [`TIBUILD_REGISTRY_${scenario.toUpperCase()}`]: "",
+            },
+          );
+          assertFalse(
+            filter(missing, body, header),
+            "missing CI mapping must not use a hardcoded fallback",
+          );
           const invalid: Body[] = [
             { scenario: scenario === "dev" ? "hotfix" : "dev", registry },
             {
@@ -61,7 +84,7 @@ Deno.test("manual build routes consume signed scenario destinations and reject m
               registry: "https://us-docker.pkg.dev/build-project/dev",
             },
             { scenario, registry: `${registry}/nested` },
-            { scenario },
+            { scenario, registry },
             { registry },
             {},
           ];

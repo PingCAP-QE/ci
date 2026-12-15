@@ -1,24 +1,22 @@
-# Manual build scenario metadata
+# Manual build scenarios
 
-The tibuild EventListener validates the request-body HMAC before selecting
-fake-GitHub triggers. New tibuild senders include this body metadata:
+Tibuild sends only `tibuild.scenario` in the HMAC-protected body, with effective
+scene default dev and legacy hotfix compatibility. It does not select a GAR.
+All nine manual routes validate the scene against the event type and resolve
+its registry from CI deployment configuration. Body/header registry overrides
+are rejected or ignored, never consumed.
 
-```json
-{"tibuild":{"scenario":"hotfix","registry":"us-docker.pkg.dev/pingcap-testing-account/hotfix"}}
-```
+The `ee-cd/tibuild-build-scenarios` ConfigMap provides `TIBUILD_REGISTRY_DEV`,
+`TIBUILD_REGISTRY_HOTFIX` and `TIBUILD_REGISTRY_GSA`. The Trigger Kustomization
+uses `postBuild.substituteFrom` to inject this trusted mapping. Missing or
+malformed values reject requests; there are no address defaults in application
+code or trigger expressions. Old senders without scene metadata still derive
+dev/hotfix from their existing event type, using the same CI configuration.
 
-The sender resolves the GAR base from trusted server configuration. All nine
-manual dev/hotfix routes validate the scene, event-type consistency, and GAR
-base shape, then bind the signed destination to the existing `registry`
-parameter. Headers cannot override that destination. Requests without metadata
-keep their existing dev/hotfix defaults for a CI-first rollout.
+Deploy the runtime ConfigMap and substitution wiring before these triggers.
+This receiver accepts dev/hotfix only; GSA remains rejected until its separate
+registered-source build adapter is connected. It adds no GSA boolean.
 
-This receiver migration accepts only `dev` and `hotfix`. GSA requires a separate
-registered-source adapter and is rejected by these routes. No new build-control
-boolean or destination-selection pipeline parameter is introduced.
-
-Validation:
-
-```sh
-deno test --allow-read --allow-write --allow-run --allow-env tekton/tests
-```
+Validation uses an explicit CI deployment fixture in `tests/fixtures`; tests
+change that fixture mapping independently from request metadata and verify
+missing-config rejection.
