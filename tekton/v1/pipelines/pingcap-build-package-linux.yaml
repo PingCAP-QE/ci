@@ -61,7 +61,8 @@ spec:
     - name: push
       default: "true"
     - name: registry
-      description: the base OCI registry server for store artifacts, it can be set with prefix repo path.
+      default: ""
+      description: Legacy explicit destination for non-GSA callers; empty resolves the CI scene mapping. GSA cannot override it.
     - name: force-builder-image
       description: >
         The builder image to use for building binaries by force, if empty.
@@ -104,6 +105,9 @@ spec:
       type: string
       default: ""
   results:
+    - name: registry
+      description: Actual destination resolved by CI configuration.
+      value: "$(tasks.resolve-build-scenario.results.registry)"
     - name: source-commit
       description: Actual checked-out commit.
       value: "$(tasks.checkout.results.commit)"
@@ -136,12 +140,10 @@ spec:
       description: cache for cypress installation files when building frontend projects.
       optional: true
   tasks:
-    - name: validate-gsa-build
-      when:
-        - input: $(params.scenario)
-          operator: in
-          values: [gsa]
+    - name: resolve-build-scenario
       params:
+        - name: scenario
+          value: $(params.scenario)
         - name: revision
           value: $(params.git-revision)
         - name: expected-tree
@@ -169,7 +171,10 @@ spec:
         - name: request-id
           value: $(params.gsa-request-id)
       taskSpec:
+        results:
+          - name: registry
         params:
+          - name: scenario
           - name: expected-tree
           - name: expires
           - name: revision
@@ -195,8 +200,10 @@ spec:
                 mountPath: /etc/build-scenarios
                 readOnly: true
             env:
-              - name: SCENARIO_REGISTRY_FILE
-                value: /etc/build-scenarios/gsa
+              - name: SCENARIO_CONFIG_DIR
+                value: /etc/build-scenarios
+              - name: BUILD_SCENARIO
+                value: $(params.scenario)
               - name: EXPECTED_TREE
                 value: $(params.expected-tree)
               - name: REQUEST_EXPIRES
@@ -226,27 +233,38 @@ spec:
             script: |
               #!/bin/sh
               set -eu
-              printf '%s' "$REVISION" | grep -Eq '^[0-9a-f]{40}$'
-              printf '%s' "$REQUEST_ID" | grep -Eq '^[a-z][a-z0-9-]{7,39}$'
-              printf '%s' "$EXPECTED_TREE" | grep -Eq '^[0-9a-f]{40}$'
-              printf '%s' "$REQUEST_EXPIRES" | grep -Eq '^[0-9]{10}$'
-              now=$(date -u +%s)
-              test "$REQUEST_EXPIRES" -gt "$now"
-              test "$REQUEST_EXPIRES" -le "$((now + 900))"
-              test -s "$SCENARIO_REGISTRY_FILE"
-              configured=$(cat "$SCENARIO_REGISTRY_FILE")
-              printf '%s' "$configured" | grep -Eq '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$'
-              test "$REGISTRY" = "$configured"
-              test -z "$PUBLISHER"
-              test -z "$IMAGE_PUBLISHER"
-              test "$COMPONENT" = tidb
-              test "$PLATFORM" = linux/amd64
-              test "$FETCH_EXTERNAL" = false
-              test "$AUTH_APP" = false
-              test -z "$FALLBACK"
-              test -z "$BUILDER"
+              case "$BUILD_SCENARIO" in
+                dev) mapping=TIBUILD_REGISTRY_DEV ;;
+                hotfix) mapping=TIBUILD_REGISTRY_HOTFIX ;;
+                gsa) mapping=TIBUILD_REGISTRY_GSA; test -z "$REGISTRY" ;;
+                *) exit 1 ;;
+              esac
+              selected=$REGISTRY
+              if [ -z "$selected" ]; then
+                test -s "$SCENARIO_CONFIG_DIR/$mapping"
+                selected=$(cat "$SCENARIO_CONFIG_DIR/$mapping")
+                printf '%s' "$selected" | grep -Eq '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$'
+              fi
+              if [ "$BUILD_SCENARIO" = gsa ]; then
+                printf '%s' "$REVISION" | grep -Eq '^[0-9a-f]{40}$'
+                printf '%s' "$REQUEST_ID" | grep -Eq '^[a-z][a-z0-9-]{7,39}$'
+                printf '%s' "$EXPECTED_TREE" | grep -Eq '^[0-9a-f]{40}$'
+                printf '%s' "$REQUEST_EXPIRES" | grep -Eq '^[0-9]{10}$'
+                now=$(date -u +%s)
+                test "$REQUEST_EXPIRES" -gt "$now"
+                test "$REQUEST_EXPIRES" -le "$((now + 900))"
+                test -z "$PUBLISHER"
+                test -z "$IMAGE_PUBLISHER"
+                test "$COMPONENT" = tidb
+                test "$PLATFORM" = linux/amd64
+                test "$FETCH_EXTERNAL" = false
+                test "$AUTH_APP" = false
+                test -z "$FALLBACK"
+                test -z "$BUILDER"
+              fi
+              printf '%s' "$selected" > "$(results.registry.path)"
     - name: checkout
-      runAfter: [validate-gsa-build]
+      runAfter: [resolve-build-scenario]
       retries: 2
       taskRef:
         name: pingcap-git-clone
@@ -349,7 +367,7 @@ spec:
         - name: push
           value: "$(params.push)"
         - name: registry
-          value: "$(params.registry)"
+          value: "$(tasks.resolve-build-scenario.results.registry)"
         - name: git-auth-app
           value: "$(params.git-auth-app)"
         - name: git-auth-broker-url
@@ -394,7 +412,7 @@ spec:
         - name: build
           value: "false"
         - name: registry
-          value: "$(params.registry)"
+          value: "$(tasks.resolve-build-scenario.results.registry)"
       workspaces:
         - name: source
           workspace: source

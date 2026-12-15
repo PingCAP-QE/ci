@@ -168,12 +168,13 @@ Deno.test("GSA version is unique per request and never reuses a release tag", as
 Deno.test("GSA pipeline fails before checkout for public delivery or unsupported overrides", async () => {
   const task = load("pipelines/pingcap-build-package-linux").spec.tasks.find((
     t: any,
-  ) => t.name === "validate-gsa-build");
+  ) => t.name === "resolve-build-scenario");
   const script = task.taskSpec.steps[0].script;
   const valid = {
     REVISION: sha,
     REQUEST_ID: "g1234567",
-    REGISTRY: "us-docker.pkg.dev/build-project/private-artifacts",
+    BUILD_SCENARIO: "gsa",
+    REGISTRY: "",
     EXPECTED_TREE: tree,
     REQUEST_EXPIRES: String(Math.floor(Date.now() / 1000) + 600),
     PUBLISHER: "",
@@ -204,17 +205,75 @@ Deno.test("GSA pipeline fails before checkout for public delivery or unsupported
   ];
   const tmp = Deno.makeTempDirSync();
   try {
-    const registryFile = join(tmp, "gsa");
-    Deno.writeTextFileSync(registryFile, valid.REGISTRY);
+    const registryFile = join(tmp, "TIBUILD_REGISTRY_GSA");
+    const configured = "europe-docker.pkg.dev/build-project/private-artifacts";
+    Deno.writeTextFileSync(registryFile, configured);
+    const output = join(tmp, "resolved-registry");
     for (const overrides of [{}, ...cases]) {
       const result = await new Deno.Command("sh", {
-        args: ["-c", script],
-        env: { ...valid, SCENARIO_REGISTRY_FILE: registryFile, ...overrides },
+        args: ["-c", script.replaceAll("$(results.registry.path)", output)],
+        env: { ...valid, SCENARIO_CONFIG_DIR: tmp, ...overrides },
       }).output();
+      if (Object.keys(overrides).length === 0) {
+        assertEquals(Deno.readTextFileSync(output), configured);
+      }
       assertEquals(
         result.success,
         Object.keys(overrides).length === 0,
         JSON.stringify(overrides),
+      );
+    }
+  } finally {
+    Deno.removeSync(tmp, { recursive: true });
+  }
+});
+
+Deno.test("CI resolves default scene destinations and preserves legacy formal callers", async () => {
+  const pipeline = load("pipelines/pingcap-build-package-linux");
+  assertEquals(
+    pipeline.spec.params.find((p: any) => p.name === "scenario").default,
+    "dev",
+  );
+  const task = pipeline.spec.tasks.find((t: any) =>
+    t.name === "resolve-build-scenario"
+  );
+  const tmp = Deno.makeTempDirSync();
+  try {
+    const output = join(tmp, "registry");
+    const script = task.taskSpec.steps[0].script.replaceAll(
+      "$(results.registry.path)",
+      output,
+    );
+    for (const scenario of ["dev", "hotfix"]) {
+      const configured =
+        `europe-docker.pkg.dev/ci-project/${scenario}-configured`;
+      const path = join(tmp, `TIBUILD_REGISTRY_${scenario.toUpperCase()}`);
+      Deno.writeTextFileSync(path, configured);
+      const run = async (registry = "") =>
+        await new Deno.Command("sh", {
+          args: ["-c", script],
+          env: {
+            BUILD_SCENARIO: scenario,
+            REGISTRY: registry,
+            SCENARIO_CONFIG_DIR: tmp,
+          },
+        }).output();
+      assert((await run()).success);
+      assertEquals(Deno.readTextFileSync(output), configured);
+      Deno.removeSync(path);
+      assert(
+        !(await run()).success,
+        "missing mapping must fail without hardcoded defaults",
+      );
+      const legacy = "hub.example/formal-release";
+      assert((await run(legacy)).success);
+      assertEquals(Deno.readTextFileSync(output), legacy);
+    }
+    for (const name of ["build-binaries", "build-images"]) {
+      const consumer = pipeline.spec.tasks.find((t: any) => t.name === name);
+      assertEquals(
+        consumer.params.find((p: any) => p.name === "registry").value,
+        "$(tasks.resolve-build-scenario.results.registry)",
       );
     }
   } finally {

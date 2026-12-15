@@ -1136,6 +1136,7 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       pipeline.spec.results.map((result) => [result.name, result.value]),
     ),
     {
+      "registry": "$(tasks.resolve-build-scenario.results.registry)",
       "source-commit": "$(tasks.checkout.results.commit)",
       "source-tree": "$(tasks.checkout.results.tree)",
       "build-version": "$(tasks.get-release-ver.results.version)",
