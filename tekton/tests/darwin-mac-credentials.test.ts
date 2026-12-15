@@ -32,14 +32,13 @@ const fakeGithubTriggers: [string, string][] = [
 ];
 
 function overlays(trigger: Trigger): Overlay[] {
-  const interceptor = trigger.spec.interceptors.find((item) =>
-    item.params.some((param) => param.name === "overlays")
+  const values = trigger.spec.interceptors.flatMap((interceptor) =>
+    interceptor.params.filter((param) => param.name === "overlays").flatMap(
+      (param) => typeof param.value === "string" ? [] : param.value,
+    )
   );
-  const param = interceptor?.params.find((item) => item.name === "overlays");
-  if (!param || typeof param.value === "string") {
-    throw new Error("missing overlays interceptor");
-  }
-  return param.value as Overlay[];
+  if (values.length === 0) throw new Error("missing overlays interceptor");
+  return values;
 }
 
 function overlayExpression(trigger: Trigger, key: string): string {

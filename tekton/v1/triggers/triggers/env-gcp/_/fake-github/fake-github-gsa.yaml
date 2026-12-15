@@ -18,7 +18,7 @@ spec:
             body.repository.name == body.repository.full_name.split('/')[1] &&
             header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64'] &&
             '${TIBUILD_REGISTRY_GSA}'.matches('^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
-            header.canonical('ce-type') == 'net.pingcap.tibuild.gsa.pull_request' &&
+            header.canonical('ce-type') in ['net.pingcap.tibuild.devbuild.pull_request', 'net.pingcap.tibuild.hotfix.pull_request', 'net.pingcap.tibuild.gsa.pull_request'] &&
             body.pull_request.number > 0 && body.pull_request.head.sha.matches('^[0-9a-f]{40}$')
         - name: overlays
           value:
