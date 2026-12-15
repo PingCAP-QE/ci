@@ -10,9 +10,9 @@ import {
 
 const path =
   "tekton/v1/triggers/triggers/env-gcp/_/fake-github/fake-github-gsa.yaml";
-Deno.test("GSA simulated PR and branch events reuse the Linux build with a CI-owned destination", () => {
+Deno.test("GSA simulated PR events reuse the Linux build with a CI-owned destination", () => {
   const trigger = load<Trigger>(path);
-  for (const kind of ["pr", "branch-push"]) {
+  for (const kind of ["pr"]) {
     const body = payload("pingcap/tidb-ghsa-aaaa-bbbb-cccc", kind);
     body.tibuild = { scenario: "gsa" };
     const header = {
@@ -85,11 +85,11 @@ Deno.test("GSA simulated PR and branch events reuse the Linux build with a CI-ow
 Deno.test("GSA simulated events reject unrelated repositories, forged routing and mutable revisions", () => {
   const trigger = load<Trigger>(path);
   const header = {
-    "ce-type": "net.pingcap.tibuild.gsa.push",
+    "ce-type": "net.pingcap.tibuild.gsa.pull_request",
     "ce-paramplatform": "linux/amd64",
   };
   const valid = () => ({
-    ...payload("pingcap/tidb-ghsa-aaaa-bbbb-cccc", "branch-push"),
+    ...payload("pingcap/tidb-ghsa-aaaa-bbbb-cccc", "pr"),
     tibuild: { scenario: "gsa" },
   });
   for (
@@ -100,7 +100,7 @@ Deno.test("GSA simulated events reject unrelated repositories, forged routing an
     ]
   ) {
     const body = {
-      ...payload(repo, "branch-push"),
+      ...payload(repo, "pr"),
       tibuild: { scenario: "gsa" },
     };
     assertFalse(filter(trigger, body, header), repo);
@@ -114,7 +114,16 @@ Deno.test("GSA simulated events reject unrelated repositories, forged routing an
       tibuild: { scenario: "gsa", registry: "attacker/override" },
     }, header),
   );
-  assertFalse(filter(trigger, { ...valid(), after: "main" }, header));
+  assertFalse(
+    filter(trigger, {
+      ...valid(),
+      pull_request: {
+        number: 42n,
+        head: { sha: "main" },
+        base: { ref: "main" },
+      },
+    }, header),
+  );
   assertFalse(
     filter(trigger, valid(), {
       ...header,
@@ -187,23 +196,18 @@ Deno.test("GSA reuses hotfix repository, resource and profile mapping across pro
     }
   }
 });
-Deno.test("GSA tag events use their signed resolved SHA", () => {
+Deno.test("GSA accepts only pull-request events", () => {
   const trigger = load<Trigger>(path);
-  const body = payload("tikv/pd-ghsa-aaaa-bbbb-cccc", "tag-create");
-  body.tibuild = { scenario: "gsa" };
-  const headers = {
-    "ce-type": "net.pingcap.tibuild.gsa.create",
-    "ce-paramplatform": "linux/arm64",
-  };
-  assert(filter(trigger, body, headers));
-  assertEquals(
-    overlay(trigger, "source", body, headers, "revision"),
-    body.after,
-  );
-  assertEquals(
-    overlay(trigger, "source", body, headers, "ref"),
-    "refs/tags/" + body.ref,
-  );
-  assertFalse(filter(trigger, { ...body, ref_type: "branch" }, headers));
-  assertFalse(filter(trigger, { ...body, after: "moving-tag" }, headers));
+  for (
+    const [type, kind] of [["push", "branch-push"], ["create", "tag-create"]]
+  ) {
+    const body = payload("tikv/pd-ghsa-aaaa-bbbb-cccc", kind);
+    body.tibuild = { scenario: "gsa" };
+    assertFalse(
+      filter(trigger, body, {
+        "ce-type": "net.pingcap.tibuild.gsa." + type,
+        "ce-paramplatform": "linux/arm64",
+      }),
+    );
+  }
 });
