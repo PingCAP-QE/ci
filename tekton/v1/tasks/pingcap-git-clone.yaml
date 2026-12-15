@@ -162,12 +162,6 @@ spec:
         semicolons. Checkout only needs read access.
       type: string
       default: "contents=read"
-    - name: git-auth-fallback-credentials
-      description: >-
-        Deprecated compatibility field; must be empty when using broker auth.
-        App-uncovered repositories use configured GSA delegation.
-      type: string
-      default: ""
   results:
     - name: tree
       description: The tree OID of the checked-out commit.
@@ -185,8 +179,8 @@ spec:
       description: The epoch timestamp of the fetched external repository commit, or empty when skipped.
     - name: git-auth-mode
       description: >-
-        Credential source used by the checkout: app (broker minted a token), pat
-        (fallback credentials file), unused (no authentication was requested) or
+        Credential source used by the checkout: app (installation token), gsa
+        (delegated source credential), unused (no authentication was requested) or
         disabled (git-auth-app=false).
   steps:
     - name: setup-git-auth
@@ -204,8 +198,6 @@ spec:
           value: "$(params.git-auth-broker-url)"
         - name: permissions
           value: "$(params.git-auth-permissions)"
-        - name: fallback-credentials-path
-          value: "$(params.git-auth-fallback-credentials)"
         - name: user-home
           value: "$(params.userHome)"
     - name: setup-gsa-git-auth
@@ -220,8 +212,6 @@ spec:
           value: "$(params.git-auth-broker-url)"
         - name: permissions
           value: contents=read
-        - name: fallback-credentials-path
-          value: ""
         - name: caller-token-file
           value: /var/run/git-broker/token
         - name: user-home

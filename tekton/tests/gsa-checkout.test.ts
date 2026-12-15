@@ -209,7 +209,6 @@ Deno.test("GSA pipeline fails before checkout for public delivery or unsupported
     PLATFORM: "linux/amd64",
     FETCH_EXTERNAL: "false",
     AUTH_APP: "true",
-    FALLBACK: "",
     BUILDER: "",
   };
   const cases: Record<string, string>[] = [
@@ -220,7 +219,6 @@ Deno.test("GSA pipeline fails before checkout for public delivery or unsupported
     { PLATFORM: "linux/arm64" },
     { FETCH_EXTERNAL: "true" },
     { AUTH_APP: "false" },
-    { FALLBACK: "/some/pat" },
     { BUILDER: "unreviewed:latest" },
     { REVISION: "main" },
     { REQUEST_ID: "" },
@@ -301,6 +299,80 @@ Deno.test("CI resolves default scene destinations and preserves legacy formal ca
         consumer.params.find((p: any) => p.name === "registry").value,
         "$(tasks.resolve-build-scenario.results.registry)",
       );
+    }
+  } finally {
+    Deno.removeSync(tmp, { recursive: true });
+  }
+});
+
+Deno.test("automatic community and hotfix branch builds preserve their bound registries", async () => {
+  const pipeline = load("pipelines/pingcap-build-package-linux");
+  const resolver = pipeline.spec.tasks.find((t: any) =>
+    t.name === "resolve-build-scenario"
+  );
+  const tmp = Deno.makeTempDirSync();
+  try {
+    const output = join(tmp, "registry");
+    const script = resolver.taskSpec.steps[0].script.replaceAll(
+      "$(results.registry.path)",
+      output,
+    );
+    for (
+      const [profile, registryName] of [["community", "hub"], [
+        "hotfix",
+        "hotfix",
+      ]]
+    ) {
+      const trigger = load(
+        `triggers/triggers/env-gcp/_/git-push-branch-build-${profile}-linux`,
+      );
+      const bindingName = profile === "community" ? "classic" : "hotfix";
+      assert(
+        trigger.spec.bindings.some((b: any) =>
+          b.ref === `gcp-${bindingName}-build-params`
+        ),
+      );
+      assertEquals(trigger.spec.template.ref, "build-component-linux");
+      const binding = load(`triggers/bindings/gcp-${bindingName}-build-params`);
+      const registry = binding.spec.params.find((p: any) =>
+        p.name === "registry"
+      ).value;
+      assertEquals(
+        registry,
+        `us-docker.pkg.dev/pingcap-testing-account/${registryName}`,
+      );
+      const template = load("triggers/templates/_/build-component-linux");
+      const os = template.spec.params.find((p: any) => p.name === "os").default;
+      assertEquals(os, "linux");
+      const runs = template.spec.resourcetemplates.filter((r: any) =>
+        r.spec?.pipelineRef?.name?.replace("$(tt.params.os)", os) ===
+          "pingcap-build-package-linux"
+      );
+      assertEquals(
+        runs.length,
+        2,
+        "both Linux architectures must keep the binding",
+      );
+      for (const run of runs) {
+        assertEquals(
+          run.spec.params.find((p: any) => p.name === "registry").value,
+          "$(tt.params.registry)",
+        );
+        assert(!run.spec.params.some((p: any) => p.name === "scenario"));
+        const result = await new Deno.Command("sh", {
+          args: ["-c", script],
+          env: {
+            BUILD_SCENARIO: pipeline.spec.params.find((p: any) =>
+              p.name === "scenario"
+            ).default,
+            REGISTRY: registry,
+            // An explicit legacy destination must not require a scene mapping file.
+            SCENARIO_CONFIG_DIR: join(tmp, "no-scene-mapping"),
+          },
+        }).output();
+        assert(result.success, new TextDecoder().decode(result.stderr));
+        assertEquals(Deno.readTextFileSync(output), registry);
+      }
     }
   } finally {
     Deno.removeSync(tmp, { recursive: true });

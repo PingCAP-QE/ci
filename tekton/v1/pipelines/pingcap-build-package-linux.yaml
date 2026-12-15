@@ -62,7 +62,7 @@ spec:
       default: "true"
     - name: registry
       default: ""
-      description: Legacy explicit destination for non-GSA callers; empty resolves the CI scene mapping. GSA cannot override it.
+      description: the base OCI registry server for store artifacts, it can be set with prefix repo path.
     - name: force-builder-image
       description: >
         The builder image to use for building binaries by force, if empty.
@@ -98,12 +98,6 @@ spec:
     - name: git-auth-broker-url
       description: Base URL of the in-cluster token broker.
       type: string
-    - name: git-auth-fallback-credentials
-      description: >-
-        Deprecated compatibility field; must be empty when using broker auth.
-        App-uncovered repositories use configured GSA delegation.
-      type: string
-      default: ""
   results:
     - name: registry
       description: Actual destination resolved by CI configuration.
@@ -117,7 +111,7 @@ spec:
     - name: build-version
       value: "$(tasks.get-release-ver.results.version)"
     - name: git-auth-mode
-      description: Credential source used by checkout (app, pat, unused or disabled).
+      description: Credential source used by checkout (app, gsa, unused or disabled).
       value: "$(tasks.checkout.results.git-auth-mode)"
     - name: pushed-binaries
       description: pushed binaries.
@@ -161,8 +155,6 @@ spec:
           value: $(params.fetch-external)
         - name: auth-app
           value: $(params.git-auth-app)
-        - name: fallback
-          value: $(params.git-auth-fallback-credentials)
         - name: builder
           value: $(params.force-builder-image)
         - name: request-id
@@ -182,7 +174,6 @@ spec:
           - name: platform
           - name: fetch-external
           - name: auth-app
-          - name: fallback
           - name: builder
           - name: request-id
         volumes:
@@ -221,8 +212,6 @@ spec:
                 value: $(params.fetch-external)
               - name: AUTH_APP
                 value: $(params.auth-app)
-              - name: FALLBACK
-                value: $(params.fallback)
               - name: BUILDER
                 value: $(params.builder)
               - name: REQUEST_ID
@@ -256,7 +245,6 @@ spec:
                 test "$PLATFORM" = linux/amd64
                 test "$FETCH_EXTERNAL" = false
                 test "$AUTH_APP" = true
-                test -z "$FALLBACK"
                 test -z "$BUILDER"
               fi
               printf '%s' "$selected" > "$(results.registry.path)"
@@ -292,8 +280,6 @@ spec:
           value: $(params.git-auth-app)
         - name: git-auth-broker-url
           value: $(params.git-auth-broker-url)
-        - name: git-auth-fallback-credentials
-          value: $(params.git-auth-fallback-credentials)
       workspaces:
         - name: output
           workspace: source
