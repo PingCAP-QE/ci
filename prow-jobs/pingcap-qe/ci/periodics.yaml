@@ -8,7 +8,7 @@ periodics:
       activeDeadlineSeconds: 300
       containers:
         - name: main
-          image: denoland/deno:2.9.8
+          image: denoland/deno:2.9.9
           command:
             - deno
             - run
@@ -38,7 +38,7 @@ periodics:
       activeDeadlineSeconds: 900
       containers:
         - name: main
-          image: denoland/deno:2.9.8
+          image: denoland/deno:2.9.9
           command:
             - deno
             - run
@@ -76,7 +76,7 @@ periodics:
       containers:
         - &periodic-reporter-flaky-tests-tidb-container
           name: main
-          image: denoland/deno:2.9.8
+          image: denoland/deno:2.9.9
           command: [bash, -c]
           args:
             - |
