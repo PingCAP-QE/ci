@@ -14,7 +14,17 @@ async function checkout(overrides: Record<string, string> = {}) {
   try {
     const output = join(tmp, "source");
     Deno.mkdirSync(output);
-    Deno.writeTextFileSync(join(tmp, "token"), token);
+    const home = join(tmp, "home");
+    const auth = join(home, ".git-auth");
+    Deno.mkdirSync(join(auth, "bin"), { recursive: true });
+    Deno.writeTextFileSync(join(auth, "config.json"), "{}");
+    Deno.writeTextFileSync(
+      join(auth, "bin", "git-credential"),
+      `#!/bin/sh
+case "$1" in check-gsa-support) test "\${OLD_HELPER:-false}" = false ;; *) exit 1 ;; esac
+`,
+    );
+    Deno.chmodSync(join(auth, "bin", "git-credential"), 0o700);
     Deno.writeTextFileSync(
       join(tmp, "git"),
       `#!/bin/sh
@@ -25,8 +35,8 @@ case "$1" in
   fetch)
     test "$GIT_CONFIG_GLOBAL" = /dev/null
     test "$GIT_CONFIG_NOSYSTEM" = 1
-    test "$("$GIT_ASKPASS" Username)" = ti-security-bot
-    test "$("$GIT_ASKPASS" Password)" = "$(cat "$GSA_TOKEN_PATH")"
+    test "$GIT_ASKPASS" = /bin/false
+    printf '%s' gsa > "$PARAM_USER_HOME/.git-auth/source"
     printf '%s\\n' "$*" > "$AUDIT"
     ;;
   rev-parse)
@@ -46,8 +56,7 @@ esac
       PATH: `${tmp}:${Deno.env.get("PATH")}`,
       BUILD_SCENARIO: "gsa",
       EXPECTED_TREE: tree,
-      GSA_TOKEN_BOUND: "true",
-      GSA_TOKEN_PATH: join(tmp, "token"),
+      PARAM_USER_HOME: home,
       FETCH_EXTERNAL: "false",
       PARAM_DELETE_EXISTING: "true",
       PARAM_GIT_INSTEAD_OF: "",
@@ -84,12 +93,12 @@ esac
   }
 }
 
-Deno.test("GSA checkout authenticates only through the source bot and pins commit/tree", async () => {
+Deno.test("GSA checkout uses the broker without a PAT mount and pins commit/tree", async () => {
   const result = await checkout();
   assertEquals(result.code, 0);
   assertEquals(result.commit, sha);
   assertEquals(result.tree, tree);
-  assertEquals(result.mode, "gsa-bot");
+  assertEquals(result.mode, "gsa");
   assertEquals(result.audit.trim(), `fetch --tags origin ${sha}`);
 });
 
@@ -106,7 +115,7 @@ Deno.test("GSA checkout rejects unsafe inputs before contacting git", async () =
     { PARAM_URL: "https://github.com.evil.test/o/r" },
     { PARAM_URL: "https://credential@github.com/o/r" },
     { PARAM_SUBDIRECTORY: "../escape" },
-    { GSA_TOKEN_BOUND: "false" },
+    { OLD_HELPER: "true" },
     { FETCH_EXTERNAL: "true" },
     { PARAM_GIT_INSTEAD_OF: "https://github.com => https://mirror" },
     { PARAM_DELETE_EXISTING: "false" },
@@ -118,12 +127,29 @@ Deno.test("GSA checkout rejects unsafe inputs before contacting git", async () =
   }
 });
 
-Deno.test("source bot workspace is only bound to checkout and GSA deliveries are skipped", () => {
+Deno.test("GSA has no source PAT workspace and public deliveries are skipped", () => {
   const pipeline = load("pipelines/pingcap-build-package-linux");
   const bound = pipeline.spec.tasks.filter((t: any) =>
     t.workspaces?.some((w: any) => w.workspace === "gsa-source-token")
   );
-  assertEquals(bound.map((t: any) => t.name), ["checkout"]);
+  assertEquals(bound, []);
+  const clone = load("tasks/pingcap-git-clone");
+  assert(
+    !clone.spec.workspaces.some((w: any) => w.name === "gsa-source-token"),
+  );
+  const identity = clone.spec.volumes.find((v: any) =>
+    v.name === "git-broker-identity"
+  );
+  assertEquals(
+    identity.projected.sources[0].serviceAccountToken.expirationSeconds,
+    600,
+  );
+  assertEquals(
+    clone.spec.steps.filter((s: any) =>
+      s.volumeMounts?.some((v: any) => v.name === "git-broker-identity")
+    ).map((s: any) => s.name),
+    ["clone"],
+  );
   for (const name of ["deliver-binaries", "deliver-images"]) {
     const task = pipeline.spec.tasks.find((t: any) => t.name === name);
     assert(
@@ -182,7 +208,7 @@ Deno.test("GSA pipeline fails before checkout for public delivery or unsupported
     COMPONENT: "tidb",
     PLATFORM: "linux/amd64",
     FETCH_EXTERNAL: "false",
-    AUTH_APP: "false",
+    AUTH_APP: "true",
     FALLBACK: "",
     BUILDER: "",
   };
@@ -193,7 +219,7 @@ Deno.test("GSA pipeline fails before checkout for public delivery or unsupported
     { COMPONENT: "pd" },
     { PLATFORM: "linux/arm64" },
     { FETCH_EXTERNAL: "true" },
-    { AUTH_APP: "true" },
+    { AUTH_APP: "false" },
     { FALLBACK: "/some/pat" },
     { BUILDER: "unreviewed:latest" },
     { REVISION: "main" },

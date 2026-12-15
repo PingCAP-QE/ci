@@ -126,9 +126,6 @@ spec:
       description: pushed single images.
       value: "$(tasks.build-images.results.pushed)"
   workspaces:
-    - name: gsa-source-token
-      optional: true
-      description: Source bot PAT; bound exclusively to checkout, never to compilation.
     - name: git-credentials
       optional: true
     - name: source
@@ -258,7 +255,7 @@ spec:
                 test "$COMPONENT" = tidb
                 test "$PLATFORM" = linux/amd64
                 test "$FETCH_EXTERNAL" = false
-                test "$AUTH_APP" = false
+                test "$AUTH_APP" = true
                 test -z "$FALLBACK"
                 test -z "$BUILDER"
               fi
@@ -298,8 +295,6 @@ spec:
         - name: git-auth-fallback-credentials
           value: $(params.git-auth-fallback-credentials)
       workspaces:
-        - name: gsa-source-token
-          workspace: gsa-source-token
         - name: output
           workspace: source
     - name: get-release-ver

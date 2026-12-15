@@ -13,15 +13,18 @@ paths. For GSA, an inline scene resolver runs before checkout and requires:
   no more than 15 minutes in the future;
 - a destination resolved exclusively from the trusted `ee-cd/tibuild-build-scenarios`
   ConfigMap's `TIBUILD_REGISTRY_GSA` key; GSA requests omit registry overrides;
-- TiDB/linux/amd64, no external fetch, no forced builder, no App credential path
-  or fallback, and empty binary/image publisher endpoints.
+- TiDB/linux/amd64, no external fetch, no forced builder, broker authentication enabled and no local credential fallback, and empty binary/image publisher endpoints.
 
-Runtime preparation in ee-ops must provision the ConfigMap, `gsa-checkout`
-ServiceAccount, and Opaque `gsa-source-token` Secret before use. The source token
-workspace binds only to checkout. The dedicated branch uses an ephemeral askpass
-helper, disables redirects/hooks/credential fallback, fetches the immutable SHA,
-and verifies commit and tree before emitting results. It does not copy the PAT
-into Git configuration or the source workspace. Submodules/external fetch are
+Runtime preparation in ee-ops must provision the ConfigMap and `gsa-checkout`
+ServiceAccount, then deploy the GSA credential API and token broker delegation.
+No source PAT Secret is mounted into CI. Checkout projects its own short-lived
+Kubernetes identity, requests credentials from GitHub token broker, and uses
+GSA broker only when App installation discovery returns not found. Its helper
+must pass `check-gsa-support` before any credential request; update the helper
+release pin after ee-apps publishes the delegation image. GSA PATs are not
+cached. The dedicated branch disables redirects/hooks/local credential fallback,
+fetches the immutable SHA, and verifies commit/tree before emitting results.
+It does not copy the PAT into Git configuration or the source workspace. Submodules/external fetch are
 not enabled by this branch. Compile/image tasks reuse existing runtime trust
 and registry identity; no new namespace or sandbox is implied.
 

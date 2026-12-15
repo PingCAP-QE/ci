@@ -38,9 +38,6 @@ spec:
       description: |
         A workspace containing CA certificates, this will be used by Git to
         verify the peer with when fetching or pushing over HTTPS.
-    - name: gsa-source-token
-      optional: true
-      description: Source bot PAT in a token file; bound only to the checkout Task.
   params:
     - name: expected-tree
       type: string
@@ -212,7 +209,29 @@ spec:
           value: "$(params.git-auth-fallback-credentials)"
         - name: user-home
           value: "$(params.userHome)"
+    - name: setup-gsa-git-auth
+      when:
+        - input: "$(params.scenario)"
+          operator: in
+          values: ["gsa"]
+      ref:
+        name: setup-git-auth
+      params:
+        - name: broker-url
+          value: "$(params.git-auth-broker-url)"
+        - name: permissions
+          value: contents=read
+        - name: fallback-credentials-path
+          value: ""
+        - name: caller-token-file
+          value: /var/run/git-broker/token
+        - name: user-home
+          value: "$(params.userHome)"
     - name: clone
+      volumeMounts:
+        - name: git-broker-identity
+          mountPath: /var/run/git-broker
+          readOnly: true
       image: "$(params.gitInitImage)"
       env:
         - name: HOME
@@ -223,10 +242,6 @@ spec:
           value: "$(params.expected-tree)"
         - name: BUILD_SCENARIO
           value: "$(params.scenario)"
-        - name: GSA_TOKEN_BOUND
-          value: "$(workspaces.gsa-source-token.bound)"
-        - name: GSA_TOKEN_PATH
-          value: "$(workspaces.gsa-source-token.path)/token"
         - name: FETCH_EXTERNAL
           value: "$(params.fetch-external)"
         - name: PARAM_REVISION
@@ -282,11 +297,15 @@ spec:
         set -eu
 
         if [ "$BUILD_SCENARIO" = gsa ]; then
-          # No PAT is copied into the source workspace or Git configuration.
-          # The source credential is never available to a later build Task.
+          # Broker delegates only App-uncovered repositories to GSA broker.
+          # No PAT Secret is mounted; only this Task has the caller identity.
           set +x
-          test "$GSA_TOKEN_BOUND" = true
-          test -s "$GSA_TOKEN_PATH"
+          helper="${PARAM_USER_HOME}/.git-auth/bin/git-credential"
+          helper_config="${PARAM_USER_HOME}/.git-auth/config.json"
+          test -x "$helper"
+          # Fail before requesting credentials if the helper image predates
+          # GSA source handling and its no-disk-cache contract.
+          "$helper" check-gsa-support
           test "$FETCH_EXTERNAL" = false
           test "$PARAM_DELETE_EXISTING" = true
           test -z "$PARAM_GIT_INSTEAD_OF"
@@ -297,22 +316,12 @@ spec:
           printf '%s' "$PARAM_SUBDIRECTORY" | grep -Eq '^[A-Za-z0-9_-]+$'
           CHECKOUT_DIR="${WORKSPACE_OUTPUT_PATH}/${PARAM_SUBDIRECTORY}"
           test "$CHECKOUT_DIR" != "$WORKSPACE_OUTPUT_PATH/"
-          auth_dir=$(mktemp -d)
-          trap 'rm -rf "$auth_dir"' EXIT
+          trap 'rm -rf "${PARAM_USER_HOME}/.git-auth"' EXIT
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+          export GIT_ASKPASS=/bin/false
           unset GIT_TRACE GIT_TRACE_PACKET GIT_TRACE_CURL GIT_CURL_VERBOSE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-          export GIT_ASKPASS="$auth_dir/askpass" GSA_TOKEN_PATH
-          cat > "$GIT_ASKPASS" <<'ASKPASS'
-        #!/bin/sh
-        case "$1" in
-          *Username*) printf '%s\n' ti-security-bot ;;
-          *Password*) cat "$GSA_TOKEN_PATH" ;;
-          *) exit 1 ;;
-        esac
-        ASKPASS
-          chmod 700 "$GIT_ASKPASS"
           git_gsa() {
-            git -c credential.helper= -c core.hooksPath=/dev/null -c http.followRedirects=false -c protocol.file.allow=never "$@"
+            git -c credential.helper= -c credential.useHttpPath=true -c "credential.helper=$helper -config $helper_config" -c core.hooksPath=/dev/null -c http.followRedirects=false -c protocol.file.allow=never "$@"
           }
           mkdir -p "$CHECKOUT_DIR"
           # Match deleteExisting semantics, including a previous failed attempt.
@@ -328,11 +337,13 @@ spec:
           git_gsa checkout --detach -q "$PARAM_REVISION"
           test "$(git_gsa rev-parse HEAD)" = "$PARAM_REVISION"
           test "$(git_gsa rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          auth_mode=$(cat "${PARAM_USER_HOME}/.git-auth/source")
+          case "$auth_mode" in app|gsa) ;; *) exit 1 ;; esac
           git_gsa rev-parse HEAD | tr -d '\n' > "$(results.commit.path)"
           git_gsa rev-parse 'HEAD^{tree}' | tr -d '\n' > "$(results.tree.path)"
           git_gsa log -1 --pretty=%ct | tr -d '\n' > "$(results.committer-date.path)"
           printf '%s' "$PARAM_URL" > "$(results.url.path)"
-          printf '%s' gsa-bot > "$(results.git-auth-mode.path)"
+          printf '%s' "$auth_mode" > "$(results.git-auth-mode.path)"
           exit 0
         fi
         case "$BUILD_SCENARIO" in dev|hotfix) ;; *) exit 1 ;; esac
@@ -731,3 +742,10 @@ spec:
         printf "%s" "${RESULT_COMMITTER_DATE}" > "$(results.external-committer-date.path)"
         printf "%s" "${RESULT_SHA}" > "$(results.external-commit.path)"
         printf "%s" "${PARAM_URL}" > "$(results.external-url.path)"
+  volumes:
+    - name: git-broker-identity
+      projected:
+        sources:
+          - serviceAccountToken:
+              path: token
+              expirationSeconds: 600

@@ -49,6 +49,10 @@ spec:
         fallback and makes git fail explicitly.
       type: string
       default: ""
+    - name: caller-token-file
+      description: Projected Kubernetes caller identity path; contains no GitHub credential.
+      type: string
+      default: /var/run/secrets/kubernetes.io/serviceaccount/token
     - name: user-home
       description: >-
         Shared home directory of the pod. Tekton mounts it in every step, so the
@@ -64,6 +68,8 @@ spec:
       value: "$(params.hosts)"
     - name: PARAM_FALLBACK_CREDENTIALS
       value: "$(params.fallback-credentials-path)"
+    - name: PARAM_CALLER_TOKEN_FILE
+      value: "$(params.caller-token-file)"
     - name: PARAM_USER_HOME
       value: "$(params.user-home)"
   image: "$(params.helper-image)"
@@ -81,6 +87,7 @@ spec:
 
     "${git_auth_dir}/bin/git-credential" setup \
       -home "${PARAM_USER_HOME}" \
+      -token-file "${PARAM_CALLER_TOKEN_FILE}" \
       -broker-url "${PARAM_BROKER_URL}" \
       -permissions "${PARAM_PERMISSIONS}" \
       -hosts "${PARAM_HOSTS}" \
