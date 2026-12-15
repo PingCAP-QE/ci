@@ -85,10 +85,15 @@ spec:
     cp /ko-app/git-credential "${git_auth_dir}/bin/git-credential"
     chmod 0755 "${git_auth_dir}/bin/git-credential"
 
-    "${git_auth_dir}/bin/git-credential" setup \
+    set -- \
       -home "${PARAM_USER_HOME}" \
-      -token-file "${PARAM_CALLER_TOKEN_FILE}" \
       -broker-url "${PARAM_BROKER_URL}" \
       -permissions "${PARAM_PERMISSIONS}" \
       -hosts "${PARAM_HOSTS}" \
       -fallback-credentials "${PARAM_FALLBACK_CREDENTIALS}"
+    # Preserve the original invocation for existing App consumers and older
+    # pinned helper images. Only dedicated projected identities need the flag.
+    if [ "${PARAM_CALLER_TOKEN_FILE}" != /var/run/secrets/kubernetes.io/serviceaccount/token ]; then
+      set -- "$@" -token-file "${PARAM_CALLER_TOKEN_FILE}"
+    fi
+    "${git_auth_dir}/bin/git-credential" setup "$@"
