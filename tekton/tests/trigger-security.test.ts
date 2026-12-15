@@ -122,7 +122,7 @@ Deno.test("request headers cannot waive a repository allowlist", () => {
       assert(
         value.includes("body.repository.full_name in [") ||
           value.includes(
-            "body.repository.full_name.matches('^pingcap/tidb-ghsa(-[a-z0-9]{4}){3}$')",
+            "body.repository.full_name.matches('^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+-ghsa(-[a-z0-9]{4}){3}$')",
           ),
         `${path} must keep a strict repository.full_name allowlist`,
       );

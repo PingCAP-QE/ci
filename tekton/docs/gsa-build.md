@@ -2,8 +2,9 @@
 
 Tibuild resolves the private fork ref to a fixed SHA and sends its normal signed
 synthetic GitHub event with `scenario=gsa`. The existing EventListener verifies
-the HMAC; `fake-github-gsa` handles PR/branch events for the initial TiDB
-linux/amd64 scope, selects the configured `TIBUILD_REGISTRY_GSA`, and invokes the
+the HMAC; `fake-github-gsa` handles PR/branch/tag events, validates the derived upstream
+against the existing hotfix repository boundary, selects the configured
+`TIBUILD_REGISTRY_GSA`, and invokes the
 existing `pingcap-build-package-linux` Pipeline.
 
 The small inline run template omits the legacy SSH/PAT workspace and selects the
@@ -23,3 +24,9 @@ registries. Fixed-SHA fetching preserves reruns after a branch or PR force-push.
 Deploy the receiver and HMAC listener configuration before enabling tibuild GSA
 requests. Keep task/API/log/artifact reads authenticated. Do not submit the old
 operator-generated PipelineRun plans: tibuild is the submission/record entry point.
+
+Repository/component/resource/profile mapping follows the existing hotfix Linux
+route, including its aliases and amd64/arm64 targets. Tibuild uses its configured
+product/edition/platform policy rather than a GSA-only TiDB catalogue. Darwin
+MacBuild credential delegation is a separate receiver prerequisite; this change
+does not claim that its private-source checkout is ready.
