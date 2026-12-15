@@ -35,9 +35,9 @@ spec:
             - key: source
               expression: >-
                 header.canonical('ce-type') == 'net.pingcap.tibuild.gsa.pull_request' ?
-                {'ref': body.pull_request.base.ref, 'revision': body.pull_request.head.sha,
-                 'refspec': 'refs/pull/' + string(body.pull_request.number) + '/head:pull/' + string(body.pull_request.number)} :
-                {'ref': body.ref, 'revision': body.after, 'refspec': '+refs/heads/*:refs/heads/*'}
+                {'ref': 'pull/' + string(body.pull_request.number), 'revision': body.pull_request.head.sha,
+                 'refspec': '+refs/heads/*:refs/heads/* +' + body.pull_request.head.sha + ':refs/heads/pull/' + string(body.pull_request.number)} :
+                {'ref': body.ref, 'revision': body.after, 'refspec': '+refs/heads/*:refs/heads/* ' + body.after}
   bindings:
     - { name: git-url, value: 'https://github.com/$(body.repository.full_name).git' }
     - { name: git-ref, value: $(extensions.source.ref) }

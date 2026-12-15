@@ -31,6 +31,12 @@ Deno.test("GSA simulated PR and branch events reuse the Linux build with a CI-ow
       overlay(trigger, "source", body, header, "revision"),
       "0123456789abcdef0123456789abcdef01234567",
     );
+    const refspec = overlay(trigger, "source", body, header, "refspec") as string;
+    assert(refspec.includes("0123456789abcdef0123456789abcdef01234567"));
+    assert(!refspec.includes("refs/pull/"));
+    if (kind === "pr") {
+      assertEquals(overlay(trigger, "source", body, header, "ref"), "pull/42");
+    }
     const custom = load<Trigger>(path, {
       ...registryConfig,
       TIBUILD_REGISTRY_GSA: "europe-docker.pkg.dev/build-project/private",
