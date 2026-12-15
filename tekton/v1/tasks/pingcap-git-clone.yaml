@@ -164,9 +164,8 @@ spec:
       default: "contents=read"
     - name: git-auth-fallback-credentials
       description: >-
-        Path to a .git-credentials file used when the broker denies the request,
-        for repositories outside the App installation. Empty disables the
-        fallback, so git fails with the broker error instead of prompting.
+        Deprecated compatibility field; must be empty when using broker auth.
+        App-uncovered repositories use configured GSA delegation.
       type: string
       default: ""
   results:

@@ -100,8 +100,8 @@ spec:
       type: string
     - name: git-auth-fallback-credentials
       description: >-
-        Path to a .git-credentials file used when the broker denies the request.
-        Empty makes git fail explicitly for repositories outside the App.
+        Deprecated compatibility field; must be empty when using broker auth.
+        App-uncovered repositories use configured GSA delegation.
       type: string
       default: ""
   results:

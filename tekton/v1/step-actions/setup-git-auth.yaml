@@ -25,7 +25,7 @@ spec:
         ee-apps release tag (github-token-broker-git-credential). The value is
         not request-derived; it must stay a pinned company image.
       type: string
-      default: "ghcr.io/pingcap-qe/ee-apps/github-token-broker-git-credential:v2026.10.25-6-g9218dd0"
+      default: "ghcr.io/pingcap-qe/ee-apps/github-token-broker-git-credential:v2026.12.13-9-g78724cc7@sha256:6656071e91b547a4a2b4c6d3b438668cfb89812c49b9b12af685f83def83dde5"
     - name: broker-url
       description: >-
         Base URL of the in-cluster token broker. Required: the caller decides it
@@ -44,9 +44,9 @@ spec:
       default: "github.com"
     - name: fallback-credentials-path
       description: >-
-        Optional .git-credentials file used when the broker denies the request,
-        for repositories outside the App installation. Empty disables the
-        fallback and makes git fail explicitly.
+        Deprecated compatibility field; must be empty. App-uncovered repositories
+        use configured GSA delegation in the broker. The helper never uses
+        a local PAT fallback.
       type: string
       default: ""
     - name: caller-token-file
