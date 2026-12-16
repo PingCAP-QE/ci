@@ -14,9 +14,10 @@ global_definitions:
                   - amd64
   decoration_config: &decoration_config
     timeout: 3h
-  # hack/e2e.sh adds this as the docker.io mirror of containerd on the kind nodes. Without
-  # it the nodes pull every image of the test pods from Docker Hub anonymously and hit the
-  # pull rate limit (429). containerd falls back to docker.io for what the mirror cannot serve.
+  # The docker.io mirror of containerd on the kind nodes (hack/e2e.sh) and of the BuildKit
+  # builder (hack/run-e2e-kind.sh, which drops the leading /v2 for it). It replaces the
+  # default of run-e2e-kind.sh, https://mirror.gcr.io. Both fall back to docker.io for what
+  # the mirror cannot serve.
   e2e_runner_env: &e2e_runner_env
     - name: DOCKER_IO_MIRROR
       value: https://us-docker.pkg.dev/v2/pingcap-testing-account/dockerhub-remote
