@@ -30,7 +30,6 @@ presubmits:
       always_run: false # debug
       # skip_if_only_changed: "(\\.md|Dockerfile|OWNERS|OWNERS_ALIASES)$"
       branches:
-        - ^master$
         - ^feature[_/].+
       spec:
         containers:
