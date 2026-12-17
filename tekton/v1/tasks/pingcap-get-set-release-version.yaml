@@ -143,10 +143,9 @@ spec:
         #!/bin/sh
         set -e
 
-        if printf '%s' "${GIT_REFSPEC}" | grep -E '^refs/pull/[0-9]+(/.+)?:pull/[0-9]+$'; then
-          # Extract the part after the colon
-          ref="$(printf '%s' "${GIT_REFSPEC}" | awk -F: '{print $2}')"
-          printf '%s' "${ref}" > "${BUILD_REF_RESULT}"
+        # Ordinary PRs fetch a remote ref and GSA fetches a pinned SHA. Both target pull/<number>.
+        if printf '%s' "${GIT_REFSPEC}" | grep -Eq '^(refs/pull/[0-9]+(/.+)?|[+][0-9a-f]{40}):pull/[0-9]+$'; then
+          printf '%s' "${GIT_REFSPEC##*:}" > "${BUILD_REF_RESULT}"
         else
           printf '%s' "${GIT_REF}" > "${BUILD_REF_RESULT}"
         fi
