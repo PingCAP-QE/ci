@@ -42,6 +42,7 @@ spec:
       params:
         - name: filter
           value: >-
+            body.ref_type == 'tag' && body.ref != '' &&
             {'dev': '${TIBUILD_REGISTRY_DEV}', 'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'}[extensions.scenario].matches(
               '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
             (
@@ -189,8 +190,8 @@ spec:
               expression: >-
                 {
                   'ref': body.ref,
-                  'revision': extensions.build.serverless && header.canonical('ce-paramGitRevision') != '' ? header.canonical('ce-paramGitRevision') : body.ref,
-                  'refspec': extensions.build.serverless ? (header.canonical('ce-paramGitRevision') != '' ? '+' + header.canonical('ce-paramGitRevision') + ':refs/devbuild/source' : '+refs/tags/' + body.ref + ':refs/tags/' + body.ref) : '+refs/heads/*:refs/heads/*'
+                  'revision': body.ref,
+                  'refspec': '+refs/tags/' + body.ref + ':refs/tags/' + body.ref
                 }
 
   bindings:

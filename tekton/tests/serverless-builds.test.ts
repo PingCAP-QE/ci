@@ -666,11 +666,17 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
           );
           assertEquals(
             overlay(trigger, "source", body, header, "revision"),
-            sha,
+            kind === "tag-create" ? body.ref : sha,
           );
           assertEquals(
             overlay(trigger, "source", body, header, "refspec"),
-            `+${sha}:refs/devbuild/source`,
+            kind === "pr"
+              ? `+${sha}:pull/42`
+              : kind === "branch-push"
+              ? `+${sha}:refs/heads/feature/test`
+              : kind === "commit"
+              ? `${sha} +refs/tags/*:refs/tags/*`
+              : `+refs/tags/${body.ref}:refs/tags/${body.ref}`,
           );
 
           assertEquals(
