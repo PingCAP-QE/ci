@@ -521,7 +521,10 @@ def assertRefsMatchJob(refs) {
     }
     final expected = "${parts[0]}/${parts[1]}"
     final actual = "${refs?.org}/${refs?.repo}"
-    if (!expected.equalsIgnoreCase(actual)) {
+    // TiCSE moved repositories, but this one Jenkins job keeps its legacy identity.
+    final migratedTicseJob = jobName == 'tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen' &&
+        actual.equalsIgnoreCase('pingcap/ticse')
+    if (!expected.equalsIgnoreCase(actual) && !migratedTicseJob) {
         error("refusing to check out ${actual}: job ${jobName} is bound to ${expected}")
     }
 }

@@ -320,6 +320,87 @@ class TestProw {
         }
     }
 
+    static class TicseJobBinding {
+        @Test
+        void shouldKeepTheLegacyJobIdentityAndCheckoutTheRequestedRepository() {
+            def cases = [
+                [job: 'tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen',
+                 org: 'pingcap', repo: 'ticse'],
+                [job: 'tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen',
+                 org: 'tidbcloud', repo: 'cloud-storage-engine'],
+                [job: 'tidbcloud/cloud-storage-engine/pull_unit_test',
+                 org: 'tidbcloud', repo: 'cloud-storage-engine'],
+                [job: 'pingcap/ticse/pull_integration_realcluster_test_next_gen',
+                 org: 'pingcap', repo: 'ticse'],
+            ]
+            cases.each { c ->
+                def events = []
+                def jobEnv = [JOB_NAME: c.job, GIT_CDN_ENABLED: 'true']
+                def requested = refs() + [org: c.org, repo: c.repo]
+                def originalRefs = requested.toString()
+                def script = loadProw(
+                    env: jobEnv,
+                    sshagent: { Map args, Closure body ->
+                        events << args.credentials
+                        body()
+                    },
+                    withEnv: { List environment, Closure body ->
+                        events.addAll(environment.collect { it.toString() })
+                        body()
+                    },
+                    sh: { Map args -> events << args.label },
+                    error: { String message -> throw new IllegalStateException(message) })
+
+                script.checkoutRefs(requested, 'github-bot-ssh', 5)
+
+                assertTrue("${c}: retain the explicit credential", events.contains(['github-bot-ssh']))
+                assertTrue("${c}: checkout the requested repository", events.contains(
+                    "TIPIPELINE_CHECKOUT_REMOTE=git@github.com:${c.org}/${c.repo}.git".toString()))
+                assertTrue("${c}: retain the base SHA", events.contains('TIPIPELINE_CHECKOUT_SHA=abcdef1234567890'))
+                assertTrue("${c}: retain the pull SHA", events.contains('TIPIPELINE_CHECKOUT_MERGE_SHAS=1234567890abcdef'))
+                assertTrue("${c}: reach the checkout step", events.contains('Checkout and merge pull request(s) to target if exist'))
+                assertEquals("${c}: do not rewrite REFS", originalRefs, requested.toString())
+                assertEquals("${c}: retain the job identity", c.job, jobEnv.JOB_NAME)
+            }
+        }
+
+        @Test
+        void shouldRejectOtherJobsAndOtherRepositoriesForTheMigrationException() {
+            def legacyJob = 'tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen'
+            def cases = [
+                [job: legacyJob, org: 'pingcap', repo: 'tidb'],
+                [job: legacyJob, org: 'pingcap', repo: 'ticse-other'],
+                [job: legacyJob, org: 'tikv', repo: 'ticse'],
+                [job: legacyJob, org: 'tidbcloud', repo: 'ticse'],
+                [job: legacyJob, org: 'third-party', repo: 'cloud-storage-engine'],
+            ] + [
+                'tidbcloud/cloud-storage-engine/pull_unit_test',
+                'tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen',
+                'tidbcloud/cloud-storage-engine/dedicated/pull_integration_realcluster_test_next_gen',
+                "${legacyJob}_extra".toString(),
+                "${legacyJob}/1".toString(),
+                "folder/${legacyJob}".toString(),
+                'tidbcloud/cloud-storage-engine/prefix_pull_integration_realcluster_test_next_gen',
+                'tidbcloud/cloud-storage-engine-other/pull_integration_realcluster_test_next_gen',
+                'pingcap/tidb/pull_integration_realcluster_test_next_gen',
+            ].collect { [job: it, org: 'pingcap', repo: 'ticse'] }
+            cases.each { c ->
+                def events = []
+                def script = loadProw(
+                    env: [JOB_NAME: c.job],
+                    sh: { Map args -> events << args },
+                    error: { String message -> throw new IllegalStateException(message) })
+                try {
+                    script.checkoutPublicRefs(refs() + [org: c.org, repo: c.repo])
+                    fail("${c}: expected the repository mismatch to be refused")
+                } catch (IllegalStateException expected) {
+                    assertTrue("${c}: reject at the job binding", expected.message.contains('is bound to'))
+                }
+                assertTrue("${c}: refuse before checkout shell execution", events.isEmpty())
+            }
+        }
+    }
+
     /**
      * The submodule transport has exactly two shapes, chosen by whether the
      * instance has a token broker. There is no client-side `.gitmodules` check
