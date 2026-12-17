@@ -10,6 +10,10 @@ spec:
     - name: git-ref
       type: string
       default: master
+    - name: git-pr-base
+      description: PR target branch for enterprise-plugin resolution only.
+      type: string
+      default: ""
     - name: git-refspec
       default: +refs/heads/*:refs/heads/*
       type: string
@@ -126,6 +130,8 @@ spec:
           value: $(params.git-instead-of)
         - name: git-ref
           value: $(params.git-ref)
+        - name: git-pr-base
+          value: $(params.git-pr-base)
         - name: fetch-external
           value: $(params.fetch-external)
         - name: external-git-ref

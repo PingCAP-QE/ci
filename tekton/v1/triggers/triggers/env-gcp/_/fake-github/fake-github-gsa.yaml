@@ -157,6 +157,7 @@ spec:
   bindings:
     - { name: git-url, value: 'https://github.com/$(body.repository.full_name).git' }
     - { name: git-ref, value: $(extensions.source.ref) }
+    - { name: git-pr-base, value: $(body.pull_request.base.ref) }
     - { name: git-revision, value: $(extensions.source.revision) }
     - { name: git-refspec, value: $(extensions.source.refspec) }
     - { name: ce-context, value: $(extensions.ce-context) }
@@ -169,6 +170,7 @@ spec:
       params:
         - name: git-url
         - name: git-ref
+        - name: git-pr-base
         - name: git-revision
         - name: git-refspec
         - name: ce-context
@@ -205,6 +207,7 @@ spec:
             params:
               - { name: git-url, value: $(tt.params.git-url) }
               - { name: git-ref, value: $(tt.params.git-ref) }
+              - { name: git-pr-base, value: $(tt.params.git-pr-base) }
               - { name: git-revision, value: $(tt.params.git-revision) }
               - { name: git-refspec, value: $(tt.params.git-refspec) }
               - { name: registry, value: $(tt.params.registry) }
