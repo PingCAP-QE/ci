@@ -35,3 +35,14 @@ does not claim that its private-source checkout is ready.
 GSA submissions require `pull/<positive PR number>`; branch/tag/commit inputs
 are rejected before source reads or build records. Only the pull-request listener
 group admits GSA. Reruns retain the PR identity and recorded head SHA.
+
+TiDB Enterprise checkout honors an explicit `pluginGitRef` first. Otherwise
+it resolves the plugin from the PR target branch in `git-ref`, as for ordinary
+PR builds. The refspec `+<head SHA>:pull/<number>` fetches the recorded
+commit into the same local branch used for ordinary PR builds. Both paths
+use that destination for artifact tags.
+
+If tibuild omits the target branch on rerun, `git-ref` falls back to
+`pull/<number>`. Checkout can recover the patch branch from a dated hotfix
+tag on the pinned source. If that tag is unavailable, submit a new request
+with an explicit plugin ref. Pin the plugin SHA for reproducible plugin builds.
