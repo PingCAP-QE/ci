@@ -41,7 +41,7 @@ Deno.test("GSA simulated PR events reuse the Linux build with a CI-owned destina
     assert(refspec.includes("0123456789abcdef0123456789abcdef01234567"));
     assert(!refspec.includes("refs/pull/"));
     if (kind === "pr") {
-      assertEquals(overlay(trigger, "source", body, header, "ref"), "pull/42");
+      assertEquals(overlay(trigger, "source", body, header, "ref"), "main");
     }
     const custom = load<Trigger>(path, {
       ...registryConfig,

@@ -42,6 +42,8 @@ spec:
       params:
         - name: filter
           value: >-
+            body.ref_type == 'tag' && body.ref != '' &&
+            (header.canonical('ce-paramGitRevision') == '' || header.canonical('ce-paramGitRevision').matches('^[0-9a-f]{40}$')) &&
             {'dev': '${TIBUILD_REGISTRY_DEV}', 'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'}[extensions.scenario].matches(
               '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
             (
@@ -185,12 +187,13 @@ spec:
                   'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'
                 }[extensions.scenario]
 
+            # Create events carry a signed tag name. Checkout verifies the optional SHA against it.
             - key: source
               expression: >-
                 {
                   'ref': body.ref,
-                  'revision': extensions.build.serverless && header.canonical('ce-paramGitRevision') != '' ? header.canonical('ce-paramGitRevision') : body.ref,
-                  'refspec': extensions.build.serverless ? (header.canonical('ce-paramGitRevision') != '' ? '+' + header.canonical('ce-paramGitRevision') + ':refs/devbuild/source' : '+refs/tags/' + body.ref + ':refs/tags/' + body.ref) : '+refs/heads/*:refs/heads/*'
+                  'revision': header.canonical('ce-paramGitRevision') != '' ? header.canonical('ce-paramGitRevision') : body.ref,
+                  'refspec': '+refs/tags/' + body.ref + ':refs/tags/' + body.ref
                 }
 
   bindings:

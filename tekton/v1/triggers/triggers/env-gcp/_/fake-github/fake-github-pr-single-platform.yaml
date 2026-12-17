@@ -42,6 +42,7 @@ spec:
       params:
         - name: filter
           value: >-
+            body.pull_request.number > 0 && body.pull_request.head.sha.matches('^[0-9a-f]{40}$') &&
             {'dev': '${TIBUILD_REGISTRY_DEV}', 'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'}[extensions.scenario].matches(
               '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
             (
@@ -184,12 +185,15 @@ spec:
                   'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'
                 }[extensions.scenario]
 
+            # Use the PR base for plugin resolution. A rerun may only have the PR number and SHA.
+            # Keep the PR number in a local ref without fetching a mutable remote PR head.
             - key: source
               expression: >-
                 {
-                  'ref': extensions.build.serverless ? 'pull/' + string(body.pull_request.number) : body.pull_request.base.ref,
-                  'revision': extensions.build.serverless && header.canonical('ce-paramGitRevision') != '' ? header.canonical('ce-paramGitRevision') : body.pull_request.head.sha,
-                  'refspec': extensions.build.serverless ? (header.canonical('ce-paramGitRevision') != '' ? '+' + header.canonical('ce-paramGitRevision') + ':refs/devbuild/source' : '+refs/pull/' + string(body.pull_request.number) + '/head:refs/devbuild/source') : 'refs/pull/' + string(body.pull_request.number) + '/head:pull/' + string(body.pull_request.number)
+                  'ref': has(body.pull_request.base) && has(body.pull_request.base.ref) && body.pull_request.base.ref != ''
+                    ? body.pull_request.base.ref : 'pull/' + string(body.pull_request.number),
+                  'revision': body.pull_request.head.sha,
+                  'refspec': '+' + body.pull_request.head.sha + ':pull/' + string(body.pull_request.number)
                 }
 
   bindings:
