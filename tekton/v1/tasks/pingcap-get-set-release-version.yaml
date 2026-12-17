@@ -143,7 +143,10 @@ spec:
         #!/bin/sh
         set -e
 
-        if printf '%s' "${GIT_REFSPEC}" | grep -E '^refs/pull/[0-9]+(/.+)?:pull/[0-9]+$'; then
+        # GSA pins the source SHA to a local PR ref. Keep pull/<number> for artifact tags.
+        if printf '%s' "${GIT_REFSPEC}" | grep -Eq '^[+]refs/heads/[*]:refs/heads/[*] [+][0-9a-f]{40}:refs/devbuild/pull/[1-9][0-9]*$'; then
+          printf 'pull/%s' "${GIT_REFSPEC##*/}" > "${BUILD_REF_RESULT}"
+        elif printf '%s' "${GIT_REFSPEC}" | grep -E '^refs/pull/[0-9]+(/.+)?:pull/[0-9]+$'; then
           # Extract the part after the colon
           ref="$(printf '%s' "${GIT_REFSPEC}" | awk -F: '{print $2}')"
           printf '%s' "${ref}" > "${BUILD_REF_RESULT}"

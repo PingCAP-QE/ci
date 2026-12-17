@@ -150,14 +150,19 @@ spec:
                 : extensions.upstream.name
             - key: registry
               expression: "'${TIBUILD_REGISTRY_GSA}'"
+            # Use the PR base for plugin resolution. A rerun may only have the PR number and SHA.
+            # Keep the PR number in a local ref without fetching a mutable remote PR head.
             - key: source
               expression: >-
-                {'ref': 'pull/' + string(body.pull_request.number), 'revision': body.pull_request.head.sha,
-                 'refspec': '+refs/heads/*:refs/heads/* ' + body.pull_request.head.sha}
+                {
+                  'ref': has(body.pull_request.base) && has(body.pull_request.base.ref) && body.pull_request.base.ref != ''
+                    ? body.pull_request.base.ref : 'pull/' + string(body.pull_request.number),
+                  'revision': body.pull_request.head.sha,
+                  'refspec': '+refs/heads/*:refs/heads/* +' + body.pull_request.head.sha + ':refs/devbuild/pull/' + string(body.pull_request.number)
+                }
   bindings:
     - { name: git-url, value: 'https://github.com/$(body.repository.full_name).git' }
     - { name: git-ref, value: $(extensions.source.ref) }
-    - { name: git-pr-base, value: $(body.pull_request.base.ref) }
     - { name: git-revision, value: $(extensions.source.revision) }
     - { name: git-refspec, value: $(extensions.source.refspec) }
     - { name: ce-context, value: $(extensions.ce-context) }
@@ -170,7 +175,6 @@ spec:
       params:
         - name: git-url
         - name: git-ref
-        - name: git-pr-base
         - name: git-revision
         - name: git-refspec
         - name: ce-context
@@ -207,7 +211,6 @@ spec:
             params:
               - { name: git-url, value: $(tt.params.git-url) }
               - { name: git-ref, value: $(tt.params.git-ref) }
-              - { name: git-pr-base, value: $(tt.params.git-pr-base) }
               - { name: git-revision, value: $(tt.params.git-revision) }
               - { name: git-refspec, value: $(tt.params.git-refspec) }
               - { name: registry, value: $(tt.params.registry) }

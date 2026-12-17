@@ -5,6 +5,7 @@ import {
   load,
   overlay,
   payload,
+  sha,
   type Trigger,
 } from "./trigger-test-utils.ts";
 
@@ -22,13 +23,7 @@ const task = load<{
 }>("tekton/v1/tasks/pingcap-git-clone.yaml");
 const repo = "pingcap/tidb-ghsa-aaaa-bbbb-cccc";
 const url = "https://github.com/" + repo + ".git";
-type Params = { name: string; value: string }[];
-type InlineTrigger = Trigger & {
-  spec: {
-    template: { spec: { resourcetemplates: { spec: { params: Params } }[] } };
-  };
-};
-const trigger = load<InlineTrigger>(
+const trigger = load<Trigger>(
   "tekton/v1/triggers/triggers/env-gcp/_/fake-github/fake-github-gsa.yaml",
 );
 
@@ -75,6 +70,8 @@ Deno.test("All plugin steps accept TiDB Enterprise forks and retain the source b
 Deno.test("GSA TiDB Enterprise keeps the PR identity separate from plugin resolution", () => {
   const body = payload(repo, "pr");
   body.tibuild = { scenario: "gsa" };
+  const base = "release-8.5-20260101-v8.5.6";
+  body.pull_request = { number: 42n, head: { sha }, base: { ref: base } };
   for (const arch of ["amd64", "arm64"]) {
     const header = {
       "ce-type": "net.pingcap.tibuild.devbuild.pull_request",
@@ -82,7 +79,7 @@ Deno.test("GSA TiDB Enterprise keeps the PR identity separate from plugin resolu
       "ce-paramprofile": "enterprise",
     };
     assert(filter(trigger, body, header));
-    assertEquals(overlay(trigger, "source", body, header, "ref"), "pull/42");
+    assertEquals(overlay(trigger, "source", body, header, "ref"), base);
     assertEquals(
       overlay(trigger, "custom-params", body, header, "fetch-external"),
       "true",
@@ -95,27 +92,47 @@ Deno.test("GSA TiDB Enterprise keeps the PR identity separate from plugin resolu
       "false",
     );
   }
-  const pipeline = load<
-    {
-      spec: {
-        tasks: { name: string; params: Params }[];
-      };
+});
+
+Deno.test("Pinned GSA refspec preserves PR tags on initial builds and reruns", () => {
+  const version = load<{ spec: { steps: { name: string; script: string }[] } }>(
+    "tekton/v1/tasks/pingcap-get-set-release-version.yaml",
+  );
+  const script = version.spec.steps.find((s) => s.name === "set-ref")!.script;
+  const output = Deno.makeTempFileSync();
+  function buildRef(ref: string, refspec: string) {
+    Deno.writeTextFileSync(output, "");
+    const result = new Deno.Command("sh", {
+      args: ["-c", script],
+      env: { GIT_REF: ref, GIT_REFSPEC: refspec, BUILD_REF_RESULT: output },
+    }).outputSync();
+    assert(result.success, new TextDecoder().decode(result.stderr));
+    return Deno.readTextFileSync(output);
+  }
+  try {
+    for (const base of ["release-8.5", "", undefined]) {
+      const body = payload(repo, "pr");
+      body.tibuild = { scenario: "gsa" };
+      const pr = { number: 42n, head: { sha } };
+      body.pull_request = base === undefined
+        ? pr
+        : { ...pr, base: { ref: base } };
+      const ref = overlay(trigger, "source", body, {}, "ref") as string;
+      const refspec = overlay(trigger, "source", body, {}, "refspec") as string;
+      assertEquals(ref, base || "pull/42");
+      assertEquals(overlay(trigger, "source", body, {}, "revision"), sha);
+      assertEquals(
+        refspec,
+        "+refs/heads/*:refs/heads/* +" + sha + ":refs/devbuild/pull/42",
+      );
+      assertEquals(buildRef(ref, refspec), "pull/42");
     }
-  >("tekton/v1/pipelines/pingcap-build-package-linux.yaml");
-  const checkout = pipeline.spec.tasks.find((t) => t.name === "checkout")!;
-  assertEquals(
-    trigger.spec.bindings?.find((p) => p.name === "git-pr-base")?.value,
-    "$(body.pull_request.base.ref)",
-  );
-  const run = trigger.spec.template.spec.resourcetemplates[0];
-  assertEquals(
-    run.spec.params.find((p) => p.name === "git-pr-base")?.value,
-    "$(tt.params.git-pr-base)",
-  );
-  assertEquals(
-    checkout.params.find((p) => p.name === "git-pr-base")?.value,
-    "$(params.git-pr-base)",
-  );
+    assertEquals(buildRef("main", "refs/pull/7/head:pull/7"), "pull/7");
+    assertEquals(buildRef("main", "+refs/heads/*:refs/heads/*"), "main");
+    assertEquals(buildRef("main", "+" + sha + ":refs/devbuild/source"), "main");
+  } finally {
+    Deno.removeSync(output);
+  }
 });
 
 Deno.test("Plugin resolver uses the explicit ref, PR base or pinned hotfix on rerun", () => {
@@ -125,35 +142,33 @@ Deno.test("Plugin resolver uses the explicit ref, PR base or pinned hotfix on re
     const script = step.script.replaceAll("/workspace/", dir + "/");
     const base = "release-8.5-20260101-v8.5.6";
     for (
-      const [prBase, override, tag, want, source = url, ref = "pull/42"] of [
+      const [ref, override, tag, want, source = url] of [
         [base, "", "v8.5.6-20260102-abcdef0-1-g1234567", "release-8.5.6"],
         [base, "custom", "v8.5.6", "custom"],
         ["release-8.5", "", "v8.5.6", "release-8.5"],
         ["master", "", "v9.0.0", "master"],
-        ["", "", "v8.5.6-20260102-abcdef0-1-g1234567", "release-8.5.6"],
-        ["", "", "1234567", ""],
+        ["pull/42", "", "v8.5.6-20260102-abcdef0-1-g1234567", "release-8.5.6"],
+        ["pull/42", "", "1234567", ""],
+        ["pull/42", "custom", "1234567", "custom"],
         [
-          "",
+          base,
           "",
           "v8.5.6",
           "release-8.5.6",
           "https://github.com/pingcap/tidb.git",
-          base,
         ],
         [
-          "",
+          "release-8.5",
           "",
           "v8.5.6",
           "release-8.5",
           "https://github.com/pingcap/tidb.git",
-          "release-8.5",
         ],
       ]
     ) {
       const params: Record<string, string> = {
         "git-ref": ref,
         "url": source,
-        "git-pr-base": prBase,
         "external-git-ref": override,
         "external-git-url":
           "https://github.com/pingcap-inc/enterprise-plugin.git",
