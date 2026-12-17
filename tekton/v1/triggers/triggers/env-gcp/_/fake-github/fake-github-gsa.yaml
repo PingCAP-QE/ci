@@ -158,7 +158,7 @@ spec:
                   'ref': has(body.pull_request.base) && has(body.pull_request.base.ref) && body.pull_request.base.ref != ''
                     ? body.pull_request.base.ref : 'pull/' + string(body.pull_request.number),
                   'revision': body.pull_request.head.sha,
-                  'refspec': '+refs/heads/*:refs/heads/* +' + body.pull_request.head.sha + ':refs/devbuild/pull/' + string(body.pull_request.number)
+                  'refspec': '+' + body.pull_request.head.sha + ':pull/' + string(body.pull_request.number)
                 }
   bindings:
     - { name: git-url, value: 'https://github.com/$(body.repository.full_name).git' }

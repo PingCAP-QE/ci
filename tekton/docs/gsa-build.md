@@ -38,9 +38,9 @@ group admits GSA. Reruns retain the PR identity and recorded head SHA.
 
 TiDB Enterprise checkout honors an explicit `pluginGitRef` first. Otherwise
 it resolves the plugin from the PR target branch in `git-ref`, as for ordinary
-PR builds. The refspec fetches the recorded SHA into a local
-`refs/devbuild/pull/<number>` ref. The version Task reads the PR number from
-that destination so artifact tags retain the original PR identity.
+PR builds. The refspec `+<head SHA>:pull/<number>` fetches the recorded
+commit into the same local branch used for ordinary PR builds. Both paths
+use that destination for artifact tags.
 
 If tibuild omits the target branch on rerun, `git-ref` falls back to
 `pull/<number>`. Checkout can recover the patch branch from a dated hotfix

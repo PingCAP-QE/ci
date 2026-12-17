@@ -121,15 +121,14 @@ Deno.test("Pinned GSA refspec preserves PR tags on initial builds and reruns", (
       const refspec = overlay(trigger, "source", body, {}, "refspec") as string;
       assertEquals(ref, base || "pull/42");
       assertEquals(overlay(trigger, "source", body, {}, "revision"), sha);
-      assertEquals(
-        refspec,
-        "+refs/heads/*:refs/heads/* +" + sha + ":refs/devbuild/pull/42",
-      );
+      assertEquals(refspec, "+" + sha + ":pull/42");
       assertEquals(buildRef(ref, refspec), "pull/42");
     }
     assertEquals(buildRef("main", "refs/pull/7/head:pull/7"), "pull/7");
     assertEquals(buildRef("main", "+refs/heads/*:refs/heads/*"), "main");
-    assertEquals(buildRef("main", "+" + sha + ":refs/devbuild/source"), "main");
+    assertEquals(buildRef("main", "+" + sha + ":refs/heads/main"), "main");
+    assertEquals(buildRef("main", "+:pull/42"), "main");
+    assertEquals(buildRef("main", "+" + sha + ":pull/42-extra"), "main");
   } finally {
     Deno.removeSync(output);
   }
