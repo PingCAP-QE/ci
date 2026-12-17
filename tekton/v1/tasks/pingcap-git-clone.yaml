@@ -195,8 +195,6 @@ spec:
           value: "$(params.userHome)"
         - name: PARAM_URL
           value: "$(params.url)"
-        - name: PARAM_GIT_REF
-          value: "$(params.git-ref)"
         - name: PARAM_REVISION
           value: "$(params.revision)"
         - name: PARAM_REFSPEC
@@ -309,15 +307,9 @@ spec:
           done
         fi
         git config --global --add safe.directory "${WORKSPACE_OUTPUT_PATH}"
-        # The tag name comes from the signed event. Treat the header SHA only as
-        # an assertion. Legacy callers pass the tag name as the revision.
-        checkout_revision="$PARAM_REVISION"
-        if [ "$PARAM_REFSPEC" = "+refs/tags/$PARAM_GIT_REF:refs/tags/$PARAM_GIT_REF" ] && [ "$PARAM_GIT_REF" != "$PARAM_REVISION" ]; then
-          checkout_revision="refs/tags/$PARAM_GIT_REF"
-        fi
         /ko-app/git-init \
           -url="${PARAM_URL}" \
-          -revision="${checkout_revision}" \
+          -revision="${PARAM_REVISION}" \
           -refspec="${PARAM_REFSPEC}" \
           -path="${CHECKOUT_DIR}" \
           -sslVerify="${PARAM_SSL_VERIFY}" \
@@ -326,10 +318,6 @@ spec:
           -sparseCheckoutDirectories="${PARAM_SPARSE_CHECKOUT_DIRECTORIES}"
         cd "${CHECKOUT_DIR}"
         RESULT_SHA="$(git rev-parse HEAD)"
-        if [ "$checkout_revision" != "$PARAM_REVISION" ] && [ "$RESULT_SHA" != "$PARAM_REVISION" ]; then
-          echo "The requested tag does not match the recorded commit" >&2
-          exit 1
-        fi
         RESULT_COMMITTER_DATE="$(git log -1 --pretty=%ct)"
         printf "%s" "${RESULT_COMMITTER_DATE}" > "$(results.committer-date.path)"
         printf "%s" "${RESULT_SHA}" > "$(results.commit.path)"

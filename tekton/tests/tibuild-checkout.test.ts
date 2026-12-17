@@ -32,7 +32,7 @@ function event(repo: string, scenario: string, kind: string) {
   const headers = {
     "ce-type": "net.pingcap.tibuild.devbuild." + action,
     "ce-paramplatform": "linux/arm64",
-    "ce-paramgitrevision": kind === "tag-create" ? sha : "f".repeat(40),
+    "ce-paramgitrevision": "f".repeat(40),
   };
   const read = (field: string) =>
     overlay(trigger, "source", body, headers, field) as string;
@@ -76,68 +76,21 @@ Deno.test("tibuild distinguishes branch and commit pushes by signed ref", () => 
   }
 });
 
-Deno.test("tibuild tag requests accept a full pin or a legacy signed tag name", () => {
+Deno.test("tibuild tag checkout uses the signed tag name across products", () => {
   for (const [repo, scenario] of cases.slice(0, 3)) {
     const { trigger, body, headers, read } = event(
       repo,
       scenario,
       "tag-create",
     );
-    assert(filter(trigger, body, headers));
-    assertEquals(read("ref"), body.ref);
-    assertEquals(read("revision"), sha);
-    assertEquals(
-      read("refspec"),
-      "+refs/tags/" + body.ref + ":refs/tags/" + body.ref,
-    );
-    headers["ce-paramgitrevision"] = "bad pin";
-    assertFalse(filter(trigger, body, headers));
-    headers["ce-paramgitrevision"] = "";
-    assert(filter(trigger, body, headers));
-    assertEquals(read("revision"), body.ref);
-    assertEquals(
-      read("refspec"),
-      "+refs/tags/" + body.ref + ":refs/tags/" + body.ref,
-    );
-  }
-});
-
-type Task = { spec: { steps: { name: string; script: string }[] } };
-
-Deno.test("checkout selects the signed tag and rejects a mismatched commit", () => {
-  const task = load<Task>("tekton/v1/tasks/pingcap-git-clone.yaml");
-  const script = task.spec.steps.find((s) => s.name === "clone")!.script;
-  const checkout = script.slice(
-    script.indexOf("checkout_revision="),
-    script.indexOf("RESULT_COMMITTER_DATE="),
-  ).replace("/ko-app/git-init", "git_init");
-  const { body, headers, read } = event("pingcap/tidb", "dev", "tag-create");
-  for (const pin of [sha, "e".repeat(40), ""]) {
-    headers["ce-paramgitrevision"] = pin;
-    const result = new Deno.Command("sh", {
-      args: [
-        "-ec",
-        `
-        git_init() {
-          test "$2" = "-revision=$EXPECTED_REVISION" || exit 2
-        }
-        git() { printf '%s' "$TAG_COMMIT"; }
-        ${checkout}
-      `,
-      ],
-      env: {
-        CHECKOUT_DIR: ".",
-        PARAM_GIT_REF: read("ref"),
-        PARAM_REFSPEC: read("refspec"),
-        PARAM_REVISION: read("revision"),
-        EXPECTED_REVISION: pin ? "refs/tags/" + body.ref : String(body.ref),
-        TAG_COMMIT: sha,
-      },
-    }).outputSync();
-    assertEquals(result.code, pin && pin !== sha ? 1 : 0);
-    if (!result.success) {
-      assert(
-        new TextDecoder().decode(result.stderr).includes("does not match"),
+    for (const revision of [sha, "other-ref", ""]) {
+      headers["ce-paramgitrevision"] = revision;
+      assert(filter(trigger, body, headers));
+      assertEquals(read("ref"), body.ref);
+      assertEquals(read("revision"), body.ref);
+      assertEquals(
+        read("refspec"),
+        "+refs/tags/" + body.ref + ":refs/tags/" + body.ref,
       );
     }
   }

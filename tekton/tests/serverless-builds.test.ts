@@ -666,7 +666,7 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
           );
           assertEquals(
             overlay(trigger, "source", body, header, "revision"),
-            sha,
+            kind === "tag-create" ? body.ref : sha,
           );
           assertEquals(
             overlay(trigger, "source", body, header, "refspec"),
@@ -927,8 +927,7 @@ Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", 
                   }`,
                   "ce-paramproduct": product,
                   "ce-paramplatform": platform,
-                  // Branch and PR revisions come from the body. Tag checkout
-                  // verifies a supplied pin against the signed tag name.
+                  // CSE source identity and revision remain payload-derived.
                   "ce-paramgithubrepo": "custom-owner/custom-fork",
                   "ce-paramgitrevision": "f".repeat(40),
                 };
@@ -981,7 +980,7 @@ Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", 
                 if (platform.startsWith("linux/")) {
                   assertEquals(
                     overlay(trigger, "source", body, header, "revision"),
-                    kind === "tag-create" ? header["ce-paramgitrevision"] : sha,
+                    kind === "tag-create" ? body.ref : sha,
                   );
                 }
                 const params = trigger.spec.bindings!;

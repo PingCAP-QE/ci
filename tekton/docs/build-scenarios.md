@@ -28,8 +28,7 @@ missing-config rejection.
 ## Linux source checkout
 
 The single-platform Linux receivers use the same rules for all products,
-including Serverless. GSA accepts only the PR case. Deploy the clone and
-release-version Tasks before enabling the new Trigger expressions.
+including Serverless. GSA accepts only the PR case.
 
 - Branch pushes fetch the signed `after` commit into the requested local branch.
 - Direct commit pushes have `ref == after` and fetch that commit with tags for
@@ -37,9 +36,8 @@ release-version Tasks before enabling the new Trigger expressions.
 - PRs fetch the signed head SHA into `pull/<number>`. The base branch guides
   plugin selection. Reruns without a base fall back to `pull/<number>`.
   The artifact ref remains `pull/<number>` in either case.
-- Tag creates fetch the tag named in the signed body. When present, the
-  `ce-paramGitRevision` header must match the checked-out commit. A moved tag
-  fails checkout before the build runs.
+- Tag creates use the tag name from the signed body for both fetch and checkout.
+  If the tag moves before the fetch, the build uses its new target.
 
 Native GitHub events, Darwin and legacy all-platform receivers keep their
 existing bindings.
