@@ -155,13 +155,6 @@ spec:
         semicolons. Checkout only needs read access.
       type: string
       default: "contents=read"
-    - name: git-auth-fallback-credentials
-      description: >-
-        Path to a .git-credentials file used when the broker denies the request,
-        for repositories outside the App installation. Empty disables the
-        fallback, so git fails with the broker error instead of prompting.
-      type: string
-      default: ""
   results:
     - name: commit
       description: The precise commit SHA that was fetched by this Task.
@@ -177,8 +170,8 @@ spec:
       description: The epoch timestamp of the fetched external repository commit, or empty when skipped.
     - name: git-auth-mode
       description: >-
-        Credential source used by the checkout: app (broker minted a token), pat
-        (fallback credentials file), unused (no authentication was requested) or
+        Credential source used by the checkout: app (installation token), gsa
+        (delegated source credential), unused (no authentication was requested) or
         disabled (git-auth-app=false).
   steps:
     - name: setup-git-auth
@@ -193,8 +186,6 @@ spec:
           value: "$(params.git-auth-broker-url)"
         - name: permissions
           value: "$(params.git-auth-permissions)"
-        - name: fallback-credentials-path
-          value: "$(params.git-auth-fallback-credentials)"
         - name: user-home
           value: "$(params.userHome)"
     - name: clone
@@ -343,17 +334,17 @@ spec:
         fi
     - name: init-external
       image: alpine:3.25
-      when:
+      when: &fetchEnterprisePlugin
         - input: "$(params.fetch-external)"
           operator: in
           values: ["true"]
-        - input: "$(params.url)"
-          operator: in
-          values:
-            - "https://github.com/pingcap/tidb"
-            - "https://github.com/pingcap/tidb.git"
-            - "git@github.com:pingcap/tidb.git"
-            - "ssh://git@github.com/pingcap/tidb.git"
+        - cel: >-
+            '$(params.url)' in [
+              'https://github.com/pingcap/tidb',
+              'https://github.com/pingcap/tidb.git',
+              'git@github.com:pingcap/tidb.git',
+              'ssh://git@github.com/pingcap/tidb.git'
+            ] || '$(params.url)'.matches('^https://github[.]com/pingcap/tidb-ghsa(-[a-z0-9]{4}){3}[.]git$')
       script: |
         #!/bin/sh
         set -eu
@@ -364,17 +355,7 @@ spec:
         printf "" > "$(results.external-url.path)"
     - name: resolve-external
       image: alpine/git:v2.56.1
-      when:
-        - input: "$(params.fetch-external)"
-          operator: in
-          values: ["true"]
-        - input: "$(params.url)"
-          operator: in
-          values:
-            - "https://github.com/pingcap/tidb"
-            - "https://github.com/pingcap/tidb.git"
-            - "git@github.com:pingcap/tidb.git"
-            - "ssh://git@github.com/pingcap/tidb.git"
+      when: *fetchEnterprisePlugin
       workingDir: $(workspaces.output.path)/$(params.subdirectory)
       computeResources:
         requests:
@@ -385,6 +366,8 @@ spec:
           value: "$(workspaces.output.path)"
         - name: SUBDIRECTORY
           value: "$(params.subdirectory)"
+        - name: SOURCE_URL
+          value: "$(params.url)"
         - name: EXTERNAL_GIT_REF
           value: "$(params.external-git-ref)"
         - name: EXTERNAL_GIT_URL
@@ -414,6 +397,16 @@ spec:
         git config --global --add safe.directory "${OUTPUT_PATH}/${SUBDIRECTORY}" || true
 
         release_version="$(git describe --tags --always --dirty --exclude 'v20[0-9][0-9].[0-1][0-9].[0-3][0-9]*')"
+        # On reruns without a base, recover the patch branch only from a dated hotfix tag.
+        case "$SOURCE_URL:$origin_ref" in
+          https://github.com/pingcap/tidb-ghsa-*.git:pull/*)
+            origin_ref=$(printf '%s\n' "$release_version" | sed -nE 's/^v([0-9]+[.][0-9]+[.][0-9]+)-[0-9]{8}-[0-9a-f]{6,}(-[0-9]+-g[0-9a-f]+)?$/release-\1/p')
+            if [ -z "$origin_ref" ]; then
+              echo "Cannot infer the plugin branch without the PR base. Specify pluginGitRef." >&2
+              exit 1
+            fi
+            ;;
+        esac
         echo "origin ref: '$origin_ref'"
 
         pick_remote_release_branch() {
@@ -508,17 +501,7 @@ spec:
         echo "external git revision: $(cat /workspace/pingcap-external-revision)"
     - name: clone-external
       image: "$(params.gitInitImage)"
-      when:
-        - input: "$(params.fetch-external)"
-          operator: in
-          values: ["true"]
-        - input: "$(params.url)"
-          operator: in
-          values:
-            - "https://github.com/pingcap/tidb"
-            - "https://github.com/pingcap/tidb.git"
-            - "git@github.com:pingcap/tidb.git"
-            - "ssh://git@github.com/pingcap/tidb.git"
+      when: *fetchEnterprisePlugin
       env:
         - name: HOME
           value: "$(params.userHome)"

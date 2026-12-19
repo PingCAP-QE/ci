@@ -6,11 +6,33 @@ metadata:
     type: fake-github-pr
 spec:
   interceptors:
+    # el-tibuild verifies HMAC over the body before selecting these triggers.
+    # Tibuild sends only a scene; destinations belong to CI deployment configuration.
+    - name: validate scenario metadata
+      ref: { name: cel }
+      params:
+        - name: filter
+          value: >-
+            (!has(body.tibuild) &&
+             (header.canonical('ce-type').startsWith('net.pingcap.tibuild.devbuild.') ||
+              header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.'))) ||
+            (has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) &&
+            body.tibuild.scenario in ['dev', 'hotfix'])
+        - name: overlays
+          value:
+            - key: scenario
+              # Legacy event types are consulted only when the body has no metadata.
+              expression: >-
+                has(body.tibuild) ? body.tibuild.scenario :
+                (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')
     - name: filter on repo
       ref: { name: cel }
       params:
         - name: filter
           value: >-
+            {'dev': '${TIBUILD_REGISTRY_DEV}', 'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'}[extensions.scenario].matches(
+              '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
+            (
             (body.repository.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tidbcloud/cloud-storage-engine', 'tidbcloud/tiflash-cse', 'tikv/pd', 'tikv/tikv'] &&
             ! (header.canonical('ce-paramPlatform') in [
               'linux/amd64',
@@ -18,6 +40,7 @@ spec:
               'darwin/amd64',
               'darwin/arm64'
             ]))
+            )
         - name: overlays
           value:
             - key: resource-config
@@ -135,9 +158,10 @@ spec:
                 : body.repository.name
             - key: registry
               expression: >-
-                header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ?
-                'us-docker.pkg.dev/pingcap-testing-account/hotfix' :
-                'us-docker.pkg.dev/pingcap-testing-account/dev'
+                {
+                  'dev': '${TIBUILD_REGISTRY_DEV}',
+                  'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'
+                }[extensions.scenario]
 
   bindings:
     - ref: github-pr

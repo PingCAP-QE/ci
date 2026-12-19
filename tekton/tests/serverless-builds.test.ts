@@ -87,7 +87,7 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
   );
   assertEquals(
     compute.args.join(" "),
-    "--git_version_file=/workspace/raw-version.txt --contain_branches_file=/workspace/branches.txt --git_ref=$(params.git-ref) --save_build_git_tag_file=/workspace/new-tag --save_release_version_file=$(results.version.path)",
+    "--git_version_file=/workspace/raw-version.txt --contain_branches_file=/workspace/branches.txt --git_ref=$(params.git-ref) --save_build_git_tag_file=/workspace/new-tag --save_release_version_file=/workspace/release-version.txt",
   );
   assertEquals(compute.when, [{
     input: "$(params.component)",
@@ -202,8 +202,8 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
         }
         const args = cleanup.args.map((arg) =>
           arg.replaceAll("$(params.component)", tc.product).replaceAll(
-            "$(results.version.path)",
-            `${output}/version`,
+            "/workspace/release-version.txt",
+            `${output}/release-version.txt`,
           )
         );
         command("sh", [
@@ -231,14 +231,108 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
             `--git_version_file=${output}/raw-version.txt`,
             `--contain_branches_file=${output}/branches.txt`,
             `--save_build_git_tag_file=${output}/new-tag`,
-            `--save_release_version_file=${output}/version`,
+            `--save_release_version_file=${output}/release-version.txt`,
           ]);
         }
         const want = tc.version === "raw"
           ? Deno.readTextFileSync(`${output}/raw-version.txt`).trim()
           : tc.version;
+        assertEquals(
+          Deno.readTextFileSync(`${output}/release-version.txt`),
+          want,
+        );
+        assertEquals(optionalText(`${output}/version`), undefined);
+        const validate = task.spec.steps.find((step) =>
+          step.name === "validate-version"
+        )!;
+        const script = `${output}/validate.ts`;
+        Deno.writeTextFileSync(script, validate.script);
+        command(Deno.execPath(), [
+          "run",
+          "--allow-read",
+          "--allow-write",
+          script,
+          ...validate.args.map((arg) =>
+            arg.replaceAll("$(params.component)", tc.product)
+              .replaceAll("$(params.git-ref)", tc.ref)
+              .replaceAll("$(results.version.path)", `${output}/version`)
+              .replaceAll("/workspace/", `${output}/`)
+          ),
+        ]);
         assertEquals(Deno.readTextFileSync(`${output}/version`), want);
         assertEquals(optionalText(`${output}/new-tag`), tc.tag);
+      } finally {
+        Deno.removeSync(tmp, { recursive: true });
+      }
+    });
+  }
+});
+
+Deno.test("release version validation rejects non-SemVer before publishing results", async (t) => {
+  const task = load<{ spec: { steps: Step[] } }>(
+    "tekton/v1/tasks/pingcap-get-set-release-version.yaml",
+  );
+  const validate = task.spec.steps.find((step) =>
+    step.name === "validate-version"
+  )!;
+  assert(
+    task.spec.steps.indexOf(validate) >
+      task.spec.steps.findIndex((step) => step.name === "compute-version"),
+  );
+  assert(
+    task.spec.steps.indexOf(validate) <
+      task.spec.steps.findIndex((step) => step.name === "apply-tags"),
+  );
+  for (
+    const [version, valid] of [
+      ["044c984", false],
+      ["", false],
+      ["release-8.5", false],
+      ["v1.2.3-01", false],
+      ["v01.2.3", false],
+      ["v1.2.3\nv2.0.0", false],
+      ["1.2.3", true],
+      ["v0.1.0-alpha.0", true],
+      ["v8.5.3-alpha.0-12-g044c984", true],
+      ["v8.5.3-20261215-044c984", true],
+      ["v8.5.3+build.01", true],
+    ] as const
+  ) {
+    await t.step(JSON.stringify(version), () => {
+      const tmp = Deno.makeTempDirSync();
+      try {
+        const script = `${tmp}/validate.ts`;
+        Deno.writeTextFileSync(script, validate.script);
+        Deno.writeTextFileSync(`${tmp}/release-version.txt`, version);
+        const result = new Deno.Command(Deno.execPath(), {
+          args: [
+            "run",
+            "--allow-read",
+            "--allow-write",
+            script,
+            ...validate.args.map((arg) =>
+              arg.replaceAll("$(params.component)", "cassandra-on-mysql")
+                .replaceAll("$(params.git-ref)", "044c984")
+                .replaceAll("$(results.version.path)", `${tmp}/result`)
+                .replaceAll("/workspace/", `${tmp}/`)
+            ),
+          ],
+          stdout: "piped",
+          stderr: "piped",
+        }).outputSync();
+        const error = new TextDecoder().decode(result.stderr);
+        assertEquals(result.success, valid, error);
+        assertEquals(
+          optionalText(`${tmp}/result`),
+          valid ? version : undefined,
+        );
+        if (!valid) {
+          assert(error.includes("Invalid release version"), error);
+          assert(error.includes(JSON.stringify(version)), error);
+          assert(error.includes("cassandra-on-mysql"), error);
+          assert(error.includes("044c984"), error);
+          assert(error.includes("expected SemVer"), error);
+        }
       } finally {
         Deno.removeSync(tmp, { recursive: true });
       }
@@ -572,11 +666,17 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
           );
           assertEquals(
             overlay(trigger, "source", body, header, "revision"),
-            sha,
+            kind === "tag-create" ? body.ref : sha,
           );
           assertEquals(
             overlay(trigger, "source", body, header, "refspec"),
-            `+${sha}:refs/devbuild/source`,
+            kind === "pr"
+              ? `+${sha}:pull/42`
+              : kind === "branch-push"
+              ? `+${sha}:refs/heads/feature/test`
+              : kind === "commit"
+              ? `${sha} +refs/tags/*:refs/tags/*`
+              : `+refs/tags/${body.ref}:refs/tags/${body.ref}`,
           );
 
           assertEquals(

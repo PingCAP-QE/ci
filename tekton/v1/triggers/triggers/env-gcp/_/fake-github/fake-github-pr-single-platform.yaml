@@ -6,6 +6,25 @@ metadata:
     type: fake-github-pr
 spec:
   interceptors:
+    # el-tibuild verifies HMAC over the body before selecting these triggers.
+    # Tibuild sends only a scene; destinations belong to CI deployment configuration.
+    - name: validate scenario metadata
+      ref: { name: cel }
+      params:
+        - name: filter
+          value: >-
+            (!has(body.tibuild) &&
+             (header.canonical('ce-type').startsWith('net.pingcap.tibuild.devbuild.') ||
+              header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.'))) ||
+            (has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) &&
+            body.tibuild.scenario in ['dev', 'hotfix'])
+        - name: overlays
+          value:
+            - key: scenario
+              # Legacy event types are consulted only when the body has no metadata.
+              expression: >-
+                has(body.tibuild) ? body.tibuild.scenario :
+                (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')
     - name: resolve product
       ref: { name: cel }
       params:
@@ -23,13 +42,18 @@ spec:
       params:
         - name: filter
           value: >-
+            body.pull_request.number > 0 && body.pull_request.head.sha.matches('^[0-9a-f]{40}$') &&
+            {'dev': '${TIBUILD_REGISTRY_DEV}', 'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'}[extensions.scenario].matches(
+              '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
+            (
             extensions.build.serverless ?
             (body.repository.full_name in ['tidbcloud/tidb-cse', 'tidbcloud/pd-cse', 'tidbcloud/tidb-operator-cse', 'tidbcloud/cassandra-on-mysql', 'tidbcloud/qdrant-on-tidb'] &&
             extensions.build.product == body.repository.name &&
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.pull_request' &&
+            extensions.scenario == 'dev' &&
             header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64']) :
             (body.repository.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tidbcloud/cloud-storage-engine', 'tidbcloud/tiflash-cse', 'tikv/pd', 'tikv/tikv'] &&
             header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64'])
+            )
         - name: overlays
           value:
             - key: resource-config
@@ -156,16 +180,20 @@ spec:
                 : body.repository.name
             - key: registry
               expression: >-
-                header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ?
-                'us-docker.pkg.dev/pingcap-testing-account/hotfix' :
-                'us-docker.pkg.dev/pingcap-testing-account/dev'
+                {
+                  'dev': '${TIBUILD_REGISTRY_DEV}',
+                  'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'
+                }[extensions.scenario]
 
+            # Use the PR base for plugin resolution. A rerun may only have the PR number and SHA.
+            # Keep the PR number in a local ref without fetching a mutable remote PR head.
             - key: source
               expression: >-
                 {
-                  'ref': extensions.build.serverless ? 'pull/' + string(body.pull_request.number) : body.pull_request.base.ref,
-                  'revision': extensions.build.serverless && header.canonical('ce-paramGitRevision') != '' ? header.canonical('ce-paramGitRevision') : body.pull_request.head.sha,
-                  'refspec': extensions.build.serverless ? (header.canonical('ce-paramGitRevision') != '' ? '+' + header.canonical('ce-paramGitRevision') + ':refs/devbuild/source' : '+refs/pull/' + string(body.pull_request.number) + '/head:refs/devbuild/source') : 'refs/pull/' + string(body.pull_request.number) + '/head:pull/' + string(body.pull_request.number)
+                  'ref': has(body.pull_request.base) && has(body.pull_request.base.ref) && body.pull_request.base.ref != ''
+                    ? body.pull_request.base.ref : 'pull/' + string(body.pull_request.number),
+                  'revision': body.pull_request.head.sha,
+                  'refspec': '+' + body.pull_request.head.sha + ':pull/' + string(body.pull_request.number)
                 }
 
   bindings:

@@ -13,11 +13,10 @@ metadata:
     tekton.dev/platforms: "linux/amd64,linux/arm64"
 spec:
   description: >-
-    Install a broker-backed git credential helper into the shared home directory
-    so later steps in the same pod (checkout, submodules, and long builds that
-    fetch private Go, Cargo or npm dependencies) authenticate to GitHub with
-    short-lived GitHub App installation tokens. The identity is the pod
-    ServiceAccount: no PAT and no App private key is written to the pod.
+    Install a broker-backed git credential helper into the shared home directory.
+    The helper authenticates with the pod ServiceAccount using the default
+    Kubernetes token path. The broker selects App installation or delegated GSA
+    source credentials; no local GitHub credential fallback is configured.
   params:
     - name: helper-image
       description: >-
@@ -25,7 +24,7 @@ spec:
         ee-apps release tag (github-token-broker-git-credential). The value is
         not request-derived; it must stay a pinned company image.
       type: string
-      default: "ghcr.io/pingcap-qe/ee-apps/github-token-broker-git-credential:v2026.10.25-6-g9218dd0"
+      default: "ghcr.io/pingcap-qe/ee-apps/github-token-broker-git-credential:v2026.12.13-9-g78724cc7@sha256:6656071e91b547a4a2b4c6d3b438668cfb89812c49b9b12af685f83def83dde5"
     - name: broker-url
       description: >-
         Base URL of the in-cluster token broker. Required: the caller decides it
@@ -42,13 +41,6 @@ spec:
       description: Comma separated git hosts that may receive a token.
       type: string
       default: "github.com"
-    - name: fallback-credentials-path
-      description: >-
-        Optional .git-credentials file used when the broker denies the request,
-        for repositories outside the App installation. Empty disables the
-        fallback and makes git fail explicitly.
-      type: string
-      default: ""
     - name: user-home
       description: >-
         Shared home directory of the pod. Tekton mounts it in every step, so the
@@ -62,8 +54,6 @@ spec:
       value: "$(params.permissions)"
     - name: PARAM_HOSTS
       value: "$(params.hosts)"
-    - name: PARAM_FALLBACK_CREDENTIALS
-      value: "$(params.fallback-credentials-path)"
     - name: PARAM_USER_HOME
       value: "$(params.user-home)"
   image: "$(params.helper-image)"
@@ -83,5 +73,4 @@ spec:
       -home "${PARAM_USER_HOME}" \
       -broker-url "${PARAM_BROKER_URL}" \
       -permissions "${PARAM_PERMISSIONS}" \
-      -hosts "${PARAM_HOSTS}" \
-      -fallback-credentials "${PARAM_FALLBACK_CREDENTIALS}"
+      -hosts "${PARAM_HOSTS}"

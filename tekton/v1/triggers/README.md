@@ -118,6 +118,23 @@ same secret. Compensating controls on top: the strict allow-listed
 `body.repository.full_name` (item 1), the derived clone URL (item 2), and the
 fact that the EventListener is a ClusterIP service.
 
+### Tibuild scene and event type migration
+
+New tibuild senders use only `net.pingcap.tibuild.devbuild.push`,
+`net.pingcap.tibuild.devbuild.pull_request`, and
+`net.pingcap.tibuild.devbuild.create`. The signed JSON body carries
+`tibuild.scenario=dev|hotfix|gsa`; the receiver uses this field to select its
+configured GAR destination. Scene headers and scene-prefixed event types do
+not override a present body field. A present but invalid scene is rejected.
+
+During receiver-first rollout, old `hotfix.*`/`gsa.pull_request` types remain
+accepted by the existing EventListener. Only events without a `tibuild` object
+may use the legacy dev/hotfix type fallback. GSA always requires explicit body
+metadata, an allowed private fork and a PR event; Serverless remains dev-only.
+Deploy these receivers before a unified sender. Keep the old listener type
+aliases until upgraded senders are observed healthy; remove them separately.
+This changes neither GitHub HMAC verification nor the build Pipeline inputs.
+
 **Known regression (accepted 2026-11-06).** tibuild regularly builds renamed or
 temporary forks, and the pre-hardening filter allowed those through the
 `ce-paramGithubRepo` escape hatch — i.e. only because of the vulnerability

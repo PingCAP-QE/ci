@@ -32,8 +32,20 @@ export interface Trigger {
   };
 }
 
-export function load<T>(path: string): T {
-  return parseYaml(Deno.readTextFileSync(new URL(path, root))) as T;
+// Fixture for the CI-side ConfigMap substituted by Flux in production. Build
+// request bodies and headers never supply these deployment-owned values.
+export const registryConfig: Record<string, string> = JSON.parse(
+  Deno.readTextFileSync(
+    new URL("fixtures/build-scenarios.json", import.meta.url),
+  ),
+);
+
+export function load<T>(path: string, registries = registryConfig): T {
+  const text = Deno.readTextFileSync(new URL(path, root)).replace(
+    /\$\{(TIBUILD_REGISTRY_[A-Z]+)\}/g,
+    (_, key: string) => registries[key] ?? "",
+  );
+  return parseYaml(text) as T;
 }
 
 // Tekton's CEL interceptor ships the `parseJSON` conversion, which the notify
@@ -119,9 +131,10 @@ export function overlay(
   header: Header,
   field = "",
 ) {
-  const expressions = trigger.spec.interceptors.slice(-1).flatMap((interceptor) =>
-    interceptor.params
-  ).find((param) => param.name === "overlays")!.value;
+  const expressions =
+    trigger.spec.interceptors.slice(-1).flatMap((interceptor) =>
+      interceptor.params
+    ).find((param) => param.name === "overlays")!.value;
   if (typeof expressions === "string") {
     throw new Error(`trigger ${key}: expected an overlays list`);
   }
