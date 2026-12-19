@@ -115,10 +115,6 @@ script_to_job_path() {
     local branch="${BASH_REMATCH[3]}"
     local job="${BASH_REMATCH[4]}"
     local job_path="job/${org}/job/${repo}"
-    # TiCSE kept the original Jenkins item and its build history.
-    if [[ "$org/$repo/$branch/$job" == "pingcap/ticse/latest/pull_integration_realcluster_test_next_gen" ]]; then
-        job_path="job/tidbcloud/job/cloud-storage-engine"
-    fi
     if [[ "$branch" != "latest" ]]; then
         job_path+="/job/${branch}"
     fi
