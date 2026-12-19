@@ -58,6 +58,9 @@ presubmits:
             args:
               - make
               - verify
+            resources:
+              requests:
+                memory: 4Gi
             env:
               - name: VERIFY_ESLINT
                 value: "false"
