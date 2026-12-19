@@ -1,10 +1,9 @@
 // REF: https://<your-jenkins-server>/plugin/job-dsl/api-viewer/index.html
-// Keep the existing Jenkins item, build numbers and history across the GitHub transfer.
-final jenkinsRepo = 'tidbcloud/cloud-storage-engine'
+final fullRepo = 'tidbcloud/cloud-storage-engine'
 final jobName = 'pull_integration_realcluster_test_next_gen'
-final ciGroovyPath = "jenkins/jobs/pingcap/ticse/latest/${jobName}/Jenkinsfile"
+final ciGroovyPath = "jenkins/jobs/${fullRepo}/latest/${jobName}/Jenkinsfile"
 
-pipelineJob("${jenkinsRepo}/${jobName}") {
+pipelineJob("${fullRepo}/${jobName}") {
     logRotator {
         daysToKeep(30)
     }
