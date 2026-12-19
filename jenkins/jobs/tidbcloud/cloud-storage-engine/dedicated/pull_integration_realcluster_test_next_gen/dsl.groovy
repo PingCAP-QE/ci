@@ -5,11 +5,8 @@ final jobName = 'pull_integration_realcluster_test_next_gen'
 final ciGroovyPath = "jenkins/jobs/${fullRepo}/${branchAlias}/${jobName}/Jenkinsfile"
 
 pipelineJob("${fullRepo}/${branchAlias}/${jobName}") {
-    description("Deprecated historical job. Use ${fullRepo}/${jobName} for new builds.")
+    description("Disabled archive. Preserve build history. Use ${fullRepo}/${jobName} for new builds.")
     disabled(true)
-    logRotator {
-        daysToKeep(30)
-    }
     parameters {
         // Ref: https://docs.prow.k8s.io/docs/jobs/#job-environment-variables
         stringParam("BUILD_ID")
