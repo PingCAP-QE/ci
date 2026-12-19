@@ -96,8 +96,8 @@ fetch_all() {
     echo "  💿 us.gcr.io/pingcap-public/tidbx/tiproxy"
     fetch_next_gen_exact_tags "us.gcr.io/pingcap-public/tidbx/tiproxy" $release_branch
 
-    # tidbcloud/cloud-storage-engine repo
-    echo "🚀 Fetch images built from tidbcloud/cloud-storage-engine..."
+    # pingcap/ticse repo
+    echo "🚀 Fetch images built from pingcap/ticse..."
     trunk_branch=cloud-engine
     release_branch=$common_release_branch
     img_repo="${registry}/pingcap-public/tidbx/tikv"
