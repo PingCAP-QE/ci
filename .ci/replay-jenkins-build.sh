@@ -115,10 +115,6 @@ script_to_job_path() {
     local branch="${BASH_REMATCH[3]}"
     local job="${BASH_REMATCH[4]}"
     local job_path="job/${org}/job/${repo}"
-    # TiCSE kept the original Jenkins item and its build history.
-    if [[ "$org/$repo/$branch/$job" == "pingcap/ticse/latest/pull_integration_realcluster_test_next_gen" ]]; then
-        job_path="job/tidbcloud/job/cloud-storage-engine"
-    fi
     if [[ "$branch" != "latest" ]]; then
         job_path+="/job/${branch}"
     fi
@@ -139,6 +135,11 @@ route_jenkins_for_script() {
     org="${org%%/*}"
     repo="${repo%%/*}"
     config_dir="prow-jobs/${org}/${repo}"
+    # TiCSE moved its Prow config but kept the Jenkins job and its history.
+    if [[ "$job_name" == "tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen" &&
+          -f "prow-jobs/pingcap/ticse/latest-presubmits-next-gen.yaml" ]]; then
+        config_dir="prow-jobs/pingcap/ticse"
+    fi
     if [[ ! -d "$config_dir" ]]; then
         if [[ "$SKIP_UNKNOWN_PROWS" == "true" ]]; then
             log "skip replay (Prow config directory not found for ${job_name}: ${config_dir})"

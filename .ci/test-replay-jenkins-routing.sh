@@ -44,9 +44,9 @@ new_output="$(replay_dry_run new)"
 
 # The GitHub repository moved, but replays must still use the existing Jenkins history.
 ticse_job=pull_integration_realcluster_test_next_gen
-mkdir -p "jenkins/jobs/pingcap/ticse/latest/$ticse_job" prow-jobs/pingcap/ticse
-printf 'pipeline {}\n' > "jenkins/jobs/pingcap/ticse/latest/$ticse_job/Jenkinsfile"
-cat > prow-jobs/pingcap/ticse/presubmits.yaml <<YAML
+mkdir -p "jenkins/jobs/tidbcloud/cloud-storage-engine/latest/$ticse_job" prow-jobs/pingcap/ticse
+printf 'pipeline {}\n' > "jenkins/jobs/tidbcloud/cloud-storage-engine/latest/$ticse_job/Jenkinsfile"
+cat > prow-jobs/pingcap/ticse/latest-presubmits-next-gen.yaml <<YAML
 presubmits:
   pingcap/ticse:
     - name: tidbcloud/cloud-storage-engine/$ticse_job
@@ -55,7 +55,7 @@ presubmits:
         master: "0"
 YAML
 ticse_output="$("$repo_root/.ci/replay-jenkins-build.sh" \
-    --script-file "jenkins/jobs/pingcap/ticse/latest/$ticse_job/Jenkinsfile" \
+    --script-file "jenkins/jobs/tidbcloud/cloud-storage-engine/latest/$ticse_job/Jenkinsfile" \
     --route-by-prow-master --dry-run --no-inline-pod-yaml 2>&1)"
 [[ "$ticse_output" == *'https://new.example/jenkins/job/tidbcloud/job/cloud-storage-engine/job/pull_integration_realcluster_test_next_gen/lastSuccessfulBuild'* ]]
 
