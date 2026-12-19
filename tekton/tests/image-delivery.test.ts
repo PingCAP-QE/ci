@@ -6,9 +6,9 @@ type Param = { name: string; default?: string; value?: string };
 
 Deno.test("build and GA image delivery always submit and wait through TiBuild", () => {
   for (
-    const [path, url] of [
-      ["delivery/pingcap-deliver-images", "publisher-url"],
-      ["release/tag-and-deliver-rc2ga-on-oci-artifacts", "image-publisher-url"],
+    const path of [
+      "delivery/pingcap-deliver-images",
+      "release/tag-and-deliver-rc2ga-on-oci-artifacts",
     ]
   ) {
     const { spec } = load<{
@@ -17,7 +17,10 @@ Deno.test("build and GA image delivery always submit and wait through TiBuild", 
         steps: { ref?: { name: string }; when?: unknown; params?: Param[] }[];
       };
     }>(`tekton/v1/tasks/${path}.yaml`);
-    assertEquals(spec.params.find((p) => p.name === url)?.default, service);
+    assertEquals(
+      spec.params.find((p) => p.name === "publisher-url")?.default,
+      service,
+    );
     const actions = spec.steps.filter((step) => step.ref);
     assertEquals(actions.map((step) => step.ref?.name), [
       "submit-publish-images",
@@ -27,49 +30,50 @@ Deno.test("build and GA image delivery always submit and wait through TiBuild", 
       assertEquals(step.when, undefined);
       assertEquals(
         step.params?.find((p) => p.name === "publisher-url")?.value,
-        `$(params.${url})`,
+        "$(params.publisher-url)",
       );
     }
   }
 });
 
-Deno.test("Linux templates forward the image publisher including empty hotfix overrides", () => {
-  const key = "image-publisher-url";
-  const hotfix = load<{ spec: { params: Param[] } }>(
-    "tekton/v1/triggers/bindings/gcp-hotfix-build-params.yaml",
-  );
-  assertEquals(hotfix.spec.params.find((p) => p.name === key)?.value, "");
-  for (
-    const path of [
-      "_/build-component-linux",
-      "_/build-component-single-platform",
-      "_/build-component-all-platforms-mac",
-      "_/build-serverless-linux",
-      "pingcap/ctl/build-component-single-platform",
-    ]
-  ) {
-    const { spec } = load<{
-      spec: {
-        params: Param[];
-        resourcetemplates: {
-          spec: { pipelineRef: { name: string }; params: Param[] };
-        }[];
-      };
-    }>(`tekton/v1/triggers/templates/${path}.yaml`);
-    assertEquals(
-      spec.params.find((p) => p.name === key)?.default,
-      service,
-      path,
+function publisher(params: Param[]) {
+  return params.find((p) => p.name === "publisher-url")?.value;
+}
+
+Deno.test("build bindings select the publisher for both artifact types", () => {
+  for (const profile of ["classic", "internal", "ng", "hotfix", "dev"]) {
+    const { spec } = load<{ spec: { params: Param[] } }>(
+      `tekton/v1/triggers/bindings/gcp-${profile}-build-params.yaml`,
     );
-    for (const run of spec.resourcetemplates) {
-      const url = run.spec.params.find((p) => p.name === key);
-      assertEquals(
-        url?.value,
-        run.spec.pipelineRef.name.includes("darwin")
-          ? undefined
-          : "$(tt.params.image-publisher-url)",
-        path,
-      );
+    assertEquals(
+      publisher(spec.params),
+      ["dev", "hotfix"].includes(profile) ? "" : service,
+      profile,
+    );
+  }
+  for (const event of ["branch-push", "tag-create"]) {
+    const { spec } = load<{ spec: { bindings: Param[] } }>(
+      `tekton/v1/triggers/triggers/env-gcp/tidbcloud/serverless/${event}.yaml`,
+    );
+    assertEquals(publisher(spec.bindings), service, event);
+  }
+});
+
+Deno.test("Linux and GA pipelines forward the same publisher to delivery tasks", () => {
+  for (
+    const [pipeline, names] of [
+      ["pingcap-build-package-linux", ["deliver-binaries", "deliver-images"]],
+      ["pingcap-release-ga", ["ga-tag-oci-artifacts"]],
+    ] as const
+  ) {
+    const { spec } = load<
+      { spec: { tasks: { name: string; params: Param[] }[] } }
+    >(
+      `tekton/v1/pipelines/${pipeline}.yaml`,
+    );
+    for (const name of names) {
+      const task = spec.tasks.find((task) => task.name === name)!;
+      assertEquals(publisher(task.params), "$(params.publisher-url)", name);
     }
   }
 });

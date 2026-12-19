@@ -11,8 +11,4 @@ spec:
       value: us-docker.pkg.dev/pingcap-testing-account/hotfix
     - name: publisher-url
       value: ""
-
-    # Skip image delivery for hotfix candidates.
-    - name: image-publisher-url
-      value: ""
     - { name: git-auth-broker-url, value: "https://github-token-broker-gcp.pingcap.net" }

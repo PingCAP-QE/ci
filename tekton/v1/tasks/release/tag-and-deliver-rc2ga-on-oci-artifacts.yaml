@@ -22,9 +22,6 @@ spec:
         Base URL of the TiBuild publish API, for example
         http://v2-tibuild-v2.tibuild.svc
       default: http://v2-tibuild-v2.tibuild.svc
-    - name: image-publisher-url
-      description: Base URL of the TiBuild publish API for image delivery
-      default: http://v2-tibuild-v2.tibuild.svc
     - name: publish-wait-timeout-seconds
       description: How long to wait for the publication units created for the images
       default: "3600"
@@ -94,7 +91,7 @@ spec:
         name: submit-publish-images
       params:
         - name: publisher-url
-          value: "$(params.image-publisher-url)"
+          value: "$(params.publisher-url)"
         - name: src
           value: /workspace/images.yaml
         - name: src-type
@@ -106,7 +103,7 @@ spec:
         name: wait-publish-units
       params:
         - name: publisher-url
-          value: "$(params.image-publisher-url)"
+          value: "$(params.publisher-url)"
         - name: unit-ids-file
           value: /workspace/publish-unit-ids.txt
         - name: timeout-seconds

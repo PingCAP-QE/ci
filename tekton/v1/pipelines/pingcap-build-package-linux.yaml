@@ -57,11 +57,7 @@ spec:
       type: string
       default: ""
     - name: publisher-url
-      description: The URL of the running publisher server
-    - name: image-publisher-url
-      description: Base URL of the TiBuild publish API. Empty or "false" skips image delivery.
-      type: string
-      default: http://v2-tibuild-v2.tibuild.svc
+      description: TiBuild base URL for TiUP and image delivery. Empty or "false" skips both.
     - name: external-git-ref
       description: >-
         Explicit enterprise-plugin ref. When non-empty, the git-clone task
@@ -245,6 +241,9 @@ spec:
           workspace: source
     - name: deliver-binaries
       when:
+        - input: "$(params.publisher-url)"
+          operator: notin
+          values: ["false", ""]
         - input: $(tasks.build-binaries.results.pushed)
           operator: notin
           values: ["{}", '"{}"']
@@ -265,7 +264,7 @@ spec:
     - name: deliver-images
       retries: 2
       when:
-        - input: "$(params.image-publisher-url)"
+        - input: "$(params.publisher-url)"
           operator: notin
           values: ["false", ""]
         - input: $(tasks.build-images.results.pushed)
@@ -281,4 +280,4 @@ spec:
         - name: src-type
           value: images-info
         - name: publisher-url
-          value: "$(params.image-publisher-url)"
+          value: "$(params.publisher-url)"

@@ -56,11 +56,14 @@ submit image references to TiBuild via `POST /api/v2/publish/images` and poll
 state. A `partial` or `failed` unit fails the TaskRun. The optional success
 event from `pingcap-deliver-images` includes the image list and unit summaries.
 
-The Linux build and GA pipelines default `image-publisher-url` to
-`http://v2-tibuild-v2.tibuild.svc`. This setting is independent of the TiUP
-`publisher-url`. In the Linux build pipeline, an empty or `"false"` image URL
-skips the delivery task. Hotfix candidates and private GSA builds use this
-opt-out.
+The build and GA pipelines share one TiBuild base URL, `publisher-url`, for
+TiUP and image delivery. GCP build bindings supply the service address.
+Serverless branch and tag triggers supply it directly and publish only images.
+Darwin builds produce binaries only.
+
+An empty or `"false"` URL skips delivery in build pipelines. Current DevBuild,
+hotfix candidate and private GSA builds use an empty URL. GA releases require
+a working publisher.
 
 ### Build Profiles
 - `release` - Standard release build, now always for community release build.

@@ -44,8 +44,6 @@ spec:
         binding (GCP: https://github-token-broker-gcp.pingcap.net). No default:
         the pipeline requires it, so a PipelineRun that does not receive it fails
         instead of silently using a hardcoded endpoint.
-    - name: image-publisher-url
-      default: http://v2-tibuild-v2.tibuild.svc
   resourcetemplates:
     - apiVersion: tekton.dev/v1
       kind: PipelineRun
@@ -87,8 +85,6 @@ spec:
             value: $(tt.params.publisher-url)
           - name: git-auth-broker-url
             value: $(tt.params.git-auth-broker-url)
-          - name: image-publisher-url
-            value: $(tt.params.image-publisher-url)
         taskRunTemplate:
           podTemplate:
             nodeSelector:

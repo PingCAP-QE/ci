@@ -16,8 +16,8 @@ forks to GSA broker. GSA credentials are never cached or stored in a CI Secret.
 
 Build Tasks and version generation are unchanged. The Pipeline receives the
 existing repository/ref/SHA/registry inputs; it has no GSA request ID, tree,
-request-expiry or scene-resolver Task. The GSA PipelineRun sets both publisher
-URLs to empty strings to skip TiUP and image delivery for the private security
+request-expiry or scene-resolver Task. The GSA PipelineRun sets `publisher-url`
+to an empty string to skip TiUP and image delivery for the private security
 GAR. Ordinary automatic build bindings keep their original
 registries. Fixed-SHA fetching preserves reruns after a PR force-push.
 

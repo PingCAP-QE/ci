@@ -1263,26 +1263,17 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       );
     }
     if (task.name.startsWith("deliver-")) {
-      assertEquals(task.when?.length, 2);
-    }
-    if (task.name === "deliver-images") {
-      assertEquals(task.when, [
-        {
-          input: "$(params.image-publisher-url)",
-          operator: "notin",
-          values: ["false", ""],
-        },
-        {
-          input: "$(tasks.build-images.results.pushed)",
-          operator: "notin",
-          values: ["{}", '"{}"'],
-        },
-      ]);
+      assertEquals(task.when?.[0], {
+        input: "$(params.publisher-url)",
+        operator: "notin",
+        values: ["false", ""],
+      });
+      assertEquals(task.when?.length, task.name === "deliver-binaries" ? 3 : 2);
     }
   }
 });
 
-Deno.test("Serverless skips the binary delivery task and keeps legacy delivery", async (t) => {
+Deno.test("Serverless skips the binary delivery task for all registries", async (t) => {
   const pipeline = load<{
     spec: {
       tasks: {
@@ -1298,6 +1289,7 @@ Deno.test("Serverless skips the binary delivery task and keeps legacy delivery",
     delivery.when!.every((condition) => {
       const input = condition.input
         .replace("$(params.component)", component)
+        .replace("$(params.publisher-url)", "http://publisher")
         .replace("$(tasks.build-binaries.results.pushed)", pushed);
       assertEquals(condition.operator, "notin");
       return !condition.values.includes(input);

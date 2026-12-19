@@ -76,9 +76,10 @@ Deno.test("GSA simulated PR events reuse the Linux build with a CI-owned destina
         "build-request-expires",
       ]
     ) assert(!params.includes(name));
-    for (const name of ["publisher-url", "image-publisher-url"]) {
-      assertEquals(run.spec.params.find((p: any) => p.name === name).value, "");
-    }
+    assertEquals(
+      run.spec.params.find((p: any) => p.name === "publisher-url").value,
+      "",
+    );
   }
 });
 Deno.test("GSA simulated events reject unrelated repositories, forged routing and mutable revisions", () => {
