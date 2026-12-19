@@ -16,10 +16,9 @@ forks to GSA broker. GSA credentials are never cached or stored in a CI Secret.
 
 Build Tasks and version generation are unchanged. The Pipeline receives the
 existing repository/ref/SHA/registry inputs; it has no GSA request ID, tree,
-request-expiry or scene-resolver Task. Empty publisher URLs retain the existing
-manual-build behavior: TiUP publishing is skipped, while image delivery still
-uses the legacy exact-source-repository rules. Those rules must not include the
-private security GAR. Ordinary automatic build bindings keep their original
+request-expiry or scene-resolver Task. The GSA PipelineRun sets `publisher-url`
+to an empty string to skip TiUP and image delivery for the private security
+GAR. Ordinary automatic build bindings keep their original
 registries. Fixed-SHA fetching preserves reruns after a PR force-push.
 
 Deploy the receiver and HMAC listener configuration before enabling tibuild GSA

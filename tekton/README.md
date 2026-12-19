@@ -50,27 +50,20 @@ Trigger bindings extract and transform event data into pipeline parameters.
 - **Branch Creation**: Handles new branch setup
 
 ### Image Delivery
-Both `pingcap-deliver-images` and `tag-and-deliver-rc2ga-on-oci-artifacts` have
-two modes. The switch is `publisher-url` on the first task and
-`image-publisher-url` on the second; at pipeline level both are
-`image-publisher-url`.
+Both `pingcap-deliver-images` and `tag-and-deliver-rc2ga-on-oci-artifacts`
+submit image references to TiBuild via `POST /api/v2/publish/images` and poll
+`GET /api/v2/publish/units/{id}` until every destination reaches a terminal
+state. A `partial` or `failed` unit fails the TaskRun. The optional success
+event from `pingcap-deliver-images` includes the image list and unit summaries.
 
-- **Service mode** (URL set): the task submits every image reference to
-  `POST /api/v2/publish/images` on tibuild-v2 and polls
-  `GET /api/v2/publish/units/{id}` until every destination is terminal. A
-  `partial` or `failed` unit fails the TaskRun. `pingcap-deliver-images` also
-  sends the unit summaries (per-target state and digest) from
-  `post-notify-publisher`.
-- **Legacy mode** (URL empty): the task keeps generating the crane script with
-  the remote deno generator and running it in the pod. This is the rollback path
-  during the rollout; `tag-and-deliver-rc2ga-on-oci-artifacts` keeps the same
-  fallback.
+The build and GA pipelines share one TiBuild base URL, `publisher-url`, for
+TiUP and image delivery. GCP build bindings supply the service address.
+Serverless branch and tag triggers supply it directly and publish only images.
+Darwin builds produce binaries only.
 
-`image-publisher-url` is separate from `publisher-url`, which points at the
-TiBuild publish API for TiUP delivery. The gcp classic, internal and ng
-`build-params` bindings set it to the in-cluster service; the hotfix binding
-keeps it empty because hotfix builds never deliver. The GA pipeline
-(`pingcap-release-ga`) defaults it to the same in-cluster service.
+An empty or `"false"` URL skips delivery in build pipelines. Current DevBuild,
+hotfix candidate and private GSA builds use an empty URL. GA releases require
+a working publisher.
 
 ### Build Profiles
 - `release` - Standard release build, now always for community release build.

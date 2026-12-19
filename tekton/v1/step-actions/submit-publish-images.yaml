@@ -17,11 +17,10 @@ spec:
 
     One unit is created per image reference; the service expands the delivery
     rules into per-target steps, so the caller only has to wait. With
-    `src-type=images-info` the build result is expanded the way the legacy
-    generator did: every tag of every image (`tag`, `tags`, `multi_arch_tags`),
-    de-duplicated. With `src-type=images-file` `src` is a path to that same
-    build result; use it when the list is produced by an earlier step and can
-    exceed the parameter/result size budget.
+    `src-type=images-info` the action collects and de-duplicates every tag of
+    every image (`tag`, `tags`, `multi_arch_tags`). With `src-type=images-file`
+    `src` is a path to the build result from an earlier step. Use this when
+    the list can exceed the parameter/result size budget.
 
     The ids are written to `unit-ids-file`, one per line. The file always exists
     afterwards: empty means no delivery rule matched (a successful no-op), which

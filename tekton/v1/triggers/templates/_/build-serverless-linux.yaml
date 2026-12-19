@@ -36,7 +36,6 @@ spec:
   - name: force-builder-image
     default: ''
   - name: publisher-url
-    default: ''
   - name: git-instead-of
     description: 'Configure Git to use the `insteadOf` feature to speed up cloning.
 
