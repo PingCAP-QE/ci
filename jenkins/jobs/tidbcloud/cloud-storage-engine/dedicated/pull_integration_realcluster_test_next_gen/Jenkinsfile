@@ -1,0 +1,11 @@
+// Keep the disabled job's SCM definition valid without provisioning a test pod.
+pipeline {
+    agent none
+    stages {
+        stage('Archived') {
+            steps {
+                error('This job is archived. Use tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen.')
+            }
+        }
+    }
+}
