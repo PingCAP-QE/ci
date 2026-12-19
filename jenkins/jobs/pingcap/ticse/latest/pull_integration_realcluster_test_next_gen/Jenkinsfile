@@ -6,7 +6,7 @@ final K8S_NAMESPACE = "jenkins-tidb"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 // Source identity can change; pod templates stay with the existing Jenkins job.
-final CI_JOB_DIR = 'jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen'
+final CI_JOB_DIR = 'jenkins/jobs/pingcap/ticse/latest/pull_integration_realcluster_test_next_gen'
 final MAIN_POD_TEMPLATE_FILE = "${CI_JOB_DIR}/pod-main.yaml"
 final TEST_POD_TEMPLATE_FILE = "${CI_JOB_DIR}/pod-test.yaml"
 

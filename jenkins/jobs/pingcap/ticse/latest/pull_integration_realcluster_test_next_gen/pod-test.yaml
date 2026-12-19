@@ -11,7 +11,7 @@ spec:
       tty: true
       resources:
         requests:
-          memory: 24Gi
+          memory: 48Gi
           cpu: "6"
         limits:
           memory: 48Gi
