@@ -37,6 +37,8 @@ spec:
     default: ''
   - name: publisher-url
     default: ''
+  - name: image-publisher-url
+    default: http://v2-tibuild-v2.tibuild.svc
   - name: git-instead-of
     description: 'Configure Git to use the `insteadOf` feature to speed up cloning.
 
@@ -84,6 +86,8 @@ spec:
         value: $(tt.params.force-builder-image)
       - name: publisher-url
         value: $(tt.params.publisher-url)
+      - name: image-publisher-url
+        value: $(tt.params.image-publisher-url)
       - name: git-instead-of
         value: $(tt.params.git-instead-of)
       - name: git-auth-broker-url
@@ -159,6 +163,8 @@ spec:
         value: $(tt.params.force-builder-image)
       - name: publisher-url
         value: $(tt.params.publisher-url)
+      - name: image-publisher-url
+        value: $(tt.params.image-publisher-url)
       - name: git-instead-of
         value: $(tt.params.git-instead-of)
       - name: git-auth-broker-url

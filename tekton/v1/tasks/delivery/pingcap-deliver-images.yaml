@@ -13,11 +13,8 @@ metadata:
     tekton.dev/platforms: "linux/amd64,linux/arm64"
 spec:
   description: >-
-    Delivers product images to the destination registries listed in the delivery
-    rules. Two modes coexist: when `publisher-url` is set the task submits the
-    delivery to the TiBuild publish API and waits for the per-target steps;
-    otherwise it keeps the legacy behaviour of generating a `crane` script with
-    the deno generator and running it in this pod.
+    Submits product images to the TiBuild publish API, waits for delivery
+    and optionally sends a success event with the published images.
   params:
     - name: src
     - name: src-type
@@ -27,34 +24,16 @@ spec:
         - image-url # container image url
         - images-info # yaml/json content that stored images information return by image build task
     - name: publisher-url
-      description: >-
-        Base URL of the TiBuild publish API, for example
-        http://v2-tibuild-v2.tibuild.svc. When empty (or "false") the task falls
-        back to the legacy deno generator + crane script.
-      default: ""
+      description: Base URL of the TiBuild publish API for image delivery
+      default: http://v2-tibuild-v2.tibuild.svc
     - name: publish-wait-timeout-seconds
       description: How long to wait for the publication units created by the publish API
       default: "1800"
-    - name: delivery-config-url
-      description: URL of the delivery configuration file (legacy mode only)
-      default: https://cdn.jsdelivr.net/gh/PingCAP-QE/artifacts@main/packages/delivery.yaml
-    - name: generator-script-url
-      description: URL of the generator script (legacy mode only)
-      default: https://cdn.jsdelivr.net/gh/PingCAP-QE/artifacts@01c93d68ad2cd20d87a39ae1102f96e941234879/packages/scripts/gen-delivery-image-commands.ts
-    - name: retries
-      description: Number of retries for image delivery step (legacy mode only)
-      default: "3"
     - name: notify-webhook-url
       description: URL of the webhook for notification
       default: "http://el-notify.ee-cd.svc:8080"
   steps:
-    # Service mode. The API owns the rules and the per-target state, so the task
-    # only submits and waits; the shell lives in the StepActions.
     - name: submit-to-publisher
-      when:
-        - input: "$(params.publisher-url)"
-          operator: notin
-          values: ["false", ""]
       ref:
         name: submit-publish-images
       params:
@@ -66,79 +45,7 @@ spec:
           value: "$(params.src-type)"
         - name: unit-ids-file
           value: /workspace/publish-unit-ids.txt
-    # Legacy mode: generate the crane script from the remote rules and run it.
-    # It is the rollback path and is removed once the service mode is fully
-    # rolled out.
-    - name: generate
-      when:
-        - input: "$(params.publisher-url)"
-          operator: in
-          values: ["false", ""]
-      image: docker.io/denoland/deno:alpine-2.0.6 # it has `wget` tool.
-      results:
-        - name: generated
-          type: string
-        - name: target
-          type: string
-      script: |
-        #!/bin/sh
-        set -e
-
-        wget -O delivery.yaml "$(params.delivery-config-url)"
-        script="/workspace/delivery.sh"
-        targetsInfo="/workspace/delivery-targets.yaml"
-        img_src="$(params.src)"
-        if [ "$(params.src-type)" = "image-url" ]; then
-          deno run --allow-read --allow-write "$(params.generator-script-url)" \
-            --image_url="$img_src" \
-            --yaml_file=delivery.yaml \
-            --outfile=$script \
-            --images_outfile=$targetsInfo
-        elif [ "$(params.src-type)" = "images-info" ]; then
-          echo "$img_src" > /workspace/src.txt
-          deno run --allow-read --allow-write "$(params.generator-script-url)" \
-            --images_file="/workspace/src.txt" \
-            --yaml_file=delivery.yaml \
-            --outfile=$script \
-            --images_outfile=$targetsInfo
-        fi
-
-        if [ -f "$script" ]; then
-          echo -n "true" > $(step.results.generated.path)
-        else
-          echo -n "false" > $(step.results.generated.path)
-        fi
-    - name: run
-      when:
-        - input: "$(steps.generate.results.generated)"
-          operator: in
-          values: ["true"]
-      image: ghcr.io/pingcap-qe/cd/utils/release:v2026.7.12-4-g372cd24
-      computeResources:
-        requests:
-          cpu: 50m
-          memory: 128Mi
-      script: |
-        #!/bin/sh
-        set -e
-
-        script="/workspace/delivery.sh"
-        tries=0
-        max_retries=$(params.retries)
-        until /bin/sh $script; do
-          tries=$((tries + 1))
-          if [ $tries -ge $max_retries ]; then
-            echo "Script '$script' failed after $max_retries attempts."
-            exit 1
-          fi
-          echo "Script '$script' failed. Retrying in 10 seconds... ($tries/$max_retries)"
-          sleep 10
-        done
     - name: wait-for-publisher
-      when:
-        - input: "$(params.publisher-url)"
-          operator: notin
-          values: ["false", ""]
       ref:
         name: wait-publish-units
       params:
@@ -150,37 +57,9 @@ spec:
           value: "$(params.publish-wait-timeout-seconds)"
         - name: summary-file
           value: /workspace/publish-units.json
-    - name: post-notify
-      image: ghcr.io/pingcap-qe/cd/utils/release:v2026.7.12-4-g372cd24
-      when:
-        - input: "$(steps.generate.results.generated)"
-          operator: in
-          values: ["true"]
-        - input: "$(params.notify-webhook-url)"
-          operator: notin
-          values: ["false", ""]
-      script: |
-        #!/usr/bin/env bash
-        set -e
-
-        # prepare event data
-        targetsInfo="/workspace/delivery-targets.yaml" # output from the previous steps
-        yq --output-format json . "$targetsInfo" | tee event.json
-
-        # send cloud-events to tekton event listener
-        curl -X POST "$(params.notify-webhook-url)" \
-        -H "Content-Type: application/cloudevents+json" \
-        -H "ce-specversion: 1.0" \
-        -H "ce-id: $(uuidgen)" \
-        -H "ce-type: net.pingcap.tibuild.notify.delivery.images.success" \
-        -H "ce-source: tekton/taskRun/$(context.taskRun.name)" \
-        --data-binary @event.json
     - name: post-notify-publisher
       image: ghcr.io/pingcap-qe/cd/utils/release:v2026.7.12-4-g372cd24
       when:
-        - input: "$(params.publisher-url)"
-          operator: notin
-          values: ["false", ""]
         - input: "$(params.notify-webhook-url)"
           operator: notin
           values: ["false", ""]
@@ -193,10 +72,7 @@ spec:
           echo "[]" > "$unitsFile"
         fi
 
-        # The event data keeps the shape the downstream triggers read: a flat
-        # `images` list of "<repo>:<tag>", exactly what the legacy generator
-        # produced (see the CEL filter in the tidbx notify trigger). The unit
-        # details are added next to it.
+        # The TiDB X trigger reads a flat list of repository:tag references.
         jq '{images: ([.[] | .steps[] | ((.result.copied // []) + (.result.skipped // []))[]] | unique),
              units: .}' "$unitsFile" > event.json
         cat event.json

@@ -1218,7 +1218,7 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
           name: string;
           taskRef: { name: string };
           params: Param[];
-          when?: { input: string }[];
+          when?: { input: string; operator: string; values: string[] }[];
         }[];
       };
     }
@@ -1263,7 +1263,21 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       );
     }
     if (task.name.startsWith("deliver-")) {
-      assertEquals(task.when?.length, task.name === "deliver-binaries" ? 2 : 1);
+      assertEquals(task.when?.length, 2);
+    }
+    if (task.name === "deliver-images") {
+      assertEquals(task.when, [
+        {
+          input: "$(params.image-publisher-url)",
+          operator: "notin",
+          values: ["false", ""],
+        },
+        {
+          input: "$(tasks.build-images.results.pushed)",
+          operator: "notin",
+          values: ["{}", '"{}"'],
+        },
+      ]);
     }
   }
 });

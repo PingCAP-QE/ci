@@ -26,9 +26,7 @@ spec:
     - name: image-publisher-url
       type: string
       default: http://v2-tibuild-v2.tibuild.svc
-      description: >-
-        Base URL of the TiBuild publish API used for image delivery. Leave it
-        empty to keep generating and running the crane script in the pod.
+      description: Base URL of the TiBuild publish API for image delivery
   workspaces:
     - name: s3-secrets
     - name: github

@@ -45,10 +45,7 @@ spec:
         the pipeline requires it, so a PipelineRun that does not receive it fails
         instead of silently using a hardcoded endpoint.
     - name: image-publisher-url
-      description: >-
-        Base URL of the TiBuild publish API for image delivery. Empty keeps the
-        legacy generator path.
-      default: ""
+      default: http://v2-tibuild-v2.tibuild.svc
   resourcetemplates:
     - apiVersion: tekton.dev/v1
       kind: PipelineRun
