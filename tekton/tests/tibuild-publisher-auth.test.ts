@@ -69,7 +69,7 @@ function templates(): string[] {
     .sort();
 }
 
-Deno.test("every build-package run puts deliver-binaries on the publisher account", () => {
+Deno.test("only build-package delivery tasks run on the publisher account", () => {
   let checked = 0;
 
   for (const path of templates()) {
@@ -80,24 +80,22 @@ Deno.test("every build-package run puts deliver-binaries on the publisher accoun
       checked++;
 
       const specs = run.spec.taskRunSpecs ?? [];
-      const deliver = specs.find((spec) =>
-        spec.pipelineTaskName === "deliver-binaries"
-      );
-      assert(
-        deliver,
-        `${path}: ${pipeline} runs deliver-binaries without a taskRunSpec`,
-      );
-      assertEquals(
-        deliver.serviceAccountName,
-        publisherAccount,
-        `${path}: the account of deliver-binaries`,
-      );
+      const deliveryTasks = ["deliver-binaries"];
+      if (pipeline !== "pingcap-build-package-darwin-mac") {
+        deliveryTasks.push("deliver-images");
+      }
+      for (const name of deliveryTasks) {
+        const task = specs.find((spec) => spec.pipelineTaskName === name);
+        assertEquals(
+          task?.serviceAccountName,
+          publisherAccount,
+          `${path}: the account of ${name}`,
+        );
+      }
 
-      // The account is scoped to the task that only talks to the publisher.
-      // Sharing it with a build task would let repository code enqueue a
-      // delivery, which is the boundary the account exists to hold.
+      // Build tasks run repository code and must not be able to enqueue delivery.
       for (const spec of specs) {
-        if (spec.pipelineTaskName === "deliver-binaries") continue;
+        if (deliveryTasks.includes(spec.pipelineTaskName ?? "")) continue;
         assert(
           spec.serviceAccountName !== publisherAccount,
           `${path}: ${spec.pipelineTaskName} shares the publisher account`,
@@ -127,6 +125,17 @@ Deno.test("the delivery tasks send the service account token", () => {
     deliverScript.includes("--fail-with-body"),
     "pingcap-deliver-binaries must fail the step on a denial instead of printing it",
   );
+
+  const imageScript = load<InlineScript>(
+    "tekton/v1/step-actions/submit-publish-images.yaml",
+  ).spec.script ?? "";
+
+  assert(
+    imageScript.includes(tokenFile),
+    "read the pod token for image delivery",
+  );
+  assert(imageScript.includes(bearerHeader), "authenticate image submissions");
+  assert(imageScript.includes("curl -f"), "fail on a rejected submission");
 
   const kernelScript = load<InlineScript>(
     "tekton/v1/step-actions/request-kernel-image-sync.yaml",

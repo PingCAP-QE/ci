@@ -62,7 +62,14 @@ spec:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    base="$PUBLISHER_URL"
+    base="${PUBLISHER_URL%/}"
+    headers=(-H 'Content-Type: application/json')
+    # Never forward the pod token to a custom publisher URL.
+    if [[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]; then
+      token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+      headers+=(-H "Authorization: Bearer ${token}")
+    fi
+
     src="$SRC"
     ids_file="$UNIT_IDS_FILE"
     src_file=/workspace/publish-src.txt
@@ -72,7 +79,7 @@ spec:
       local ref="$1" response unit_id step_count
       echo "Submitting ${ref}"
       response="$(curl -fsS -X POST "${base}/api/v2/publish/images" \
-        -H 'Content-Type: application/json' \
+        "${headers[@]}" \
         -d "{\"artifactUrl\":\"${ref}\"}")"
       echo "$response"
       unit_id="$(jq -r '.id // empty' <<<"$response")"

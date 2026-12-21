@@ -137,7 +137,7 @@ spec:
           - pipelineTaskName: build-images
             serviceAccountName: image-releaser
           - pipelineTaskName: deliver-images
-            serviceAccountName: image-releaser
+            serviceAccountName: tibuild-publisher
           - pipelineTaskName: deliver-binaries
             serviceAccountName: tibuild-publisher
         timeouts:
