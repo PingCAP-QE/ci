@@ -4,6 +4,7 @@ export async function issue(
   permissions: Record<string, "read" | "write">,
   identity = () => Deno.readTextFile("/var/run/prow-broker/token"),
   request = fetch,
+  repositories?: string[],
 ) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("Invalid repository");
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -22,7 +23,7 @@ export async function issue(
           Authorization: "Bearer " + jwt,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ repo, permissions }),
+        body: JSON.stringify({ repo, permissions, repositories }),
       },
     ).catch(() => null);
     if (!response) continue;
