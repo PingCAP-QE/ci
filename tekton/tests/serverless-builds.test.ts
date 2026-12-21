@@ -513,7 +513,6 @@ Deno.test("components without binary or image configuration keep the empty-resul
       );
       const script = step.script.replaceAll("/workspace/", `${tmp}/`)
         .replaceAll("$(step.results.generated.path)", `${tmp}/generated`)
-        .replaceAll("$(results.artifacts-revision.path)", `${tmp}/revision`)
         .replaceAll("$(step.results.commit-title.path)", `${tmp}/commit-title`)
         .replaceAll("$(step.results.commit-time.path)", `${tmp}/commit-time`)
         .replaceAll("$(workspaces.source.path)", `${tmp}/source`)
@@ -526,7 +525,10 @@ Deno.test("components without binary or image configuration keep the empty-resul
         'git() { if [ "$1" = -C ] && [ "$3" = rev-parse ]; then echo "$HEAD_SHA"; fi; }\n' +
         script,
         "generate-task",
-        `${tmp}/pushed`,
+        ...step.args.map((arg) =>
+          arg.replace("$(results.artifacts-revision.path)", `${tmp}/revision`)
+            .replace("$(results.pushed.path)", `${tmp}/pushed`)
+        ),
       ], {
         env: {
           ...stepEnv(step, {}),
