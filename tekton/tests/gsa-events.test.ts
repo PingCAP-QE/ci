@@ -82,6 +82,53 @@ Deno.test("GSA simulated PR events reuse the Linux build with a CI-owned destina
     );
   }
 });
+
+Deno.test("GSA passes a validated signed version override to the Linux Pipeline", () => {
+  const trigger = load<Trigger>(path);
+  const header = {
+    "ce-type": "net.pingcap.tibuild.gsa.pull_request",
+    "ce-paramplatform": "linux/amd64",
+  };
+  const body = payload("pingcap/tidb-ghsa-aaaa-bbbb-cccc", "pr");
+  body.tibuild = { scenario: "gsa", version: "v8.5.6-20261216-b0ff608" };
+
+  assert(filter(trigger, body, header));
+  assertEquals(
+    overlay(trigger, "custom-params", body, header, "version-override"),
+    "v8.5.6-20261216-b0ff608",
+  );
+
+  for (
+    const version of [
+      "8.5.6-20261216-b0ff608",
+      "v8.5.6-",
+      "v8.5.6-" + "a".repeat(58),
+    ]
+  ) {
+    assertFalse(
+      filter(trigger, {
+        ...body,
+        tibuild: { scenario: "gsa", version },
+      }, header),
+      version,
+    );
+  }
+
+  const template = (trigger.spec.template as any).spec;
+  assert(
+    template.params.some((param: any) =>
+      param.name === "version-override"
+    ),
+  );
+  const run = template.resourcetemplates[0];
+  assertEquals(
+    run.spec.params.find((param: any) =>
+      param.name === "version-override"
+    ).value,
+    "$(tt.params.version-override)",
+  );
+});
+
 Deno.test("GSA simulated events reject unrelated repositories, forged routing and mutable revisions", () => {
   const trigger = load<Trigger>(path);
   const header = {

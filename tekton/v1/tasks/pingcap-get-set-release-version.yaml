@@ -18,6 +18,10 @@ spec:
     - name: git-refspec
       type: string
       default: ""
+    - name: version-override
+      description: Optional validated SemVer supplied by the GSA receiver.
+      type: string
+      default: ""
   results:
     - name: version
       description: The SemVer release version of the git repo (optional v prefix).
@@ -79,6 +83,9 @@ spec:
         - input: $(params.component)
           operator: notin
           values: [tidb-cse, pd-cse, tidb-operator-cse, cassandra-on-mysql, qdrant-on-tidb]
+        - input: $(params.version-override)
+          operator: in
+          values: [""]
       command:
         - deno
         - run
@@ -96,21 +103,26 @@ spec:
     - name: validate-version
       image: denoland/deno:2.9.8
       args:
-        - $(params.component)
-        - $(params.git-ref)
-        - /workspace/release-version.txt
-        - $(results.version.path)
+        - "$(params.component)"
+        - "$(params.git-ref)"
+        - "$(params.version-override)"
+        - "/workspace/release-version.txt"
+        - "$(results.version.path)"
       script: |
         #!/usr/bin/env -S deno run --allow-read --allow-write
         import { parse } from "jsr:@std/semver@1.0.4";
 
-        const [component, gitRef, versionFile, resultFile] = Deno.args;
-        const version = Deno.readTextFileSync(versionFile).trim();
+        const [component, gitRef, versionOverride, versionFile, resultFile] = Deno.args;
+        const version = versionOverride.trim() || Deno.readTextFileSync(versionFile).trim();
         try {
+          // Keep 64 aligned with artifacts' assert_version image-tag limit.
+          if (!/^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/.test(version)) {
+            throw new Error("version is not a valid image tag");
+          }
           parse(version);
         } catch {
           console.error(
-            `Invalid release version ${JSON.stringify(version)} for component ${JSON.stringify(component)}, git-ref ${JSON.stringify(gitRef)}: expected SemVer (optional v prefix), e.g. v0.1.0-alpha.0. Ensure git describe resolves to a SemVer tag rather than a bare commit SHA.`,
+            `Invalid release version ${JSON.stringify(version)} for component ${JSON.stringify(component)}, git-ref ${JSON.stringify(gitRef)}: expected SemVer (optional v prefix, at most 64 characters) usable as an image tag, e.g. v0.1.0-alpha.0. Ensure the GSA override is valid or git describe resolves to a SemVer tag rather than a bare commit SHA.`,
           );
           Deno.exit(1);
         }
