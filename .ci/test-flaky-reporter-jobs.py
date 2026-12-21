@@ -160,7 +160,7 @@ sys.exit(int(os.environ['STUB_REPORT_EXIT']))
             assert len(downloads) == attempts, context
             assert calls[:attempts] == downloads, context
             assert all(args == ["cache", "--no-check",
-                                "https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@b14ba495526b38918083c76604b771d8ba49bf1b/tools/reporters/ci/flaky-tests/prow.ts"]
+                                "https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@ec06e7e19dfd54ca5c725db805589acb74b07026/tools/reporters/ci/flaky-tests/prow.ts"]
                        for args in downloads), context
             assert len(reports) == (0 if failures == 3 else 1), context
             sleeps = sleep_file.read_text().splitlines() if sleep_file.exists() else []
@@ -219,6 +219,8 @@ for repo, repository, branches, crons, labels in PROFILES:
         assert values["PARAM_DSN"] == shared_env["PARAM_DSN"]
         assert reporter["spec"]["serviceAccountName"] == "prow-flaky-" + repo
         assert reporter["spec"]["automountServiceAccountToken"] is True
+        assert values["TOKEN_BROKER_URL"]["valueFrom"]["configMapKeyRef"] == {
+            "name": "flaky-reporter-broker", "key": "url"}
         assert "github-token" not in json.dumps(reporter) and "GITHUB_TOKEN" not in values
         script = container["args"][0]
         assert "--allow-read=/var/run/secrets/kubernetes.io/serviceaccount/token " in script

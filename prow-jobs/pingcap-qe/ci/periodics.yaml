@@ -85,7 +85,7 @@ periodics:
               #!/usr/bin/env bash
               set -euo pipefail
 
-              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@b14ba495526b38918083c76604b771d8ba49bf1b/tools/reporters/ci/flaky-tests/prow.ts"
+              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@ec06e7e19dfd54ca5c725db805589acb74b07026/tools/reporters/ci/flaky-tests/prow.ts"
               start_date=$(date -d "1 days ago" +%Y-%m-%d)
               end_date=$(date +%Y-%m-%d)
               email_subject="Flaky Tests Report of $PARAM_REPO repository (branch: $PARAM_BRANCH) between ${start_date} and ${end_date}"
@@ -128,6 +128,12 @@ periodics:
               value: "component/test,flaky-test,type/enhancement"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - &reporter-broker
+              name: TOKEN_BROKER_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: flaky-reporter-broker
+                  key: url
             - &flaky-report-dsn
               name: PARAM_DSN
               valueFrom:
@@ -202,6 +208,7 @@ periodics:
               value: "flaky-test,type/enhancement"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -233,6 +240,7 @@ periodics:
               value: "flaky-test,type/enhancement,affects-8.5"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -264,6 +272,7 @@ periodics:
               value: "flaky-test,type/enhancement,affects-26.9"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -295,6 +304,7 @@ periodics:
               value: "flaky-test,type/enhancement,affects-26.3"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -326,6 +336,7 @@ periodics:
               value: "flaky-test,type/enhancement,affects-25.10"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -352,7 +363,7 @@ periodics:
               set -euo pipefail
               start_date=$(date -u -d "1 days ago" +%Y-%m-%d)
               end_date=$(date -u +%Y-%m-%d)
-              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@b14ba495526b38918083c76604b771d8ba49bf1b/tools/reporters/ci/flaky-tests/prow.ts"
+              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@ec06e7e19dfd54ca5c725db805589acb74b07026/tools/reporters/ci/flaky-tests/prow.ts"
               email_subject="Flaky Tests Report of ${PARAM_REPO} repository (branch: ${PARAM_BRANCH}) between ${start_date} and ${end_date}"
               # The shared reporter can log private case names; keep both streams
               # and generated HTML pod-local, outside public Prow artifacts.
@@ -387,6 +398,7 @@ periodics:
             - &cse-repository-id
               name: CSE_ID
               value: "492109999"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -416,6 +428,7 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-26.9"
             - *cse-repository
             - *cse-repository-id
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -445,6 +458,7 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-26.3"
             - *cse-repository
             - *cse-repository-id
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -474,6 +488,7 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-25.10"
             - *cse-repository
             - *cse-repository-id
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -505,6 +520,7 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-8.5"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -536,6 +552,7 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-26.9"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -567,6 +584,7 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-26.3"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -598,6 +616,7 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-25.10"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
