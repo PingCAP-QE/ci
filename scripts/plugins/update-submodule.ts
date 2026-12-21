@@ -1,3 +1,4 @@
+import { issue, writer } from "../prow-broker.ts";
 import * as flags from "https://deno.land/std@0.190.0/flags/mod.ts";
 import { Octokit, RequestError } from "npm:/octokit@3.1.0";
 
@@ -16,7 +17,6 @@ interface cliArgs {
   sub_repository: string;
   sub_ref: string;
   path: string;
-  github_private_token: string;
   draft: boolean;
   add_labels: string[]; // labels to add in post dealing.
 }
@@ -260,6 +260,7 @@ async function closeStalePRs(
 
 // Ref: https://stackoverflow.com/questions/45789854/how-to-update-a-submodule-to-a-specified-commit-via-github-rest-api
 async function updateSubmodule(
+  source: Octokit,
   octokit: Octokit,
   owner: string,
   repository: string,
@@ -291,7 +292,7 @@ async function updateSubmodule(
   const baseSha = await getBranchSha(octokit, owner, repository, baseRef);
   // Get git commit SHA of submodule repo you want to update to.
   const subSha = await getBranchSha(
-    octokit,
+    source,
     subOwner,
     subRepository,
     subRef,
@@ -430,7 +431,6 @@ async function updateSubmodule(
  * --sub_repository <submodule repo name>
  * --sub_ref <upstream sub module's ref>
  * --path <submodule path in repo>
- * --github_private_token <github private token>
  * --draft, optional.
  * --add_labels <label>
  */
@@ -443,15 +443,19 @@ async function main(args: cliArgs) {
     sub_repository: subRepository,
     sub_ref: subRef,
     path,
-    github_private_token: githubPrivateToken,
     draft,
     add_labels: addLabels,
   } = args;
 
-  // Create a new Octokit instance using the provided token
-  const octokit = new Octokit({ auth: githubPrivateToken });
+  const source = new Octokit({
+    auth: await issue(subOwner + "/" + subRepository, { contents: "read" }),
+  });
+  const octokit = new Octokit({
+    auth: await issue(owner + "/" + repository, writer),
+  });
 
   await updateSubmodule(
+    source,
     octokit,
     owner,
     repository,

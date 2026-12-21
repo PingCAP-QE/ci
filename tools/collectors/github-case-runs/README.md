@@ -23,18 +23,14 @@ count as nextest flakiness.
 
 ## No new CSE-side setup
 
-No CSE workflow change, public HTTPS endpoint, authorization secret, repository
-variable, or new database/table is needed. The periodic job reuses the existing
-Prow `github-token/token` and `ci-job-params-mono/ci-job-flay-report-dsn` Secret
-keys. The latter is used **only for SELECT queries** against existing rows to
-avoid re-reporting cases in overlapping collection windows. The writer and its
-database credentials remain owned by the existing internal consumer.
-
-The stable GitHub repository ID (`492109999`) is resolved to its current full
-name on each poll, so a rename does not require changing the job. Existing
-historical database rows keep their old names; this collector does not rewrite
-history. Target branches come from GitHub metadata, never the PR head branch or
-artifact contents.
+The Prow entry point exchanges its projected ServiceAccount identity for
+a single-repository GitHub App token with Actions read access. It checks
+the private repository locator against GitHub ID `492109999` before collecting.
+After a rename, update the locator and broker policy together.
+The database credential in `ci-job-params-mono/ci-job-flay-report-dsn` is used
+only for SELECT queries. The existing internal consumer owns the writer.
+Historical rows keep their old names. Target branches come from GitHub
+metadata, never the PR head branch or artifact contents.
 
 The CSE Actions runners cannot resolve the internal `.svc` name. Running the
 puller in Prow, rather than posting from a GitHub-hosted/self-hosted CSE runner,
@@ -56,7 +52,7 @@ The tested handler source matches the deployed GCP image
 [`testcaserun/handler.go`](https://github.com/PingCAP-QE/ee-apps/blob/d0a6f3d/cloudevents-server/pkg/events/custom/testcaserun/handler.go):
 `Handle` reads the three extensions directly and `addRecords` calls
 `SetBuildURL(buildURL)` without rewriting it; `ce-source` is not consulted. The
-deployed service's health, existing CI token's CSE artifact permissions, and
+deployed service's health, broker token's CSE artifact permissions, and
 existing DB credential's SELECT access were also verified read-only.
 
 HTTP receipt is still asynchronous in production. Monitor consumer failures and

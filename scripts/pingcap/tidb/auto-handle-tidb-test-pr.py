@@ -1,15 +1,12 @@
 import os
+import time
+from functools import lru_cache
 import requests
 import re
 import json
 
 
 GITHUB_API = "https://api.github.com"
-TOKEN = os.environ.get("GITHUB_API_TOKEN")
-HEADERS = {
-    'Accept': 'application/vnd.github.v3+json',
-    'Authorization': f'token {TOKEN}',
-}
 NOTIFY_URL = os.environ.get("WEBHOOK_URL")
 
 base_sha = os.environ.get('PULL_BASE_SHA')
@@ -18,9 +15,41 @@ tidb_repo = "pingcap/tidb"
 tidb_test_repo = "PingCAP-QE/tidb-test"
 
 
+@lru_cache(maxsize=2)
+def headers(repo):
+    access = {tidb_repo: "read", tidb_test_repo: "write"}[repo]
+    for delay in (0, 2, 4):
+        if delay:
+            time.sleep(delay)
+        with open("/var/run/prow-broker/token") as identity:
+            bearer = identity.read().strip()
+        try:
+            response = requests.post(
+                "https://github-token-broker-gcp.pingcap.net/v1/token",
+                headers={"Authorization": "Bearer " + bearer},
+                json={"repo": repo, "permissions": {
+                    "contents": access, "pull_requests": access}},
+                timeout=30, allow_redirects=False)
+        except (requests.Timeout, requests.ConnectionError):
+            continue
+        if response.status_code in (408, 429, 500, 502, 503, 504):
+            continue
+        data = response.json()
+        if response.status_code == 403 and data.get("message") == (
+                "repository-scoped App authorization is unavailable"):
+            continue
+        token = data.get("token")
+        if (response.status_code != 200 or not data.get("expires_at") or
+                not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", token)):
+            raise RuntimeError("Broker authorization failed")
+        return {"Accept": "application/vnd.github.v3+json",
+                "Authorization": "Bearer " + token}
+    raise RuntimeError("Broker unavailable")
+
+
 def get_commit_msg(repo, sha):
     url = f'{GITHUB_API}/repos/{repo}/commits/{sha}'
-    response = requests.get(url, headers=HEADERS)
+    response = requests.get(url, headers=headers(repo), timeout=30)
     commit_info = response.json()
     return commit_info['commit']['message']
 
@@ -50,7 +79,7 @@ def extract_dependent_pr_number(pr_title):
 
 def get_pr_info(repo, pr_number):
     url = f'{GITHUB_API}/repos/{repo}/pulls/{pr_number}'
-    response = requests.get(url, headers=HEADERS)
+    response = requests.get(url, headers=headers(repo), timeout=30)
     pr_info = response.json()
 
     return pr_info
@@ -59,14 +88,14 @@ def get_pr_info(repo, pr_number):
 def comment_pr(repo, pr_number, msg):
     data = {'body': msg}
     url = f'{GITHUB_API}/repos/{repo}/issues/{pr_number}/comments'
-    response = requests.post(url, headers=HEADERS, json=data)
+    response = requests.post(url, headers=headers(repo), timeout=30, json=data)
     return response.status_code == 201
 
 
 def merge_pr(repo, pr_number):
     data = {'merge_method': 'squash'}
     url = f'{GITHUB_API}/repos/{repo}/pulls/{pr_number}/merge'
-    response = requests.put(url, headers=HEADERS, json=data)
+    response = requests.put(url, headers=headers(repo), timeout=30, json=data)
     return response.status_code == 200
 
 
