@@ -104,7 +104,7 @@ spec:
                     'cpu': '3',
                     'memory': '12Gi'
                   },
-                  'cloud-storage-engine': {
+                  'ticse': {
                     'timeout': '2h30m',
                     'sourceWsSize': '100Gi',
                     'cpu': '12',
@@ -128,7 +128,7 @@ spec:
                     'cpu': '12',
                     'memory': '56Gi'
                   }
-                }[extensions.upstream.full_name == 'pingcap/ticse' ? 'cloud-storage-engine' : extensions.upstream.name]
+                }[extensions.upstream.full_name == 'tidbcloud/cloud-storage-engine' ? 'ticse' : extensions.upstream.name]
             - key: custom-params
               expression: >-
                 {
