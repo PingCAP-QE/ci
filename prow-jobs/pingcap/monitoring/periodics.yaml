@@ -36,15 +36,35 @@ periodics:
               # Only the check container mounts the rotating Kubernetes identity. Keep both
               # the bearer header and the installation token out of process arguments.
               mint() {
-                printf 'Authorization: Bearer %s\n' "$(< /var/run/prow-broker/token)" |
-                  curl -fsS --retry 2 --max-time 30 --header @- \
-                    --header 'Content-Type: application/json' --data "$1" \
-                    https://github-token-broker-gcp.pingcap.net/v1/token |
-                  perl -MJSON::PP -0777 -e '
-                    my $token = eval { decode_json(<>)->{token} };
-                    die "Missing broker token\n" unless defined($token) && $token =~ /\A[A-Za-z0-9_.-]+\z/;
-                    print $token;
-                  '
+                local attempt response status body
+                for attempt in 1 2 3; do
+                  response=$(printf 'Authorization: Bearer %s\n' "$(< /var/run/prow-broker/token)" |
+                    curl -sS --max-time 30 --header @- --write-out '\n%{http_code}' \
+                      --header 'Content-Type: application/json' --data "$1" \
+                      https://github-token-broker-gcp.pingcap.net/v1/token) || response=$'\n000'
+                  status=${response##*$'\n'}
+                  body=${response%$'\n'*}
+                  case "$status" in
+                    200)
+                      perl -MJSON::PP -0777 -e '
+                        my $token = eval { decode_json(<>)->{token} };
+                        die "Missing broker token\n" unless defined($token) && $token =~ /\A[A-Za-z0-9_.-]+\z/;
+                        print $token;
+                      ' <<<"$body"
+                      return ;;
+                    403)
+                      # The broker also uses 403 when GitHub App lookup times out.
+                      perl -MJSON::PP -0777 -e '
+                        my $message = eval { decode_json(<>)->{message} };
+                        exit(($message // "") eq "repository-scoped App authorization is unavailable" ? 0 : 1);
+                      ' <<<"$body" || { echo "Broker denied request" >&2; return 1; } ;;
+                    000|408|429|500|502|503|504) ;;
+                    *) echo "Unexpected broker response" >&2; return 1 ;;
+                  esac
+                  echo "Broker unavailable (attempt $attempt/3)" >&2
+                  if (( attempt < 3 )); then sleep "$((2 * attempt))"; fi
+                done
+                return 1
               }
 
               # The generator accepts one token. Master also reads a private component.
