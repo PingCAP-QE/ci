@@ -40,7 +40,10 @@ case "$cmd" in
     if [[ "$1" == push ]]; then [[ "$GH_TOKEN" == writer-credential ]]; fi ;;
   gh)
     [[ "$GH_TOKEN" == writer-credential ]]
-    if [[ "$*" == *monitoring/pulls* ]]; then echo 123; fi ;;
+    if [[ "$*" == *"--method GET"* ]]; then
+      [[ "$MODE" != lookup-error ]] || exit 1
+      if [[ "$MODE" == existing ]]; then echo 321; fi
+    elif [[ "$*" == *monitoring/pulls* ]]; then echo 123; fi ;;
   sleep) [[ "$1" == 120 ]] ;;
 esac
 """
@@ -60,19 +63,26 @@ def run(script, target, mode):
             cwd=tmp, text=True, capture_output=True, timeout=10,
         )
         calls = (root / "calls").read_text()
-        assert (result.returncode == 0) == (mode in ("unchanged", "changed")), (mode, result.stderr)
+        assert (result.returncode == 0) == (mode in ("unchanged", "changed", "existing")), (mode, result.stderr)
         for sentinel in ("test-identity", "reader-credential", "writer-credential"):
             assert sentinel not in calls + result.stdout + result.stderr
         requests = [json.loads(line.split("--data ")[1].split()[0])
                     for line in calls.splitlines() if line.startswith("curl ")]
         repo = "pingcap-inc/tici" if target == "master" else "pingcap/monitoring"
         expected = [{"repo": repo, "permissions": {"contents": "read"}}]
-        if mode in ("changed", "denied-write"):
+        published = mode in ("changed", "existing", "lookup-error")
+        if published or mode == "denied-write":
             expected.append({"repo": "pingcap/monitoring",
                              "permissions": {"contents": "write", "pull_requests": "write"}})
         assert requests == expected
-        assert ("git push " in calls) == (mode == "changed")
-        assert ("gh api " in calls) == (mode == "changed")
+        assert ("git push " in calls) == published
+        assert ("gh api " in calls) == published
+        if published:
+            assert f"state=open -f base={target} -f head=pingcap:fix/{target}/update-snapshot-files" in calls
+        assert ("--method POST" in calls) == (mode == "changed")
+        assert ("sleep 120" in calls) == (mode == "changed")
+        if mode == "existing":
+            assert "Updated existing Monitoring PR #321" in result.stdout
         if mode == "changed":
             assert f"base={target} -f head=fix/{target}/update-snapshot-files" in calls
             assert "issues/123/labels" in calls and "labels[]=approved" in calls and "labels[]=lgtm" in calls
@@ -90,6 +100,6 @@ for job in JOBS:
     volume, = spec["volumes"]
     assert volume["projected"]["sources"][0]["serviceAccountToken"]["path"] == "token"
     assert container["volumeMounts"] == [{"name": volume["name"], "mountPath": "/var/run/prow-broker", "readOnly": True}]
-    for mode in ("unchanged", "changed", "denied-read", "empty", "failed-build", "diff-error", "denied-write"):
+    for mode in ("unchanged", "changed", "denied-read", "empty", "failed-build", "diff-error", "denied-write", "existing", "lookup-error"):
         run(container["args"][0], target, mode)
-print("PASS: 6 profiles, 42 Monitoring scenarios")
+print("PASS: 6 profiles, 54 Monitoring scenarios")

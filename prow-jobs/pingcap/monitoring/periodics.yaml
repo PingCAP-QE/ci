@@ -94,6 +94,16 @@ periodics:
               git remote add origin https://github.com/pingcap/monitoring.git
               git push -f --set-upstream origin "$head_branch"
 
+              # A previous run may already have an open PR. The push above
+              # updated it. Preserve its review state and do not create a duplicate.
+              existing=$(gh api repos/pingcap/monitoring/pulls --method GET \
+                -f state=open -f base="$TARGET" -f head="pingcap:$head_branch" \
+                --jq '.[0].number // empty')
+              if [[ -n "$existing" ]]; then
+                echo "Updated existing Monitoring PR #$existing"
+                exit 0
+              fi
+
               # Use the returned PR number so the labels always target this publication.
               pr_number=$(gh api repos/pingcap/monitoring/pulls --method POST \
                 -f base="$TARGET" -f head="$head_branch" -f title="$commit_msg" \
