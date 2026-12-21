@@ -122,7 +122,7 @@ spec:
           parse(version);
         } catch {
           console.error(
-            `Invalid release version ${JSON.stringify(version)} for component ${JSON.stringify(component)}, git-ref ${JSON.stringify(gitRef)}: expected an at-most-64-character SemVer (optional v prefix) usable as an image tag, e.g. v0.1.0-alpha.0. Ensure the GSA override is valid or git describe resolves to a SemVer tag rather than a bare commit SHA.`,
+            `Invalid release version ${JSON.stringify(version)} for component ${JSON.stringify(component)}, git-ref ${JSON.stringify(gitRef)}: expected SemVer (optional v prefix, at most 64 characters) usable as an image tag, e.g. v0.1.0-alpha.0. Ensure the GSA override is valid or git describe resolves to a SemVer tag rather than a bare commit SHA.`,
           );
           Deno.exit(1);
         }

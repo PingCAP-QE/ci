@@ -93,6 +93,10 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
     input: "$(params.component)",
     operator: "notin",
     values: products,
+  }, {
+    input: "$(params.version-override)",
+    operator: "in",
+    values: [""],
   }]);
 
   type Case = {
@@ -255,6 +259,7 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
           ...validate.args.map((arg) =>
             arg.replaceAll("$(params.component)", tc.product)
               .replaceAll("$(params.git-ref)", tc.ref)
+              .replaceAll("$(params.version-override)", "")
               .replaceAll("$(results.version.path)", `${output}/version`)
               .replaceAll("/workspace/", `${output}/`)
           ),
@@ -313,6 +318,7 @@ Deno.test("release version validation rejects non-SemVer before publishing resul
             ...validate.args.map((arg) =>
               arg.replaceAll("$(params.component)", "cassandra-on-mysql")
                 .replaceAll("$(params.git-ref)", "044c984")
+                .replaceAll("$(params.version-override)", "")
                 .replaceAll("$(results.version.path)", `${tmp}/result`)
                 .replaceAll("/workspace/", `${tmp}/`)
             ),
@@ -333,6 +339,68 @@ Deno.test("release version validation rejects non-SemVer before publishing resul
           assert(error.includes("044c984"), error);
           assert(error.includes("expected SemVer"), error);
         }
+      } finally {
+        Deno.removeSync(tmp, { recursive: true });
+      }
+    });
+  }
+});
+
+Deno.test("GSA version override skips Git derivation and enforces the image tag limit", async (t) => {
+  const task = load<{ spec: { steps: Step[] } }>(
+    "tekton/v1/tasks/pingcap-get-set-release-version.yaml",
+  );
+  const compute = task.spec.steps.find((step) =>
+    step.name === "compute-version"
+  )!;
+  const validate = task.spec.steps.find((step) =>
+    step.name === "validate-version"
+  )!;
+  assertEquals(compute.when, [{
+    input: "$(params.component)",
+    operator: "notin",
+    values: products,
+  }, {
+    input: "$(params.version-override)",
+    operator: "in",
+    values: [""],
+  }]);
+
+  for (
+    const [name, versionOverride, valid] of [
+      ["hotfix format", "v8.5.6-20261216-b0ff608", true],
+      ["over 64 characters", "v8.5.6-" + "a".repeat(58), false],
+    ] as const
+  ) {
+    await t.step(name, () => {
+      const tmp = Deno.makeTempDirSync();
+      try {
+        const script = `${tmp}/validate.ts`;
+        Deno.writeTextFileSync(script, validate.script);
+        Deno.writeTextFileSync(`${tmp}/release-version.txt`, "v9.9.9");
+        const result = new Deno.Command(Deno.execPath(), {
+          args: [
+            "run",
+            "--allow-read",
+            "--allow-write",
+            script,
+            ...validate.args.map((arg) =>
+              arg.replaceAll("$(params.component)", "tidb")
+                .replaceAll("$(params.git-ref)", "release-8.5")
+                .replaceAll("$(params.version-override)", versionOverride)
+                .replaceAll("$(results.version.path)", `${tmp}/result`)
+                .replaceAll("/workspace/", `${tmp}/`)
+            ),
+          ],
+          stdout: "piped",
+          stderr: "piped",
+        }).outputSync();
+        const error = new TextDecoder().decode(result.stderr);
+        assertEquals(result.success, valid, error);
+        assertEquals(
+          optionalText(`${tmp}/result`),
+          valid ? versionOverride : undefined,
+        );
       } finally {
         Deno.removeSync(tmp, { recursive: true });
       }
