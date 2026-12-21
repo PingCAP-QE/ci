@@ -47,6 +47,7 @@ spec:
     - name: profile
       default: release
     - name: push
+      description: Set to "false" to compile only and skip binary and image publication.
       default: "true"
     - name: registry
       description: the base OCI registry server for store artifacts, it can be set with prefix repo path.
@@ -203,6 +204,10 @@ spec:
         - name: cypress-cache
           workspace: cypress-cache
     - name: build-images
+      when:
+        - input: "$(params.push)"
+          operator: in
+          values: ["true"]
       taskRef:
         name: pingcap-build-images
       runAfter:
@@ -210,8 +215,6 @@ spec:
       params:
         - name: artifacts-revision
           value: "$(tasks.build-binaries.results.artifacts-revision)"
-        - name: push-images
-          value: "$(params.push)"
         - name: os
           value: "$(params.os)"
         - name: arch
