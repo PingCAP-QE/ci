@@ -404,8 +404,7 @@ export async function reportEvents(
   return reported;
 }
 
-export async function main(): Promise<void> {
-  const token = Deno.env.get("GITHUB_TOKEN");
+export async function main(token = Deno.env.get("GITHUB_TOKEN")): Promise<void> {
   const dsn = Deno.env.get("PARAM_DSN");
   const repositoryId = Number(Deno.env.get("REPOSITORY_ID"));
   if (
