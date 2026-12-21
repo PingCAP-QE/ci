@@ -130,8 +130,6 @@ spec:
                   limits:
                     memory: $(tt.params.builder-resources-memory)
                     cpu: $(tt.params.builder-resources-cpu)
-          - pipelineTaskName: publish-binaries
-            serviceAccountName: oci-writer
           - pipelineTaskName: build-images
             serviceAccountName: oci-writer
           - pipelineTaskName: deliver-images
@@ -222,8 +220,6 @@ spec:
                   limits:
                     memory: $(tt.params.builder-resources-memory)
                     cpu: $(tt.params.builder-resources-cpu)
-          - pipelineTaskName: publish-binaries
-            serviceAccountName: oci-writer
           - pipelineTaskName: build-images
             serviceAccountName: oci-writer
           - pipelineTaskName: deliver-images

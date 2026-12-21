@@ -208,10 +208,10 @@ Deno.test("Linux binary builds and OCI publication use separate identities", () 
     const specs = run.spec.taskRunSpecs ?? [];
     if (!specs.some((s) => s.pipelineTaskName === "build-binaries")) continue;
     count++;
+    assert(!specs.some((s) => s.pipelineTaskName === "publish-binaries"));
     for (
       const [name, account] of Object.entries({
         "build-binaries": "build-reader",
-        "publish-binaries": "oci-writer",
         "build-images": "oci-writer",
       })
     ) {
@@ -224,7 +224,7 @@ Deno.test("Linux binary builds and OCI publication use separate identities", () 
   }
   assertEquals(count, 9);
   const publish = load<{ spec: { workspaces: unknown[] } }>(
-    "tekton/v1/tasks/pingcap-publish-binaries.yaml",
+    "tekton/v1/tasks/pingcap-build-images.yaml",
   );
-  assertEquals(publish.spec.workspaces, [{ name: "packages", readOnly: true }]);
+  assertEquals(publish.spec.workspaces, [{ name: "source", readOnly: true }]);
 });

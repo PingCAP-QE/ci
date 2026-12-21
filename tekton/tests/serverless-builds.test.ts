@@ -527,7 +527,15 @@ Deno.test("components without binary or image configuration keep the empty-resul
         script,
         "generate-task",
         `${tmp}/pushed`,
-      ], { env: { ...stepEnv(step, {}), HEAD_SHA: sha } });
+      ], {
+        env: {
+          ...stepEnv(step, {}),
+          HEAD_SHA: sha,
+          EXPECTED_REVISION: "",
+          PUSH_IMAGES: "true",
+          BINARY_RESULT: tmp + "/binary-result",
+        },
+      });
       assertEquals(Deno.readTextFileSync(`${tmp}/generated`), "false");
       if (kind === "images") {
         assertEquals(Deno.readTextFileSync(`${tmp}/pushed`), '"{}"');
@@ -592,7 +600,13 @@ Deno.test("image builds resolve the commit metadata where git is available", () 
   return 0
 }
 `;
-    command("sh", ["-c", gitStub + script, "generate-task", `${tmp}/pushed`]);
+    command("sh", ["-c", gitStub + script, "generate-task", `${tmp}/pushed`], {
+      env: {
+        BINARY_RESULT: tmp + "/binary-result",
+        EXPECTED_REVISION: "",
+        PUSH_IMAGES: "true",
+      },
+    });
     assertEquals(
       Deno.readTextFileSync(`${tmp}/commit-title`),
       "tests,cloud_worker: keep   worker configs",
@@ -1229,13 +1243,22 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       };
     }
   >("tekton/v1/pipelines/pingcap-build-package-linux.yaml");
+  assertEquals(pipeline.spec.tasks.map((t) => t.name), [
+    "checkout",
+    "get-release-ver",
+    "get-binaries-builder",
+    "build-binaries",
+    "build-images",
+    "deliver-binaries",
+    "deliver-images",
+  ]);
   assertEquals(
     Object.fromEntries(
       pipeline.spec.results.map((result) => [result.name, result.value]),
     ),
     {
       "git-auth-mode": "$(tasks.checkout.results.git-auth-mode)",
-      "pushed-binaries": "$(tasks.publish-binaries.results.pushed)",
+      "pushed-binaries": "$(tasks.build-images.results.pushed-binaries)",
       "pushed-images": "$(tasks.build-images.results.pushed)",
     },
   );
@@ -1296,7 +1319,7 @@ Deno.test("Serverless skips the binary delivery task for all registries", async 
       const input = condition.input
         .replace("$(params.component)", component)
         .replace("$(params.publisher-url)", "http://publisher")
-        .replace("$(tasks.publish-binaries.results.pushed)", pushed);
+        .replace("$(tasks.build-images.results.pushed-binaries)", pushed);
       assertEquals(condition.operator, "notin");
       return !condition.values.includes(input);
     });
@@ -1384,33 +1407,45 @@ Deno.test("builder image override is only shape-checked inside the cluster", () 
 
 Deno.test("binary publisher regenerates its script and consumes only regular package files", () => {
   const step = load<{ spec: { steps: Step[] } }>(
-    "tekton/v1/tasks/pingcap-publish-binaries.yaml",
+    "tekton/v1/tasks/pingcap-build-images.yaml",
   ).spec.steps[0];
   const tmp = Deno.makeTempDirSync();
   try {
-    const packages = tmp + "/packages";
+    const packages = tmp + "/.tibuild-release";
     const result = tmp + "/result";
     Deno.mkdirSync(packages);
     const generator = tmp + "/generate";
-    const run = (revision = sha) =>
+    const script = step.script.replaceAll("/workspace/", tmp + "/")
+      .replaceAll("$(step.results.generated.path)", tmp + "/generated")
+      .replaceAll("$(step.results.commit-title.path)", tmp + "/commit-title")
+      .replaceAll("$(step.results.commit-time.path)", tmp + "/commit-time")
+      .replaceAll("$(workspaces.source.path)", tmp + "/source")
+      .replaceAll("$(params.component)", "test")
+      .replaceAll("echo -n ", 'printf "%s" ');
+    const run = (revision = sha, push = "false") =>
       new Deno.Command("sh", {
         args: [
           "-c",
           `
         git() {
           if [ "$1" = clone ]; then
-            mkdir -p artifacts/packages/scripts
-            cp "$GENERATOR" artifacts/packages/scripts/gen-package-artifacts-with-config.sh
+            mkdir -p "$TMPDIR"/artifacts/packages/scripts
+            cp "$GENERATOR" "$TMPDIR"/artifacts/packages/scripts/gen-package-artifacts-with-config.sh
+            printf '#!/bin/sh\\ntouch "$9"\\n' > "$TMPDIR"/artifacts/packages/scripts/gen-package-images-with-config.sh
+            chmod +x "$TMPDIR"/artifacts/packages/scripts/gen-package-images-with-config.sh
           else
             echo "$HEAD_SHA"
           fi
         }
-        ${step.script}`,
+        ${script}`,
+          "generate",
+          tmp + "/images",
         ],
         env: {
           ...stepEnv(step, {
-            "$(workspaces.packages.path)": packages,
-            "$(results.pushed.path)": result,
+            "$(workspaces.source.path)": tmp,
+            "$(params.push-images)": push,
+            "$(results.pushed-binaries.path)": result,
             "$(params.artifacts-revision)": revision,
           }),
           GENERATOR: generator,
@@ -1437,8 +1472,16 @@ chmod +x "$9"
     Deno.writeTextFileSync(packages + "/publish.sh", "exit 1");
     assert(run());
     assertEquals(Deno.readTextFileSync(result).trim(), "pushed");
+    assertEquals(Deno.readTextFileSync(tmp + "/images"), '"{}"');
+    assertEquals(Deno.readTextFileSync(tmp + "/generated"), "false");
+    assert(run(sha, "true"));
+    assertEquals(Deno.readTextFileSync(tmp + "/generated"), "true");
     assertFalse(run("different"));
     Deno.symlinkSync(result, packages + "/link");
+    assertFalse(run());
+    Deno.removeSync(packages + "/link");
+    Deno.renameSync(packages, tmp + "/real");
+    Deno.symlinkSync(tmp + "/real", packages);
     assertFalse(run());
   } finally {
     Deno.removeSync(tmp, { recursive: true });
