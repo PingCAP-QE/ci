@@ -340,106 +340,28 @@ Deno.test("release version validation rejects non-SemVer before publishing resul
   }
 });
 
-Deno.test("private dependency credentials stay in the mounted helper", () => {
-  const task = load<{ spec: { steps: Step[] } }>(
-    "tekton/v1/tasks/pingcap-build-binaries-linux.yaml",
-  );
-  const build = task.spec.steps.find((step) => step.name === "build")!;
-  let script = build.script.split(
-    'script="/workspace/build-package-artifacts.sh"',
-  )[0];
-  assert(script);
-  const tmp = Deno.makeTempDirSync();
-  try {
-    const credentials = `${tmp}/credentials`;
-    Deno.mkdirSync(credentials, { mode: 0o700 });
-    Deno.writeTextFileSync(`${credentials}/username`, "test-user", {
-      mode: 0o600,
-    });
-    Deno.writeTextFileSync(`${credentials}/password`, "test-password", {
-      mode: 0o600,
-    });
-    for (
-      const [from, to] of [
-        ["$(workspaces.git-credentials.path)", credentials],
-        ["/workspace/serverless-git-credential", `${tmp}/git-credential`],
-      ]
-    ) script = script.replaceAll(from, to);
-    // This test covers the rollback path: git-auth-app=false keeps using the
-    // PAT workspace.
-    const env = {
-      ...stepEnv(build, {
-        "$(params.git-ref)": "feature/test",
-        "$(params.git-auth-app)": "false",
-        "$(params.git-auth-home)": `${tmp}/app-home`,
-        "$(workspaces.git-credentials.path)": credentials,
-      }),
-      GIT_CONFIG_NOSYSTEM: "1",
-    };
-    const legacy = script.replaceAll(
-      "$(workspaces.git-credentials.bound)",
-      "false",
-    );
-    const legacyHome = `${tmp}/legacy`;
-    Deno.mkdirSync(legacyHome);
-    command("sh", ["-c", legacy], {
-      env: {
-        ...env,
-        HOME: legacyHome,
-        GIT_CONFIG_GLOBAL: `${legacyHome}/.gitconfig`,
-      },
-    });
-    assertEquals(optionalText(`${legacyHome}/.gitconfig`), undefined);
-    script = script.replaceAll("$(workspaces.git-credentials.bound)", "true");
-    script +=
-      "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill\n";
-    const runEnv = {
-      ...env,
-      HOME: tmp,
-      GIT_CONFIG_GLOBAL: `${tmp}/.gitconfig`,
-    };
-    const output = command("sh", ["-c", script], { env: runEnv });
-    assert(output.includes("username=test-user\n"));
-    assert(output.includes("password=test-password\n"));
+Deno.test("Linux builds require the broker helper", () => {
+  for (const task of ["pingcap-git-clone", "pingcap-build-binaries-linux"]) {
+    const yaml = Deno.readTextFileSync("tekton/v1/tasks/" + task + ".yaml");
     assertFalse(
-      Deno.readTextFileSync(`${tmp}/.gitconfig`).includes("test-password"),
+      /git-auth-app|git-credentials|basic-auth|ssh-directory/.test(yaml),
     );
-    for (
-      const remote of [
-        "git@github.com:tidbcloud/private.git",
-        "ssh://git@github.com/tidbcloud/private.git",
-      ]
-    ) {
-      assertEquals(
-        command("git", ["ls-remote", "--get-url", remote], { env: runEnv })
-          .trim(),
-        "https://github.com/tidbcloud/private.git",
-      );
-    }
-  } finally {
-    Deno.removeSync(tmp, { recursive: true });
+    const setup =
+      load<{ spec: { steps: Step[] } }>("tekton/v1/tasks/" + task + ".yaml")
+        .spec.steps[0];
+    assertEquals(setup.name, "setup-git-auth");
+    assertFalse("when" in setup);
   }
-});
-
-Deno.test("git-auth-app installs the broker helper instead of the PAT workspace", () => {
   const task = load<{ spec: { steps: Step[] } }>(
     "tekton/v1/tasks/pingcap-build-binaries-linux.yaml",
   );
   const build = task.spec.steps.find((step) => step.name === "build")!;
-  let script = build.script.split(
+  const script = build.script.split(
     'script="/workspace/build-package-artifacts.sh"',
   )[0];
   assert(script);
   const tmp = Deno.makeTempDirSync();
   try {
-    const credentials = `${tmp}/credentials`;
-    Deno.mkdirSync(credentials, { mode: 0o700 });
-    Deno.writeTextFileSync(`${credentials}/username`, "test-user", {
-      mode: 0o600,
-    });
-    Deno.writeTextFileSync(`${credentials}/password`, "test-password", {
-      mode: 0o600,
-    });
     // Simulate what the setup-git-auth step leaves in the shared home.
     const sharedHome = `${tmp}/shared-home`;
     Deno.mkdirSync(`${sharedHome}/.git-auth`, { recursive: true });
@@ -449,14 +371,6 @@ Deno.test("git-auth-app installs the broker helper instead of the PAT workspace"
       `${sharedHome}/.git-auth/gitconfig.fragment`,
       marker,
     );
-    for (
-      const [from, to] of [
-        ["$(workspaces.git-credentials.path)", credentials],
-        // The workspace stays bound in the rollback templates: app mode must
-        // ignore it.
-        ["$(workspaces.git-credentials.bound)", "true"],
-      ]
-    ) script = script.replaceAll(from, to);
 
     const home = `${tmp}/builder-home`;
     Deno.mkdirSync(home);
@@ -464,9 +378,7 @@ Deno.test("git-auth-app installs the broker helper instead of the PAT workspace"
       env: {
         ...stepEnv(build, {
           "$(params.git-ref)": "feature/test",
-          "$(params.git-auth-app)": "true",
           "$(params.git-auth-home)": sharedHome,
-          "$(workspaces.git-credentials.path)": credentials,
         }),
         HOME: home,
         GIT_CONFIG_NOSYSTEM: "1",
@@ -477,17 +389,12 @@ Deno.test("git-auth-app installs the broker helper instead of the PAT workspace"
       gitconfig.includes(`${sharedHome}/.git-auth/bin/git-credential`),
       gitconfig,
     );
-    assertFalse(gitconfig.includes("test-password"));
-    // The PAT helper script must not be generated in app mode.
+    Deno.removeSync(sharedHome + "/.git-auth/gitconfig.fragment");
     assertFalse(
-      (() => {
-        try {
-          Deno.statSync(`${tmp}/git-credential`);
-          return true;
-        } catch {
-          return false;
-        }
-      })(),
+      new Deno.Command("sh", {
+        args: ["-c", script],
+        env: { HOME: home, GIT_AUTH_HOME: sharedHome },
+      }).outputSync().success,
     );
   } finally {
     Deno.removeSync(tmp, { recursive: true });
@@ -694,32 +601,12 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
             "us-docker.pkg.dev/pingcap-testing-account/dev",
           );
           assertEquals(
-            overlay(
-              trigger,
-              "custom-params",
-              body,
-              header,
-              "credentials-secret",
-            ),
-            "github-pat-secret",
-          );
-          assertEquals(
             overlay(trigger, "custom-params", body, header, "os"),
             "linux",
           );
           assertEquals(
             overlay(trigger, "custom-params", body, header, "arch"),
             arch,
-          );
-          assertEquals(
-            overlay(
-              trigger,
-              "custom-params",
-              body,
-              header,
-              "credentials-workspace",
-            ),
-            "git-credentials",
           );
           const resource =
             product === "tidb-cse" || product === "qdrant-on-tidb"
@@ -823,16 +710,6 @@ Deno.test("legacy canonical events and old products retain shared route behavior
           timeout,
         );
 
-        assertEquals(
-          overlay(
-            trigger,
-            "custom-params",
-            body,
-            header,
-            "credentials-secret",
-          ),
-          "mac-ssh-credentials",
-        );
         assertEquals(
           overlay(trigger, "registry", body, header),
           `us-docker.pkg.dev/pingcap-testing-account/${
@@ -1181,14 +1058,13 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       }
     >(`tekton/v1/triggers/templates/_/build-${name}.yaml`);
     assertEquals(template.spec.resourcetemplates.length, count);
-    if (name === "component-single-platform") {
-      const defaults = Object.fromEntries(
-        template.spec.params.map((param) => [param.name, param.default]),
-      );
-
-      assertEquals(defaults["credentials-secret"], "mac-ssh-credentials");
-      assertEquals(defaults["credentials-workspace"], "mac-ssh-credentials");
-    }
+    assertFalse(
+      template.spec.params.some(({ name }) =>
+        ["credentials-secret", "credentials-workspace", "git-auth-app"]
+          .includes(name)
+      ),
+    );
+    assertFalse(JSON.stringify(template).includes("github-pat-secret"));
     for (const run of template.spec.resourcetemplates) {
       assertEquals(
         run.metadata.annotations["tekton.dev/ce-context"],
@@ -1201,18 +1077,9 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       assertFalse("deliver-artifacts" in params);
       assertFalse("require-artifacts" in params);
       const workspaces = run.spec.workspaces.map((workspace) => workspace.name);
-      if (name === "serverless-linux") {
-        assert(workspaces.includes("git-credentials"));
-        assertFalse(workspaces.includes("mac-ssh-credentials"));
-      } else {
-        assert(workspaces.includes("$(tt.params.credentials-workspace)"));
-        assertEquals(
-          run.spec.workspaces.find((workspace) =>
-            workspace.name === "$(tt.params.credentials-workspace)"
-          )?.secret?.secretName,
-          "$(tt.params.credentials-secret)",
-        );
-      }
+      assertFalse(workspaces.includes("git-credentials"));
+      assertFalse(workspaces.includes("mac-ssh-credentials"));
+      assertFalse(JSON.stringify(run).includes("credentials-workspace"));
     }
   }
   const pipeline = load<
