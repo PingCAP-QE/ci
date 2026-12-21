@@ -20,6 +20,8 @@ readonly -a ALLOWED_PINGCAP_HOSTS=(
     # The in-cluster GitHub token broker on GCP: Tekton trigger bindings name it
     # as the per-environment broker URL, so any change touching them names it.
     "github-token-broker-gcp.pingcap.net"
+    # TKE flaky issue reporters use their local gateway.
+    "github-token-broker-qcloud.pingcap.net"
     # Not an endpoint: Tekton objects use `tibuild.pingcap.net/...` as
     # annotation and label keys (the tibuild <-> MacBuild contract), so any new
     # trigger template that mirrors an existing one trips the host rule.
