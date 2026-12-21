@@ -34,6 +34,7 @@ Deno.test("manual build routes resolve CI configured destinations and reject cal
               }[kind]
             }`,
             "ce-paramplatform": platform,
+            "ce-parambuilderimage": "ignored.example/build:v1",
             "ce-paramregistry": "us-docker.pkg.dev/attacker/override",
           };
           assert(
@@ -46,7 +47,14 @@ Deno.test("manual build routes resolve CI configured destinations and reject cal
           );
           const registry =
             `europe-docker.pkg.dev/build-project/${scenario}-configured`;
+          const builder = () =>
+            overlay(trigger, "custom-params", body, header, "builder-image");
+          assertEquals(builder(), "");
           body.tibuild = { scenario };
+          assertEquals(builder(), "");
+          const builderImage = "ghcr.io/pingcap-qe/cd/builders/tidb:v1";
+          body.tibuild = { scenario, builderImage };
+          assertEquals(builder(), builderImage);
           assert(filter(trigger, body, header));
           assertEquals(
             overlay(trigger, "registry", body, header),
