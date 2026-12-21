@@ -18,16 +18,23 @@ echo "$cmd $*" >> calls
 case "$cmd" in
   curl)
     [[ "$(cat)" == 'Authorization: Bearer test-identity' ]]
-    if [[ "$*" == *pull_requests* ]]; then
-      [[ "$MODE" != denied-write ]] || exit 22
+    if [[ "$MODE" == unavailable || ( "$MODE" == recovered && ! -f retried ) ]]; then
+      touch retried
+      echo '{"message":"repository-scoped App authorization is unavailable"}'
+      echo 403
+      exit 0
+    elif [[ "$MODE" == denied-read || ( "$MODE" == denied-write && "$*" == *pull_requests* ) ]]; then
+      echo '{"message":"forbidden"}'
+      echo 403
+      exit 0
+    elif [[ "$*" == *pull_requests* ]]; then
       echo '{"token":"writer-credential"}'
-    elif [[ "$MODE" == denied-read ]]; then
-      exit 22
     elif [[ "$MODE" == empty ]]; then
       echo '{}'
     else
       echo '{"token":"reader-credential"}'
-    fi ;;
+    fi
+    echo 200 ;;
   go)
     [[ -z "${GH_TOKEN:-}" && "$*" == *"--config /dev/stdin" ]]
     [[ "$(cat)" == $'token: "reader-credential"\ncomponents: []' ]]
@@ -35,7 +42,7 @@ case "$cmd" in
   git)
     if [[ "$1" == diff ]]; then
       [[ "$MODE" != diff-error ]] || exit 2
-      [[ "$MODE" == unchanged ]] || exit 1
+      [[ "$MODE" == unchanged || "$MODE" == recovered ]] || exit 1
     fi
     if [[ "$1" == push ]]; then [[ "$GH_TOKEN" == writer-credential ]]; fi ;;
   gh)
@@ -44,7 +51,7 @@ case "$cmd" in
       [[ "$MODE" != lookup-error ]] || exit 1
       if [[ "$MODE" == existing ]]; then echo 321; fi
     elif [[ "$*" == *monitoring/pulls* ]]; then echo 123; fi ;;
-  sleep) [[ "$1" == 120 ]] ;;
+  sleep) [[ "$1" == 120 || "$1" == 2 || "$1" == 4 ]] ;;
 esac
 """
 
@@ -63,13 +70,14 @@ def run(script, target, mode):
             cwd=tmp, text=True, capture_output=True, timeout=10,
         )
         calls = (root / "calls").read_text()
-        assert (result.returncode == 0) == (mode in ("unchanged", "changed", "existing")), (mode, result.stderr)
+        assert (result.returncode == 0) == (mode in ("unchanged", "changed", "existing", "recovered")), (mode, result.stderr)
         for sentinel in ("test-identity", "reader-credential", "writer-credential"):
             assert sentinel not in calls + result.stdout + result.stderr
         requests = [json.loads(line.split("--data ")[1].split()[0])
                     for line in calls.splitlines() if line.startswith("curl ")]
         repo = "pingcap-inc/tici" if target == "master" else "pingcap/monitoring"
         expected = [{"repo": repo, "permissions": {"contents": "read"}}]
+        expected *= {"unavailable": 3, "recovered": 2}.get(mode, 1)
         published = mode in ("changed", "existing", "lookup-error")
         if published or mode == "denied-write":
             expected.append({"repo": "pingcap/monitoring",
@@ -100,6 +108,6 @@ for job in JOBS:
     volume, = spec["volumes"]
     assert volume["projected"]["sources"][0]["serviceAccountToken"]["path"] == "token"
     assert container["volumeMounts"] == [{"name": volume["name"], "mountPath": "/var/run/prow-broker", "readOnly": True}]
-    for mode in ("unchanged", "changed", "denied-read", "empty", "failed-build", "diff-error", "denied-write", "existing", "lookup-error"):
+    for mode in ("unchanged", "changed", "denied-read", "empty", "failed-build", "diff-error", "denied-write", "existing", "lookup-error", "recovered", "unavailable"):
         run(container["args"][0], target, mode)
-print("PASS: 6 profiles, 54 Monitoring scenarios")
+print("PASS: 6 profiles, 66 Monitoring scenarios")
