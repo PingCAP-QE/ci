@@ -46,9 +46,8 @@ postsubmits:
       decorate: true
       decoration_config:
         timeout: 45m
-        oauth_token_secret:
-          name: github-token
-          key: token
+        utility_images:
+          clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
       skip_report: true
       optional: true
       skip_submodules: true
@@ -62,18 +61,15 @@ postsubmits:
           repo: enterprise-plugin
           base_ref: master
       spec:
+        serviceAccountName: prow-gomod-tidb
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: golang:1.25.14
             env:
               - name: TARGET_FULL_REPO
                 value: pingcap-inc/enterprise-plugin
-              - name: GH_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
-            command: [bash, -ce]
+            command: [bash, -ceo, pipefail]
             args:
               - |
                 pushd ../../${TARGET_FULL_REPO}
@@ -95,11 +91,18 @@ postsubmits:
                 && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
                 && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" |  tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
                 && apt update \
-                && apt install gh -y
+                && apt install gh jq -y
 
                 # commit and push the changes & create PR
                 pushd ../../${TARGET_FULL_REPO}
                   # login and setup git
+                  # Mint only when there is a change to publish.
+                  GH_TOKEN=$(curl -fsS --max-time 30 \
+                    -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
+                    -H 'Content-Type: application/json' \
+                    --data '{"repo":"pingcap-inc/enterprise-plugin","permissions":{"contents":"write","pull_requests":"write"}}' \
+                    https://github-token-broker-gcp.pingcap.net/v1/token | jq -er '.token | select(type == "string" and length > 0)')
+                  export GH_TOKEN
                   gh auth setup-git
                   git config user.email "ti-community-prow-bot@tidb.io"
                   git config user.name  "ti-chi-bot"
@@ -129,6 +132,8 @@ postsubmits:
       branches:
         - ^master$
       spec:
+        serviceAccountName: prow-owners-tidb
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: denoland/deno:2.9.8
@@ -136,7 +141,7 @@ postsubmits:
               - deno
               - run
               - --allow-all
-              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/plugins/sync-owners-to-release.ts
+              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@54a78e5e9a106df3f8e48dd268108b1c95388a12/scripts/plugins/sync-owners-to-release.ts
             args:
               - --owner=$(REPO_OWNER)
               - --repository=$(REPO_NAME)
@@ -144,13 +149,6 @@ postsubmits:
               - --target_branch=release-7.5
               - --target_branch=release-8.1
               - --target_branch=release-8.5
-              - --github_private_token=$(GITHUB_API_TOKEN)
-            env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               limits:
                 cpu: "1"

@@ -15,6 +15,8 @@ postsubmits:
       skip_if_only_changed: *skip_if_only_changed
       branches: *branches
       spec:
+        serviceAccountName: prow-gomod-tiflow
+        automountServiceAccountToken: true
         containers:
           - name: build
             image: golang:1.25.14
@@ -46,11 +48,18 @@ postsubmits:
                 && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
                 && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" |  tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
                 && apt update \
-                && apt install gh -y
+                && apt install gh jq -y
 
                 # setup git
                 git config user.email "ti-community-prow-bot@tidb.io"
                 git config user.name  "ti-chi-bot"
+                # Mint only when there is a change to publish.
+                GH_TOKEN=$(curl -fsS --max-time 30 \
+                  -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
+                  -H 'Content-Type: application/json' \
+                  --data '{"repo":"pingcap/ticdc","permissions":{"contents":"write","pull_requests":"write"}}' \
+                  https://github-token-broker-gcp.pingcap.net/v1/token | jq -er '.token | select(type == "string" and length > 0)')
+                export GH_TOKEN
                 gh auth setup-git
 
                 # commit and push the changes.
@@ -81,11 +90,6 @@ postsubmits:
             env:
               - name: REF_ISSUE_NUM
                 value: "1074"
-              - name: GH_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               requests:
                 memory: 1Gi
@@ -103,6 +107,8 @@ postsubmits:
       branches:
         - ^master$
       spec:
+        serviceAccountName: prow-owners-tiflow
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: denoland/deno:2.9.8
@@ -110,7 +116,7 @@ postsubmits:
               - deno
               - run
               - --allow-all
-              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/plugins/sync-owners-to-release.ts
+              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@54a78e5e9a106df3f8e48dd268108b1c95388a12/scripts/plugins/sync-owners-to-release.ts
             args:
               - --owner=$(REPO_OWNER)
               - --repository=$(REPO_NAME)
@@ -118,13 +124,6 @@ postsubmits:
               - --target_branch=release-7.5
               - --target_branch=release-8.1
               - --target_branch=release-8.5
-              - --github_private_token=$(GITHUB_API_TOKEN)
-            env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               limits:
                 cpu: "1"
