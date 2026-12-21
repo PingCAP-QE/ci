@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 root = Path(__file__).resolve().parents[1] / "prow-jobs"
 profiles = {
@@ -39,6 +40,16 @@ for file in ("configs/postsubmits.yaml", "periodics.yaml"):
         issuer, = spec["initContainers"]
         assert issuer["restartPolicy"] == "Always" and "startupProbe" in issuer
         assert "touch /tokens/.ready" in issuer["command"][2]
+        # Exercise the post-issuance path without network or real credentials.
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, ".ready").touch()
+            script = issuer["command"][2].replace("/tokens/", directory + "/")
+            assert "wait " in script
+            script = script.replace('wait "$child"', 'echo waiting; wait "$child"')
+            with subprocess.Popen(["/bin/sh", "-ec", script], stdout=subprocess.PIPE) as process:
+                assert process.stdout.readline() == b"waiting\n"
+                process.terminate()
+                assert process.wait(timeout=5) == 0
         assert {mount["name"] for mount in issuer["volumeMounts"]} == {"broker", "tokens"}
         assert any(v.get("emptyDir", {}).get("medium") == "Memory" for v in spec["volumes"])
         groups = json.loads(issuer["args"][0]) if "args" in issuer else {}

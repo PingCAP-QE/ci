@@ -41,7 +41,11 @@ periodics:
                   https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts "$@"
                 touch /tokens/.ready
               fi
-              exec sleep infinity
+              # Prow checks native sidecar exit codes too. Handle kubelet TERM as PID 1.
+              sleep 1800 &
+              child=$!
+              trap 'kill "$child" 2>/dev/null || true; exit 0' TERM
+              wait "$child"
             - issuer
           volumeMounts:
             - name: broker
@@ -121,7 +125,11 @@ periodics:
                   https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts "$@"
                 touch /tokens/.ready
               fi
-              exec sleep infinity
+              # Prow checks native sidecar exit codes too. Handle kubelet TERM as PID 1.
+              sleep 1800 &
+              child=$!
+              trap 'kill "$child" 2>/dev/null || true; exit 0' TERM
+              wait "$child"
             - issuer
           volumeMounts:
             - name: broker
