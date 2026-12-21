@@ -94,7 +94,6 @@ secret	^prow\-jobs/pingcap/community/postsubmits\.yaml$	github-token	2027-05-31	
 secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
@@ -119,3 +118,5 @@ serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-flaky-tidb	2027-
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-flaky-pd	2027-05-31	TKE periodic reporters only, single-repository issues write, no RBAC
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-flaky-cse	2027-05-31	TKE periodic reporters only, single-repository issues write, no RBAC
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	flaky-cse-repository	2027-05-31	Private repository locator for ID 492109999, no credential
+serviceAccount	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	prow-monitoring-master	2027-05-31	GCP Monitoring master periodic only, broker-controlled, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	prow-monitoring-release	2027-05-31	GCP Monitoring release periodic only, broker-controlled, no Kubernetes RBAC
