@@ -84,24 +84,18 @@ runAsUser	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	verify-kustomization	2027
 # --- pre-existing Secret / ServiceAccount bindings (added together with
 # checks 5/6). Each entry names one file: a new job that starts binding a
 # namespace-wide credential needs its own review line.
-secret	^prow\-jobs/pingcap\-inc/enterprise\-extensions/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-smtp	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/community/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/ti\-community\-infra/configs/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	prow-pusher	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/tikv/client\-go/latest\-presubmits\-nextgen\.yaml$	tidbx-puller	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/tikv/community/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-inc/ticdc/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 secret	^prow\-jobs/pingcap\-inc/tiflow/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
@@ -120,3 +114,11 @@ serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-flaky-cse	2027-0
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	flaky-cse-repository	2027-05-31	Private repository locator for ID 492109999, no credential
 serviceAccount	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	prow-monitoring-master	2027-05-31	GCP Monitoring master periodic only, broker-controlled, no Kubernetes RBAC
 serviceAccount	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	prow-monitoring-release	2027-05-31	GCP Monitoring release periodic only, broker-controlled, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/community/postsubmits\.yaml$	prow-community-pingcap	2027-05-31	GCP create-updating-owners-pr, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/tikv/community/postsubmits\.yaml$	prow-community-tikv	2027-05-31	GCP create-updating-owners-pr, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/community/postsubmits\.yaml$	prow-community-85	2027-05-31	GCP create-updating-owners-pr-tidb-85, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	prow-ng-main	2027-05-31	GCP update-submodule-main-branch, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	prow-ng-release	2027-05-31	GCP update-submodule-release-branches, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap\-inc/enterprise\-extensions/postsubmits\.yaml$	prow-enterprise-submodule	2027-05-31	GCP push-update-submodule-in-tidb, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	prow-tidb-test-merge	2027-05-31	GCP auto-handle-tidb-test-pr, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-collect-cse	2027-05-31	GCP periodic-collect-case-runs-cse, broker only, no Kubernetes RBAC

@@ -10,16 +10,31 @@ postsubmits:
       branches:
         - ^main$
       spec:
+        serviceAccountName: prow-ng-main
+        automountServiceAccountToken: false
+        volumes:
+          - name: broker
+            projected:
+              sources:
+                - serviceAccountToken:
+                    path: token
+                    expirationSeconds: 3600
         containers:
           - name: main
             image: denoland/deno:2.9.8
+            volumeMounts:
+              - name: broker
+                mountPath: /var/run/prow-broker
+                readOnly: true
             command:
               - deno
               - run
-              - --allow-all
-              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/plugins/update-submodule.ts
+              - --allow-env
+              - --allow-net
+              - --allow-read=/var/run/prow-broker/token
+              - --allow-sys=homedir
+              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@fd9aadad6c41b788693feca34738b44eb8807f54/scripts/plugins/update-submodule.ts
             args:
-              - --github_private_token=$(GITHUB_API_TOKEN)
               - --owner=pingcap
               - --repository=monitoring
               - --base_ref=master
@@ -30,12 +45,6 @@ postsubmits:
               - --add_labels=lgtm
               - --add_labels=approved
               - --add_labels=skip-issue-check
-            env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               limits:
                 cpu: "1"
@@ -52,16 +61,31 @@ postsubmits:
       branches:
         - ^release-[0-9]+[.][0-9]+(-beta[.][0-9]+)?$
       spec:
+        serviceAccountName: prow-ng-release
+        automountServiceAccountToken: false
+        volumes:
+          - name: broker
+            projected:
+              sources:
+                - serviceAccountToken:
+                    path: token
+                    expirationSeconds: 3600
         containers:
           - name: main
             image: denoland/deno:2.9.8
+            volumeMounts:
+              - name: broker
+                mountPath: /var/run/prow-broker
+                readOnly: true
             command:
               - deno
               - run
-              - --allow-all
-              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/plugins/update-submodule.ts
+              - --allow-env
+              - --allow-net
+              - --allow-read=/var/run/prow-broker/token
+              - --allow-sys=homedir
+              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@fd9aadad6c41b788693feca34738b44eb8807f54/scripts/plugins/update-submodule.ts
             args:
-              - --github_private_token=$(GITHUB_API_TOKEN)
               - --owner=pingcap
               - --repository=monitoring
               - --base_ref=$(PULL_BASE_REF)
@@ -72,12 +96,6 @@ postsubmits:
               - --add_labels=lgtm
               - --add_labels=approved
               - --add_labels=skip-issue-check
-            env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               limits:
                 cpu: "1"
