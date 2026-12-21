@@ -1,3 +1,4 @@
+import { issueRepoWriter } from "./prow-broker.ts";
 import { parseArgs } from "jsr:@std/cli@1.0.17";
 import { Octokit } from "https://esm.sh/@octokit/rest@21.1.1?dts";
 import { RequestError } from "https://esm.sh/@octokit/request-error@6.1.8?dts";
@@ -11,7 +12,6 @@ interface CliArgs {
   repository: string;
   source_branch: string;
   target_branch: string[];
-  github_private_token: string;
 }
 
 type TreeItem = {
@@ -304,9 +304,9 @@ async function main({
   repository,
   source_branch,
   target_branch,
-  github_private_token,
 }: CliArgs) {
-  const octokit = new Octokit({ auth: github_private_token });
+  const auth = await issueRepoWriter(`${owner}/${repository}`);
+  const octokit = new Octokit({ auth });
   const targetBranches = normalizeTargetBranches(target_branch);
 
   for (const targetBranch of targetBranches) {
