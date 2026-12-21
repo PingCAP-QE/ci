@@ -11,8 +11,8 @@ spec:
   description: >-
     Resolve the builder image for a component.
 
-    The image is either taken from the pinned artifacts config or forced by the
-    caller through an untrusted CloudEvent header (`ce-paramBuilderImage`).
+    The image is either taken from the pinned artifacts config or supplied in
+    the verified TiBuild event body (`tibuild.builderImage`).
     Which images a caller may force is a product policy decided where the
     request enters the system (the devbuild API). Here the value only has to be
     a well-formed single-line image reference, because it becomes the `image:`
@@ -66,8 +66,8 @@ spec:
         #!/bin/sh
         set -eu
 
-        # `force-builder-image` comes from an untrusted CloudEvent header
-        # (ce-paramBuilderImage) and ends up as the `image:` of a later build
+        # `force-builder-image` comes from the signed TiBuild body.
+        # It ends up as the `image:` of a later build
         # step, so it must be a single-line, well-formed image reference. Which
         # images are allowed is decided by the devbuild API, where the request
         # enters the system; a value allowlist here would have to be updated for

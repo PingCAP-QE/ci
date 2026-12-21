@@ -72,6 +72,8 @@ periodics:
     cron: "5 0 * * *" # Run daily at 8:05 UTC+8 (which is 00:05 UTC)
     # hidden: true
     spec:
+      serviceAccountName: prow-flaky-tidb
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - &periodic-reporter-flaky-tests-tidb-container
@@ -83,7 +85,7 @@ periodics:
               #!/usr/bin/env bash
               set -euo pipefail
 
-              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@42844f1109d6a147274ef2d057bb63181b47b64c/tools/reporters/ci/flaky-tests/main.ts"
+              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@ec06e7e19dfd54ca5c725db805589acb74b07026/tools/reporters/ci/flaky-tests/prow.ts"
               start_date=$(date -d "1 days ago" +%Y-%m-%d)
               end_date=$(date +%Y-%m-%d)
               email_subject="Flaky Tests Report of $PARAM_REPO repository (branch: $PARAM_BRANCH) between ${start_date} and ${end_date}"
@@ -102,8 +104,7 @@ periodics:
                 sleep 5
               done
 
-              deno run --cached-only --allow-env --allow-net --allow-write "${script_url}" \
-                --repo ${PARAM_REPO} \
+              deno run --cached-only --allow-read=/var/run/secrets/kubernetes.io/serviceaccount/token --allow-env --allow-net --allow-write "${script_url}" \
                 --branch ${PARAM_BRANCH} \
                 --from ${start_date} \
                 --to ${end_date} \
@@ -127,18 +128,18 @@ periodics:
               value: "component/test,flaky-test,type/enhancement"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - &reporter-broker
+              name: TOKEN_BROKER_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: flaky-reporter-broker
+                  key: url
             - &flaky-report-dsn
               name: PARAM_DSN
               valueFrom:
                 secretKeyRef:
                   key: ci-job-flay-report-dsn
                   name: ci-job-params-mono
-            - &flaky-report-github-token
-              name: GITHUB_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: github-token
             - &flaky-report-email-to
               name: PARAM_EMAIL_TO
               valueFrom:
@@ -189,6 +190,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "10 0 * * *" # Daily at 08:10 UTC+8.
     spec:
+      serviceAccountName: prow-flaky-pd
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -205,8 +208,8 @@ periodics:
               value: "flaky-test,type/enhancement"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -219,6 +222,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "20 0 * * *" # Daily at 08:20 UTC+8.
     spec:
+      serviceAccountName: prow-flaky-pd
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -235,8 +240,8 @@ periodics:
               value: "flaky-test,type/enhancement,affects-8.5"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -249,6 +254,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "30 0 * * *" # Daily at 08:30 UTC+8.
     spec:
+      serviceAccountName: prow-flaky-pd
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -265,8 +272,8 @@ periodics:
               value: "flaky-test,type/enhancement,affects-26.9"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -279,6 +286,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "40 0 * * *" # Daily at 08:40 UTC+8.
     spec:
+      serviceAccountName: prow-flaky-pd
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -295,8 +304,8 @@ periodics:
               value: "flaky-test,type/enhancement,affects-26.3"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -309,6 +318,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "50 0 * * *" # Daily at 08:50 UTC+8.
     spec:
+      serviceAccountName: prow-flaky-pd
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -325,8 +336,8 @@ periodics:
               value: "flaky-test,type/enhancement,affects-25.10"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -341,6 +352,8 @@ periodics:
     cron: "55 0 * * *" # Daily at 08:55 UTC+8.
     max_concurrency: 1
     spec:
+      serviceAccountName: prow-flaky-cse
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - &periodic-reporter-flaky-tests-cse-container
@@ -348,24 +361,14 @@ periodics:
           args:
             - |
               set -euo pipefail
-              # Follow repository renames, using the collector's stable identity.
-              repo=$(deno eval '
-                const response = await fetch("https://api.github.com/repositories/492109999", {
-                  headers: { Authorization: `Bearer ${Deno.env.get("GITHUB_TOKEN")}` },
-                  redirect: "error",
-                  signal: AbortSignal.timeout(30000),
-                });
-                if (!response.ok) throw new Error("Repository lookup failed");
-                console.log((await response.json()).full_name);
-              ')
               start_date=$(date -u -d "1 days ago" +%Y-%m-%d)
               end_date=$(date -u +%Y-%m-%d)
-              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@42844f1109d6a147274ef2d057bb63181b47b64c/tools/reporters/ci/flaky-tests/main.ts"
-              email_subject="Flaky Tests Report of ${repo} repository (branch: ${PARAM_BRANCH}) between ${start_date} and ${end_date}"
+              script_url="https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@ec06e7e19dfd54ca5c725db805589acb74b07026/tools/reporters/ci/flaky-tests/prow.ts"
+              email_subject="Flaky Tests Report of ${PARAM_REPO} repository (branch: ${PARAM_BRANCH}) between ${start_date} and ${end_date}"
               # The shared reporter can log private case names; keep both streams
               # and generated HTML pod-local, outside public Prow artifacts.
-              if deno run --allow-env --allow-net --allow-write=/tmp "${script_url}" \
-                --repo "${repo}" --branch "${PARAM_BRANCH}" \
+              if deno run --allow-read=/var/run/secrets/kubernetes.io/serviceaccount/token --allow-env --allow-net --allow-write=/tmp "${script_url}" \
+                --branch "${PARAM_BRANCH}" \
                 --from "${start_date}" --to "${end_date}" \
                 --db-url="${PARAM_DSN}" \
                 ${PARAM_ISSUE_OPS_OPTIONS} \
@@ -386,7 +389,16 @@ periodics:
               value: --issue-create --issue-comment --issue-reopen
             - name: PARAM_ISSUE_LABELS
               value: "component/test,flaky-test,type/enhancement"
-            - *flaky-report-github-token
+            - &cse-repository
+              name: PARAM_REPO
+              valueFrom:
+                secretKeyRef:
+                  name: flaky-cse-repository
+                  key: repository
+            - &cse-repository-id
+              name: CSE_ID
+              value: "492109999"
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -402,6 +414,8 @@ periodics:
     cron: "5 1 * * *" # Daily at 09:05 UTC+8.
     max_concurrency: 1
     spec:
+      serviceAccountName: prow-flaky-cse
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-cse-container
@@ -412,7 +426,9 @@ periodics:
               value: --issue-create --issue-comment
             - name: PARAM_ISSUE_LABELS
               value: "component/test,flaky-test,type/enhancement,affects-26.9"
-            - *flaky-report-github-token
+            - *cse-repository
+            - *cse-repository-id
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -428,6 +444,8 @@ periodics:
     cron: "15 1 * * *" # Daily at 09:15 UTC+8.
     max_concurrency: 1
     spec:
+      serviceAccountName: prow-flaky-cse
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-cse-container
@@ -438,7 +456,9 @@ periodics:
               value: --issue-create --issue-comment
             - name: PARAM_ISSUE_LABELS
               value: "component/test,flaky-test,type/enhancement,affects-26.3"
-            - *flaky-report-github-token
+            - *cse-repository
+            - *cse-repository-id
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -454,6 +474,8 @@ periodics:
     cron: "25 1 * * *" # Daily at 09:25 UTC+8.
     max_concurrency: 1
     spec:
+      serviceAccountName: prow-flaky-cse
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-cse-container
@@ -464,7 +486,9 @@ periodics:
               value: --issue-create --issue-comment
             - name: PARAM_ISSUE_LABELS
               value: "component/test,flaky-test,type/enhancement,affects-25.10"
-            - *flaky-report-github-token
+            - *cse-repository
+            - *cse-repository-id
+            - *reporter-broker
             - *flaky-report-dsn
             - *flaky-report-email-to
             - *flaky-report-email-cc
@@ -478,6 +502,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "15 0 * * *" # Run daily at 8:15 UTC+8 (which is 0:15 UTC)
     spec:
+      serviceAccountName: prow-flaky-tidb
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -494,8 +520,8 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-8.5"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -508,6 +534,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "25 0 * * *" # Run daily at 8:25 UTC+8 (which is 0:25 UTC)
     spec:
+      serviceAccountName: prow-flaky-tidb
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -524,8 +552,8 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-26.9"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -538,6 +566,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "35 0 * * *" # Run daily at 8:35 UTC+8 (which is 0:35 UTC)
     spec:
+      serviceAccountName: prow-flaky-tidb
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -554,8 +584,8 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-26.3"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
@@ -568,6 +598,8 @@ periodics:
     cluster: tke-pingcap-cicd
     cron: "45 0 * * *" # Run daily at 8:45 UTC+8 (which is 0:45 UTC)
     spec:
+      serviceAccountName: prow-flaky-tidb
+      automountServiceAccountToken: true
       activeDeadlineSeconds: 300
       containers:
         - <<: *periodic-reporter-flaky-tests-tidb-container
@@ -584,8 +616,8 @@ periodics:
               value: "component/test,flaky-test,type/enhancement,affects-25.10"
             - name: ISSUE_MUTATION_LIMIT
               value: "10000"
+            - *reporter-broker
             - *flaky-report-dsn
-            - *flaky-report-github-token
             - *flaky-report-email-to
             - *flaky-report-email-cc
             - *flaky-report-smtp-secure
