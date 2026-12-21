@@ -439,7 +439,6 @@ Deno.test("components without binary or image configuration keep the empty-resul
           ...stepEnv(step, {}),
           HEAD_SHA: sha,
           EXPECTED_REVISION: "",
-          PUSH_IMAGES: "true",
           BINARY_RESULT: tmp + "/binary-result",
         },
       });
@@ -511,7 +510,6 @@ Deno.test("image builds resolve the commit metadata where git is available", () 
       env: {
         BINARY_RESULT: tmp + "/binary-result",
         EXPECTED_REVISION: "",
-        PUSH_IMAGES: "true",
       },
     });
     assertEquals(
@@ -1158,7 +1156,17 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
         `${task.name} passes undeclared parameter ${param.name}`,
       );
     }
+    if (task.name === "build-binaries") assertEquals(task.when, undefined);
+    if (task.name === "build-images") {
+      assertEquals(task.when, [{
+        input: "$(params.push)",
+        operator: "in",
+        values: ["true"],
+      }]);
+    }
     if (task.name.startsWith("deliver-")) {
+      assert(task.when?.[1].input.startsWith("$(tasks.build-images.results."));
+
       assertEquals(task.when?.[0], {
         input: "$(params.publisher-url)",
         operator: "notin",
@@ -1289,7 +1297,7 @@ Deno.test("binary publisher regenerates its script and consumes only regular pac
       .replaceAll("$(workspaces.source.path)", tmp + "/source")
       .replaceAll("$(params.component)", "test")
       .replaceAll("echo -n ", 'printf "%s" ');
-    const run = (revision = sha, push = "false") =>
+    const run = (revision = sha) =>
       new Deno.Command("sh", {
         args: [
           "-c",
@@ -1311,7 +1319,6 @@ Deno.test("binary publisher regenerates its script and consumes only regular pac
         env: {
           ...stepEnv(step, {
             "$(workspaces.source.path)": tmp,
-            "$(params.push-images)": push,
             "$(results.pushed-binaries.path)": result,
             "$(params.artifacts-revision)": revision,
           }),
@@ -1339,9 +1346,6 @@ chmod +x "$9"
     Deno.writeTextFileSync(packages + "/publish.sh", "exit 1");
     assert(run());
     assertEquals(Deno.readTextFileSync(result).trim(), "pushed");
-    assertEquals(Deno.readTextFileSync(tmp + "/images"), '"{}"');
-    assertEquals(Deno.readTextFileSync(tmp + "/generated"), "false");
-    assert(run(sha, "true"));
     assertEquals(Deno.readTextFileSync(tmp + "/generated"), "true");
     assertFalse(run("different"));
     Deno.symlinkSync(result, packages + "/link");

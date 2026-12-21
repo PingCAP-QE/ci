@@ -33,8 +33,6 @@ spec:
     - name: artifacts-revision
       description: Verify the builder configuration before publishing packages. Empty for image-only callers.
       default: ""
-    - name: push-images
-      default: "true"
     - name: component
     - name: os
       default: linux
@@ -72,8 +70,6 @@ spec:
       env:
         - name: EXPECTED_REVISION
           value: "$(params.artifacts-revision)"
-        - name: PUSH_IMAGES
-          value: "$(params.push-images)"
         - name: PACKAGES
           value: "$(workspaces.source.path)/.tibuild-release"
         - name: BINARY_RESULT
@@ -137,15 +133,6 @@ spec:
             "$script" -p -w "$PWD/release" -o "$BINARY_RESULT" || \
               "$script" -p -w "$PWD/release" -o "$BINARY_RESULT"
           )
-        fi
-
-        # The pipeline push switch historically gates images only.
-        if [ "$PUSH_IMAGES" != true ]; then
-          printf '"{}"' > "$pushed_result_path"
-          printf false > "$(step.results.generated.path)"
-          : > "$(step.results.commit-title.path)"
-          : > "$(step.results.commit-time.path)"
-          exit 0
         fi
 
         # The step that builds and pushes the images runs inside the kaniko
