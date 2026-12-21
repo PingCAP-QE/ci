@@ -77,7 +77,7 @@ spec:
       value: "$(tasks.checkout.results.git-auth-mode)"
     - name: pushed-binaries
       description: pushed binaries.
-      value: "$(tasks.publish-binaries.results.pushed)"
+      value: "$(tasks.build-images.results.pushed-binaries)"
     - name: pushed-images
       description: pushed single images.
       value: "$(tasks.build-images.results.pushed)"
@@ -188,44 +188,16 @@ spec:
           workspace: cargo-home
         - name: cypress-cache
           workspace: cypress-cache
-    - name: publish-binaries
-      taskRef:
-        name: pingcap-publish-binaries
-      params:
-        - name: os
-          value: "$(params.os)"
-        - name: arch
-          value: "$(params.arch)"
-        - name: profile
-          value: "$(params.profile)"
-        - name: component
-          value: "$(params.component)"
-        - name: version
-          value: "$(tasks.get-release-ver.results.version)"
-        - name: git-url
-          value: "$(params.git-url)"
-        - name: git-ref
-          value: "$(tasks.get-release-ver.results.build-ref)"
-        - name: git-sha
-          value: $(tasks.checkout.results.commit)
-        - name: registry
-          value: "$(params.registry)"
-        - name: artifacts-revision
-          value: "$(tasks.build-binaries.results.artifacts-revision)"
-      workspaces:
-        - name: packages
-          workspace: source
-          subPath: .tibuild-release
     - name: build-images
-      when:
-        - input: "$(params.push)"
-          operator: in
-          values: ["true"]
       taskRef:
         name: pingcap-build-images
       runAfter:
-        - publish-binaries
+        - build-binaries
       params:
+        - name: artifacts-revision
+          value: "$(tasks.build-binaries.results.artifacts-revision)"
+        - name: push-images
+          value: "$(params.push)"
         - name: os
           value: "$(params.os)"
         - name: arch
@@ -256,7 +228,7 @@ spec:
         - input: "$(params.publisher-url)"
           operator: notin
           values: ["false", ""]
-        - input: $(tasks.publish-binaries.results.pushed)
+        - input: $(tasks.build-images.results.pushed-binaries)
           operator: notin
           values: ["{}", '"{}"']
         - input: $(params.component)
@@ -265,12 +237,12 @@ spec:
       taskRef:
         name: pingcap-deliver-binaries
       runAfter:
-        - publish-binaries
+        - build-images
       params:
         - name: src-type
           value: oci-info
         - name: src
-          value: $(tasks.publish-binaries.results.pushed)
+          value: $(tasks.build-images.results.pushed-binaries)
         - name: publisher-url
           value: "$(params.publisher-url)"
     - name: deliver-images

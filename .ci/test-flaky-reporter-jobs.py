@@ -33,7 +33,7 @@ PROFILES = [
      ["55 0", "5 1", "15 1", "25 1"], "component/test,flaky-test,type/enhancement"),
 ]
 MAIL_VARS = ["PARAM_EMAIL_TO", "PARAM_EMAIL_CC", "SMTP_SECURE", "SMTP_HOST",
-             "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "GITHUB_TOKEN"]
+             "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]
 MARKER = "SYNTHETIC_PRIVATE_CASE_DO_NOT_PUBLISH"
 PREFIX = "periodic-reporter-flaky-tests-"
 
@@ -160,7 +160,7 @@ sys.exit(int(os.environ['STUB_REPORT_EXIT']))
             assert len(downloads) == attempts, context
             assert calls[:attempts] == downloads, context
             assert all(args == ["cache", "--no-check",
-                                "https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@42844f1109d6a147274ef2d057bb63181b47b64c/tools/reporters/ci/flaky-tests/main.ts"]
+                                "https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@ec06e7e19dfd54ca5c725db805589acb74b07026/tools/reporters/ci/flaky-tests/prow.ts"]
                        for args in downloads), context
             assert len(reports) == (0 if failures == 3 else 1), context
             sleeps = sleep_file.read_text().splitlines() if sleep_file.exists() else []
@@ -170,7 +170,7 @@ sys.exit(int(os.environ['STUB_REPORT_EXIT']))
                 for permission in ("--cached-only", "--allow-env", "--allow-net", "--allow-write"):
                     assert permission in args, context
                 assert downloads[0][-1] in args, context
-                assert flag(args, "--repo") == repository, context
+                assert "--repo" not in args and runtime_env["PARAM_REPO"] == repository, context
                 assert flag(args, "--branch") == branch, context
                 assert flag(args, "--from") == "2026-12-06", context
                 assert flag(args, "--to") == "2026-12-07", context
@@ -217,7 +217,14 @@ for repo, repository, branches, crons, labels in PROFILES:
         for name in MAIL_VARS:
             assert values[name] == shared_env[name], (repo, branch, name, "shared settings differ")
         assert values["PARAM_DSN"] == shared_env["PARAM_DSN"]
+        assert reporter["spec"]["serviceAccountName"] == "prow-flaky-" + repo
+        assert reporter["spec"]["automountServiceAccountToken"] is True
+        assert values["TOKEN_BROKER_URL"]["valueFrom"]["configMapKeyRef"] == {
+            "name": "flaky-reporter-broker", "key": "url"}
+        assert "github-token" not in json.dumps(reporter) and "GITHUB_TOKEN" not in values
         script = container["args"][0]
+        assert "--allow-read=/var/run/secrets/kubernetes.io/serviceaccount/token " in script
+        assert "/flaky-tests/prow.ts" in script
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
         if repo != "cse":
             assert values["PARAM_REPO"]["value"] == repository
@@ -233,6 +240,9 @@ for repo, repository, branches, crons, labels in PROFILES:
             }, "PD/TiDB environment mismatch"
             check_download_retry(container, values, branch, repository)
             continue
+        assert values["CSE_ID"] == {"value": "492109999"}
+        assert values["PARAM_REPO"]["valueFrom"]["secretKeyRef"] == {
+            "name": "flaky-cse-repository", "key": "repository"}
         assert reporter["hidden"] and reporter["max_concurrency"] == 1
         assert ">/tmp/cse-flaky-reporter.log 2>&1" in script
         assert "--html /tmp/cse-flaky-report.html" in script
@@ -242,15 +252,14 @@ for repo, repository, branches, crons, labels in PROFILES:
                 for name, body in {
                     "date": "import sys; print('2026-11-18' if '-d' in sys.argv else '2026-11-19')",
                     "deno": """import json, os, pathlib, sys
-if sys.argv[1] == 'eval':
-    print('example/renamed-private-repo')
-else:
-    args = sys.argv[1:]
-    pathlib.Path(os.environ['STUB_ARGS']).write_text(json.dumps(args))
-    pathlib.Path(args[args.index('--html') + 1]).write_text(os.environ['MARKER'])
-    print(os.environ['MARKER'])
-    print(os.environ['MARKER'], file=sys.stderr)
-    sys.exit(int(os.environ['STUB_EXIT']))
+assert sys.argv[1] == 'run'
+assert os.environ['PARAM_REPO'] == 'example/renamed-private-repo'
+args = sys.argv[1:]
+pathlib.Path(os.environ['STUB_ARGS']).write_text(json.dumps(args))
+pathlib.Path(args[args.index('--html') + 1]).write_text(os.environ['MARKER'])
+print(os.environ['MARKER'])
+print(os.environ['MARKER'], file=sys.stderr)
+sys.exit(int(os.environ['STUB_EXIT']))
 """,
                 }.items():
                     executable = work / name
@@ -260,6 +269,7 @@ else:
                                for name, item in values.items()}
                 runtime_env.update(PATH=str(work) + os.pathsep + os.environ["PATH"],
                                    STUB_ARGS=str(work / "args.json"), STUB_EXIT=str(exit_code),
+                                   PARAM_REPO="example/renamed-private-repo",
                                    MARKER=MARKER, PARAM_DSN="synthetic-dsn", PARAM_EMAIL_TO="to@example.invalid",
                                    PARAM_EMAIL_CC="cc@example.invalid", SMTP_USER="from@example.invalid")
                 private_log, private_html = work / "reporter.log", work / "report.html"
@@ -274,7 +284,7 @@ else:
                 assert private_html.read_text() == MARKER
                 args = json.loads((work / "args.json").read_text())
                 assert "--allow-write=/tmp" in args
-                assert flag(args, "--repo") == "example/renamed-private-repo"
+                assert "--repo" not in args
                 assert flag(args, "--branch") == branch
                 assert flag(args, "--db-url") == "synthetic-dsn"
                 assert flag(args, "--issue-labels") == values["PARAM_ISSUE_LABELS"]["value"]

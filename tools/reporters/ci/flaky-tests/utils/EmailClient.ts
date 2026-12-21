@@ -20,6 +20,7 @@
  *   await mailer.sendText("from@example.com", "ops@example.com", "Ping", "Plain text body");
  */
 
+// @deno-types="npm:@types/nodemailer@6.4.17"
 import nodemailer from "npm:nodemailer";
 import type { SmtpConfig } from "../core/types.ts";
 

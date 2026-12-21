@@ -17,6 +17,7 @@
     "npm:@octokit/plugin-throttling@^11.0.5": "11.0.5_@octokit+core@7.0.7",
     "npm:@octokit/rest@*": "22.0.1_@octokit+core@7.0.7",
     "npm:@octokit/rest@^22.0.1": "22.0.1_@octokit+core@7.0.7",
+    "npm:@types/nodemailer@6.4.17": "6.4.17",
     "npm:mysql2@*": "3.23.3_@types+node@26.1.2",
     "npm:mysql2@^3.11.5": "3.23.3_@types+node@26.1.2",
     "npm:nodemailer@*": "6.10.1",
@@ -168,6 +169,12 @@
       "integrity": "sha512-Vu4a5UFA9rIIFJ7rB/Vaafh9lrCQszopTCx6KjFboXTGQbPNasehVR5TEiithSDGyd1DEiUByggTZsg8jukeIg==",
       "dependencies": [
         "undici-types"
+      ]
+    },
+    "@types/nodemailer@6.4.17": {
+      "integrity": "sha512-I9CCaIp6DTldEg7vyUTZi8+9Vo0hi1/T8gv3C89yk1rSAAzoKQ8H8ki/jBYJSFoH/BisgLP8tkZMlQ91CIquww==",
+      "dependencies": [
+        "@types/node"
       ]
     },
     "aws-ssl-profiles@1.1.2": {
