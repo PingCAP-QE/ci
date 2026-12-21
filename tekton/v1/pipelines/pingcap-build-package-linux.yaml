@@ -77,6 +77,12 @@ spec:
     - name: git-auth-broker-url
       description: Base URL of the in-cluster token broker.
       type: string
+    - name: version-override
+      description: >-
+        Optional validated SemVer override for the GSA receiver. Other callers
+        leave this empty so the build version is derived from Git.
+      type: string
+      default: ""
   results:
     - name: git-auth-mode
       description: Credential source used by checkout (app, gsa, unused or disabled).
@@ -142,6 +148,8 @@ spec:
           value: $(params.git-ref)
         - name: git-refspec
           value: $(params.git-refspec)
+        - name: version-override
+          value: $(params.version-override)
       workspaces:
         - name: source
           workspace: source
