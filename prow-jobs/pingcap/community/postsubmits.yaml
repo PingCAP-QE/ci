@@ -8,17 +8,31 @@ postsubmits:
       branches:
         - ^master$
       spec:
+        serviceAccountName: prow-community-pingcap
+        automountServiceAccountToken: false
+        volumes:
+          - name: broker
+            projected:
+              sources:
+                - serviceAccountToken:
+                    path: token
+                    expirationSeconds: 3600
         containers:
           - name: main
             image: denoland/deno:2.9.8
+            volumeMounts:
+              - name: broker
+                mountPath: /var/run/prow-broker
+                readOnly: true
             command:
               - deno
               - run
-              - --allow-all
-              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/pingcap/community/update-prow-owners.ts
+              - --allow-env
+              - --allow-net
+              - --allow-read
+              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@fd9aadad6c41b788693feca34738b44eb8807f54/scripts/pingcap/community/update-prow-owners.ts
             args:
               - --owner=pingcap
-              - --github_private_token=$(GITHUB_API_TOKEN)
               - --inputs=teams/diagnostic/membership.json
               - --inputs=teams/docs/membership.json
               - --inputs=teams/tiunimanager/membership.json
@@ -28,12 +42,6 @@ postsubmits:
               - --inputs=teams/migration/membership.json
               - --inputs=teams/bigdata/membership.json
               - --filterMode
-            env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               limits:
                 cpu: "1"
@@ -48,26 +56,34 @@ postsubmits:
       branches:
         - ^master$
       spec:
+        serviceAccountName: prow-community-85
+        automountServiceAccountToken: false
+        volumes:
+          - name: broker
+            projected:
+              sources:
+                - serviceAccountToken:
+                    path: token
+                    expirationSeconds: 3600
         containers:
           - name: main
             image: denoland/deno:2.9.8
+            volumeMounts:
+              - name: broker
+                mountPath: /var/run/prow-broker
+                readOnly: true
             command:
               - deno
               - run
-              - --allow-all
-              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/pingcap/community/update-prow-owners.ts
+              - --allow-env
+              - --allow-net
+              - --allow-read
+              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@fd9aadad6c41b788693feca34738b44eb8807f54/scripts/pingcap/community/update-prow-owners.ts
             args:
               - --owner=pingcap
               - --only_repo.repo=tidb
               - --only_repo.branch=release-8.5
-              - --github_private_token=$(GITHUB_API_TOKEN)
               - --inputs=teams/tidb/membership.json
-            env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               limits:
                 cpu: "1"
