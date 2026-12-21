@@ -100,6 +100,7 @@ spec:
 
     - name: generate
       image: ghcr.io/pingcap-qe/cd/utils/release:v2025.10.12-7-gfdd779c
+      args: ["$(results.artifacts-revision.path)"]
       results:
         - name: generated
           type: string
@@ -126,7 +127,7 @@ spec:
         git clone --depth=1 --branch=main https://github.com/PingCAP-QE/artifacts.git /workspace/artifacts
 
         revision=$(git -C /workspace/artifacts rev-parse HEAD)
-        printf '%s' "$revision" > "$(results.artifacts-revision.path)"
+        printf '%s' "$revision" > "$1"
         mkdir -p "$(workspaces.source.path)/.tibuild-release"
 
         git_ref="${GIT_REF}"
