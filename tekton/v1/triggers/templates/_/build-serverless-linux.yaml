@@ -97,7 +97,7 @@ spec:
       - pipelineTaskName: checkout
         serviceAccountName: github-bot
       - pipelineTaskName: build-binaries
-        serviceAccountName: image-releaser
+        serviceAccountName: build-reader
         stepSpecs:
         - name: build
           computeResources:
@@ -108,7 +108,7 @@ spec:
               memory: $(tt.params.builder-resources-memory)
               cpu: $(tt.params.builder-resources-cpu)
       - pipelineTaskName: build-images
-        serviceAccountName: image-releaser
+        serviceAccountName: oci-writer
       - pipelineTaskName: deliver-images
         serviceAccountName: tibuild-publisher
       timeouts:
@@ -172,7 +172,7 @@ spec:
       - pipelineTaskName: checkout
         serviceAccountName: github-bot
       - pipelineTaskName: build-binaries
-        serviceAccountName: image-releaser
+        serviceAccountName: build-reader
         stepSpecs:
         - name: build
           computeResources:
@@ -183,7 +183,7 @@ spec:
               memory: $(tt.params.builder-resources-memory)
               cpu: $(tt.params.builder-resources-cpu)
       - pipelineTaskName: build-images
-        serviceAccountName: image-releaser
+        serviceAccountName: oci-writer
       - pipelineTaskName: deliver-images
         serviceAccountName: tibuild-publisher
       timeouts:

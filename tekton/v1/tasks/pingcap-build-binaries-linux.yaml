@@ -31,8 +31,8 @@ spec:
       mountPath: /workspace/.cache/Cypress
       optional: true
   results:
-    - description: Just built and pushed artifacts, it will be a yaml content.
-      name: pushed
+    - description: Trusted artifacts configuration used to generate the build.
+      name: artifacts-revision
   params:
     - name: component
     - name: os
@@ -59,9 +59,6 @@ spec:
         system.
     - name: release-dir
       default: build
-    - name: push
-      type: string
-      default: "false"
     - name: registry
     - name: git-auth-app
       description: >-
@@ -106,7 +103,6 @@ spec:
       results:
         - name: generated
           type: string
-      args: ["$(results.pushed.path)"]
       env:
         - name: COMPONENT
           value: "$(params.component)"
@@ -126,8 +122,12 @@ spec:
           value: "$(params.registry)"
       script: |
         #!/usr/bin/env sh
-        pushed_result_path="$1"
+        set -eu
         git clone --depth=1 --branch=main https://github.com/PingCAP-QE/artifacts.git /workspace/artifacts
+
+        revision=$(git -C /workspace/artifacts rev-parse HEAD)
+        printf '%s' "$revision" > "$(results.artifacts-revision.path)"
+        mkdir -p "$(workspaces.source.path)/.tibuild-release"
 
         git_ref="${GIT_REF}"
         git_sha="${GIT_SHA}"
@@ -154,7 +154,6 @@ spec:
         else
           echo -n "false" > "$(step.results.generated.path)"
           echo "🤷 no output script generated!"
-          printf '"{}"' > "$pushed_result_path"
         fi
     - name: build
       image: "$(params.builder-image)"
@@ -233,30 +232,3 @@ spec:
         fi
         script="/workspace/build-package-artifacts.sh"
         "$script" -b -a -w "${RELEASE_DIR}"
-    - name: publish
-      image: ghcr.io/pingcap-qe/cd/utils/release:v2025.10.12-7-gfdd779c
-      when:
-        - input: "$(steps.generate.results.generated)"
-          operator: in
-          values: ["true"]
-      workingDir: $(workspaces.source.path)/$(params.component)
-      env:
-        - name: GIT_URL
-          value: "$(params.git-url)"
-        - name: RELEASE_DIR
-          value: "$(params.release-dir)"
-        - name: PUSHED_RESULT
-          value: "$(results.pushed.path)"
-      script: |
-        #!/usr/bin/env sh
-        script="/workspace/build-package-artifacts.sh"
-
-        # Read-only listing of the produced archives. No extraction happens here.
-        find "${RELEASE_DIR}" -name "*.tar.gz" -type f | while IFS= read -r f; do
-          tar -tf "$f"
-        done
-
-        oras version
-        # try 2 times.
-        "$script" -p -w "${RELEASE_DIR}" -o "${PUSHED_RESULT}" || \
-        "$script" -p -w "${RELEASE_DIR}" -o "${PUSHED_RESULT}"

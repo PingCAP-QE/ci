@@ -47,6 +47,7 @@ spec:
     - name: profile
       default: release
     - name: push
+      description: Set to "false" to compile only and skip binary and image publication.
       default: "true"
     - name: registry
       description: the base OCI registry server for store artifacts, it can be set with prefix repo path.
@@ -83,7 +84,7 @@ spec:
       value: "$(tasks.checkout.results.git-auth-mode)"
     - name: pushed-binaries
       description: pushed binaries.
-      value: "$(tasks.build-binaries.results.pushed)"
+      value: "$(tasks.build-images.results.pushed-binaries)"
     - name: pushed-images
       description: pushed single images.
       value: "$(tasks.build-images.results.pushed)"
@@ -186,9 +187,7 @@ spec:
         - name: builder-image
           value: "$(tasks.get-binaries-builder.results.image-url)"
         - name: release-dir
-          value: /workspace/release/$(params.component)
-        - name: push
-          value: "$(params.push)"
+          value: /workspace/source/.tibuild-release
         - name: registry
           value: "$(params.registry)"
         - name: git-auth-app
@@ -214,6 +213,8 @@ spec:
       runAfter:
         - build-binaries
       params:
+        - name: artifacts-revision
+          value: "$(tasks.build-binaries.results.artifacts-revision)"
         - name: os
           value: "$(params.os)"
         - name: arch
@@ -244,7 +245,7 @@ spec:
         - input: "$(params.publisher-url)"
           operator: notin
           values: ["false", ""]
-        - input: $(tasks.build-binaries.results.pushed)
+        - input: $(tasks.build-images.results.pushed-binaries)
           operator: notin
           values: ["{}", '"{}"']
         - input: $(params.component)
@@ -253,12 +254,12 @@ spec:
       taskRef:
         name: pingcap-deliver-binaries
       runAfter:
-        - build-binaries
+        - build-images
       params:
         - name: src-type
           value: oci-info
         - name: src
-          value: $(tasks.build-binaries.results.pushed)
+          value: $(tasks.build-images.results.pushed-binaries)
         - name: publisher-url
           value: "$(params.publisher-url)"
     - name: deliver-images
