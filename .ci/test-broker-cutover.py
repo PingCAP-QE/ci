@@ -37,6 +37,8 @@ for file in ("configs/postsubmits.yaml", "periodics.yaml"):
         assert spec["automountServiceAccountToken"] is False
         assert '"github-token"' not in json.dumps(spec)
         issuer, = spec["initContainers"]
+        assert issuer["restartPolicy"] == "Always" and "startupProbe" in issuer
+        assert "touch /tokens/.ready" in issuer["command"][2]
         assert {mount["name"] for mount in issuer["volumeMounts"]} == {"broker", "tokens"}
         assert any(v.get("emptyDir", {}).get("medium") == "Memory" for v in spec["volumes"])
         groups = json.loads(issuer["args"][0]) if "args" in issuer else {}

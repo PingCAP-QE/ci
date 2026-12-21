@@ -6,6 +6,7 @@ periodics:
       description: Adds lifecycle/rotten to stale issues after 30d of inactivity
     spec:
       serviceAccountName: prow-community-rotten
+      activeDeadlineSeconds: 1800
       automountServiceAccountToken: false
       volumes:
         - name: broker
@@ -21,14 +22,27 @@ periodics:
       initContainers:
         - name: issue
           image: denoland/deno:2.9.8
+          restartPolicy: Always
+          # Prow allows native sidecars. Gate the tools on the complete file set.
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "-c", "test -f /tokens/.ready"]
+            periodSeconds: 2
+            failureThreshold: 180
           command:
-            - deno
-            - run
-            - --allow-read=/var/run/prow-broker/token
-            - --allow-write=/tokens
-            - --allow-env=LIFECYCLE_REPOSITORIES
-            - --allow-net=github-token-broker-gcp.pingcap.net
-            - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts
+            - /bin/sh
+            - -ec
+            - |
+              if [ ! -f /tokens/.ready ]; then
+                # Only this memory volume is writable. Discard partial issuance on retry.
+                rm -f /tokens/ti-community-infra /tokens/pingcap /tokens/tikv
+                deno run --allow-read=/var/run/prow-broker/token --allow-write=/tokens \
+                  --allow-env=LIFECYCLE_REPOSITORIES --allow-net=github-token-broker-gcp.pingcap.net \
+                  https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts "$@"
+                touch /tokens/.ready
+              fi
+              exec sleep infinity
+            - issuer
           volumeMounts:
             - name: broker
               mountPath: /var/run/prow-broker
@@ -72,6 +86,7 @@ periodics:
       description: Adds lifecycle/stale to issues after 90d of inactivity
     spec:
       serviceAccountName: prow-community-stale
+      activeDeadlineSeconds: 1800
       automountServiceAccountToken: false
       volumes:
         - name: broker
@@ -87,14 +102,27 @@ periodics:
       initContainers:
         - name: issue
           image: denoland/deno:2.9.8
+          restartPolicy: Always
+          # Prow allows native sidecars. Gate the tools on the complete file set.
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "-c", "test -f /tokens/.ready"]
+            periodSeconds: 2
+            failureThreshold: 180
           command:
-            - deno
-            - run
-            - --allow-read=/var/run/prow-broker/token
-            - --allow-write=/tokens
-            - --allow-env=LIFECYCLE_REPOSITORIES
-            - --allow-net=github-token-broker-gcp.pingcap.net
-            - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts
+            - /bin/sh
+            - -ec
+            - |
+              if [ ! -f /tokens/.ready ]; then
+                # Only this memory volume is writable. Discard partial issuance on retry.
+                rm -f /tokens/ti-community-infra /tokens/pingcap /tokens/tikv
+                deno run --allow-read=/var/run/prow-broker/token --allow-write=/tokens \
+                  --allow-env=LIFECYCLE_REPOSITORIES --allow-net=github-token-broker-gcp.pingcap.net \
+                  https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts "$@"
+                touch /tokens/.ready
+              fi
+              exec sleep infinity
+            - issuer
           volumeMounts:
             - name: broker
               mountPath: /var/run/prow-broker
