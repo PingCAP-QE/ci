@@ -120,7 +120,7 @@ spec:
           - pipelineTaskName: checkout
             serviceAccountName: github-bot
           - pipelineTaskName: build-binaries
-            serviceAccountName: image-releaser
+            serviceAccountName: build-reader
             stepSpecs:
               - name: build
                 computeResources:
@@ -130,8 +130,10 @@ spec:
                   limits:
                     memory: $(tt.params.builder-resources-memory)
                     cpu: $(tt.params.builder-resources-cpu)
+          - pipelineTaskName: publish-binaries
+            serviceAccountName: oci-writer
           - pipelineTaskName: build-images
-            serviceAccountName: image-releaser
+            serviceAccountName: oci-writer
           - pipelineTaskName: deliver-images
             serviceAccountName: tibuild-publisher
           - pipelineTaskName: deliver-binaries
@@ -210,7 +212,7 @@ spec:
           - pipelineTaskName: checkout
             serviceAccountName: github-bot
           - pipelineTaskName: build-binaries
-            serviceAccountName: image-releaser
+            serviceAccountName: build-reader
             stepSpecs:
               - name: build
                 computeResources:
@@ -220,8 +222,10 @@ spec:
                   limits:
                     memory: $(tt.params.builder-resources-memory)
                     cpu: $(tt.params.builder-resources-cpu)
+          - pipelineTaskName: publish-binaries
+            serviceAccountName: oci-writer
           - pipelineTaskName: build-images
-            serviceAccountName: image-releaser
+            serviceAccountName: oci-writer
           - pipelineTaskName: deliver-images
             serviceAccountName: tibuild-publisher
           - pipelineTaskName: deliver-binaries

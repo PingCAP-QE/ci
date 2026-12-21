@@ -192,3 +192,39 @@ Deno.test("the notify TaskRuns run on the publisher account", () => {
     );
   }
 });
+
+Deno.test("Linux binary builds and OCI publication use separate identities", () => {
+  const gsa = load<TriggerTemplate>(
+    "tekton/v1/triggers/triggers/env-gcp/_/fake-github/fake-github-gsa.yaml",
+  );
+  const runs = [
+    ...templates().flatMap((path) =>
+      load<Template>(path).spec.resourcetemplates
+    ),
+    ...gsa.spec.template.spec.resourcetemplates,
+  ];
+  let count = 0;
+  for (const run of runs) {
+    const specs = run.spec.taskRunSpecs ?? [];
+    if (!specs.some((s) => s.pipelineTaskName === "build-binaries")) continue;
+    count++;
+    for (
+      const [name, account] of Object.entries({
+        "build-binaries": "build-reader",
+        "publish-binaries": "oci-writer",
+        "build-images": "oci-writer",
+      })
+    ) {
+      assertEquals(
+        specs.find((s) => s.pipelineTaskName === name)?.serviceAccountName,
+        account,
+        name,
+      );
+    }
+  }
+  assertEquals(count, 9);
+  const publish = load<{ spec: { workspaces: unknown[] } }>(
+    "tekton/v1/tasks/pingcap-publish-binaries.yaml",
+  );
+  assertEquals(publish.spec.workspaces, [{ name: "packages", readOnly: true }]);
+});

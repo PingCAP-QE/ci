@@ -231,18 +231,16 @@ spec:
               - pipelineTaskName: checkout
                 serviceAccountName: github-bot
               - pipelineTaskName: build-binaries
-                serviceAccountName: image-releaser
+                serviceAccountName: build-reader
                 stepSpecs:
                   - name: build
                     computeResources:
                       requests: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
                       limits: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
+              - pipelineTaskName: publish-binaries
+                serviceAccountName: oci-writer
               - pipelineTaskName: build-images
-                serviceAccountName: image-releaser
-              - pipelineTaskName: deliver-images
-                serviceAccountName: image-releaser
-              - pipelineTaskName: deliver-binaries
-                serviceAccountName: tibuild-publisher
+                serviceAccountName: oci-writer
             timeouts:
               pipeline: $(tt.params.timeout)
             workspaces:
