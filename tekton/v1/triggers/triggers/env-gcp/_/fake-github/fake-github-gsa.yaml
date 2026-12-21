@@ -132,7 +132,7 @@ spec:
             - key: custom-params
               expression: >-
                 {
-                  'builder-image': header.canonical('ce-paramBuilderImage'),
+                  'builder-image': (has(body.tibuild) && has(body.tibuild.builderImage)) ? body.tibuild.builderImage : '',
                   'profile': header.canonical('ce-paramProfile') == '' ?
                   'release' : (header.canonical('ce-paramProfile') == 'community' ? 'release' : header.canonical('ce-paramProfile')),
                   'os': header.canonical('ce-paramPlatform').split('/')[0],
