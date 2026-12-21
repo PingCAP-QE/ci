@@ -1,4 +1,5 @@
 export async function issueToken(
+  endpoint: string,
   repo: string,
   identity: string,
   cseId?: string,
@@ -11,8 +12,15 @@ export async function issueToken(
   ) {
     throw new Error("Unexpected reporter target");
   }
+  const url = new URL(endpoint);
+  if (
+    url.protocol !== "https:" || url.pathname !== "/v1/token" ||
+    url.username || url.password || url.search || url.hash
+  ) {
+    throw new Error("Invalid broker endpoint");
+  }
   const response = await request(
-    "https://github-token-broker-qcloud.pingcap.net/v1/token",
+    url,
     {
       method: "POST",
       redirect: "error",

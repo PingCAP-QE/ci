@@ -7,6 +7,11 @@ if (!repo) throw new Error("Missing reporter repository");
 const identity = await Deno.readTextFile(
   "/var/run/secrets/kubernetes.io/serviceaccount/token",
 );
-const token = await issueToken(repo, identity.trim(), Deno.env.get("CSE_ID"));
+const token = await issueToken(
+  Deno.env.get("TOKEN_BROKER_URL") ?? "",
+  repo,
+  identity.trim(),
+  Deno.env.get("CSE_ID"),
+);
 Deno.env.set("GITHUB_TOKEN", token);
 Deno.exit(await main(["--repo", repo, ...Deno.args]));
