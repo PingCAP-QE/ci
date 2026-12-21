@@ -11,6 +11,8 @@ postsubmits:
       branches:
         - ^master$
       spec:
+        serviceAccountName: prow-owners-tiflash
+        automountServiceAccountToken: true
         containers:
           - name: main
             image: denoland/deno:2.9.8
@@ -18,7 +20,7 @@ postsubmits:
               - deno
               - run
               - --allow-all
-              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/plugins/sync-owners-to-release.ts
+              - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@54a78e5e9a106df3f8e48dd268108b1c95388a12/scripts/plugins/sync-owners-to-release.ts
             args:
               - --owner=$(REPO_OWNER)
               - --repository=$(REPO_NAME)
@@ -26,13 +28,6 @@ postsubmits:
               - --target_branch=release-7.5
               - --target_branch=release-8.1
               - --target_branch=release-8.5
-              - --github_private_token=$(GITHUB_API_TOKEN)
-            env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
             resources:
               limits:
                 cpu: "1"

@@ -3,12 +3,6 @@ global_definitions:
     branches:
       - ^release-.*$
       - ^feature/release-8[.]5[.]5-active-active$
-  k8s_job: &k8s_job
-    decorate: true
-    decoration_config:
-      oauth_token_secret:
-        name: github-token
-        key: token
   # Use the same Tencent Jenkins controller as pingcap/tidb release-8.5.
   jenkins_job: &jenkins_job
     agent: jenkins
