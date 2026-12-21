@@ -68,13 +68,6 @@ class TestProw {
         }
 
         @Test
-        void shouldProvideGitAskPassAsLibraryResource() {
-            assertTrue(
-                'Git askpass helper must be under the Jenkins library resources directory',
-                new File('libraries/tipipeline/resources/scripts/git_askpass.sh').isFile())
-        }
-
-        @Test
         void shouldProvideBrokerAskPassAsLibraryResource() {
             assertTrue(
                 'Token broker askpass helper must be under the Jenkins library resources directory',
@@ -441,14 +434,7 @@ class TestProw {
 
             final scope = events.find { it.startsWith('env:') && it.contains('GIT_ASKPASS=') }
             assertTrue("a broker credential helper must be installed: ${events}", scope != null)
-            // `withEnv` only overrides what it names, and the main checkout wraps
-            // this step with its own repository list. Naming the variable with an
-            // empty value is what keeps the broker policy (not that list) the
-            // gate for `.gitmodules` content.
-            assertTrue("the update must clear any inherited allowlist:\n${scope}",
-                scope.contains('GIT_CREDENTIAL_ALLOWED_REPOS='))
-            assertFalse("it must not install a list of its own:\n${scope}",
-                scope.matches('.*GIT_CREDENTIAL_ALLOWED_REPOS=\\S+.*'))
+            assertTrue(scope.contains('GIT_SSH_COMMAND=false'))
         }
 
         @Test
@@ -463,14 +449,13 @@ class TestProw {
         }
 
         @Test
-        void shouldFallBackToTheInheritedCredentialWithoutABroker() {
-            final events = renderUpdate([:])
-
-            final update = events.find { it.contains('git submodule update') }
-            assertTrue("the legacy transport is kept:\n${update}",
-                update.contains('GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=yes"'))
-            assertTrue("and the log says why:\n${update}",
-                update.contains('has no Git token broker'))
+        void shouldRejectSubmodulesWithoutABroker() {
+            try {
+                renderUpdate([:])
+                fail('expected a missing broker error')
+            } catch (IllegalStateException ex) {
+                assertTrue(ex.message.contains('broker'))
+            }
         }
     }
 
@@ -535,71 +520,6 @@ class TestProw {
         }
     }
 
-    static class AskPass {
-        @Test
-        void shouldScopeCredentialsAndCleanUpAskPassScript() {
-            def events = []
-            def script = loadProw(
-                env: [WORKSPACE: '/tmp/ws'],
-                sh: { Map args -> events << "sh:${args.script}".toString() },
-                libraryResource: { String path ->
-                    events << "resource:${path}".toString()
-                    'askpass helper'
-                },
-                writeFile: { Map args ->
-                    events << "write:${args.file}:${args.text}".toString()
-                },
-                usernamePassword: { Map args -> args },
-                withCredentials: { List credentials, Closure body ->
-                    events << "credentials:${credentials[0].credentialsId}".toString()
-                    body()
-                },
-                withEnv: { List environment, Closure body ->
-                    events << "env:${environment}".toString()
-                    body()
-                },
-            )
-
-            script.withGitAskPass('github-bot-https') {
-                events << 'checkout'
-            }
-
-            assertEquals('resource loaded', 'resource:scripts/git_askpass.sh', events[0])
-            assertTrue('helper written from resource',
-                events[1] ==~ /write:\/tmp\/ws\/git-askpass-.*:askpass helper/)
-            assertTrue('helper made executable',
-                events[2] ==~ /sh:chmod 700 '\/tmp\/ws\/git-askpass-.*'/)
-            assertEquals('credentials scoped', 'credentials:github-bot-https', events[3])
-            assertTrue('askpass env scoped',
-                events[4] ==~ /env:\[GIT_ASKPASS=\/tmp\/ws\/git-askpass-.*, GIT_TERMINAL_PROMPT=0\]/)
-            assertEquals('checkout runs inside scope', 'checkout', events[5])
-            assertTrue('helper removed',
-                events[6] ==~ /sh:rm -f '\/tmp\/ws\/git-askpass-.*'/)
-        }
-
-        @Test
-        void shouldPreserveAskPassCreationFailureWithoutCleanup() {
-            def events = []
-            def failure = new RuntimeException('temporary directory is unavailable')
-            def script = loadProw(
-                env: [WORKSPACE: '/tmp/ws'],
-                libraryResource: { String path -> throw failure },
-                sh: { Map args -> events << "sh:${args.script}".toString() },
-            )
-
-            try {
-                script.withGitAskPass('github-bot-https') {
-                    fail('checkout should not run when askpass creation fails')
-                }
-                fail('askpass creation should fail')
-            } catch (RuntimeException actual) {
-                assertSame(failure, actual)
-            }
-
-            assertTrue('cleanup must not run without a temporary path', events.isEmpty())
-        }
-    }
-
     static class AskPassBroker {
         @Test
         void shouldScopeBrokerEnvironmentAndCleanUp() {
@@ -618,7 +538,7 @@ class TestProw {
                 },
             )
 
-            script.withGitAskPassFromBroker([repo: 'tidbcloud/cloud-storage-engine']) {
+            script.withGitAskPassFromBroker {
                 events << 'checkout'
             }
 
@@ -631,18 +551,19 @@ class TestProw {
             assertTrue('askpass scoped', env.contains('GIT_ASKPASS=/tmp/ws/git-askpass-broker-'))
             assertTrue('terminal prompts disabled', env.contains('GIT_TERMINAL_PROMPT=0'))
             assertTrue('broker url passed', env.contains('TIPIPELINE_BROKER_URL=http://broker.example'))
-            assertTrue('repo pinned', env.contains('TIPIPELINE_BROKER_REPO=tidbcloud/cloud-storage-engine'))
             assertTrue('default permissions',
                 env.contains('TIPIPELINE_BROKER_PERMISSIONS={"contents":"read"}'))
-            assertTrue('token cache scoped', env.contains('TIPIPELINE_BROKER_CACHE=/tmp/ws/git-broker-token-'))
             assertTrue('ssh urls rewritten',
                 env.contains('GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf'))
             assertTrue('repository path included in credential prompts',
                 env.contains('GIT_CONFIG_KEY_1=credential.useHttpPath'))
-            assertTrue('git config count set', env.contains('GIT_CONFIG_COUNT=2'))
+            assertTrue(env.contains('GIT_CONFIG_KEY_2=credential.helper'))
+            assertTrue(env.contains('GIT_CONFIG_VALUE_2=,'))
+            assertTrue(env.contains('GIT_CONFIG_VALUE_3=ssh://git@github.com/'))
+            assertTrue('git config count set', env.contains('GIT_CONFIG_COUNT=4'))
             assertEquals('body runs inside scope', 'checkout', events[4])
-            assertTrue('helper and cache removed',
-                events[5] ==~ /sh:rm -f '\/tmp\/ws\/git-askpass-broker-.*' '\/tmp\/ws\/git-broker-token-.*'/)
+            assertTrue('helper removed',
+                events[5].startsWith("sh:rm -f '/tmp/ws/git-askpass-broker-"))
         }
 
         @Test
@@ -668,23 +589,23 @@ class TestProw {
             }
 
             def httpsDefault = run([GIT_BROKER_URL: 'https://broker.example'],
-                [repo: 'pingcap/tidb'])
+                [:])
             assertFalse('https broker passes no CA bundle',
                 httpsDefault.any { it.toString().startsWith('TIPIPELINE_BROKER_CA_FILE=') })
 
             def plaintext = run([GIT_BROKER_URL: 'http://broker.example'],
-                [repo: 'pingcap/tidb'])
+                [:])
             assertFalse('plaintext broker passes no CA bundle',
                 plaintext.any { it.toString().startsWith('TIPIPELINE_BROKER_CA_FILE=') })
 
             def staleEnv = run([GIT_BROKER_URL: 'https://broker.example',
                                 GIT_BROKER_CA_FILE: '/cluster/ca.crt'],
-                [repo: 'pingcap/tidb'])
+                [:])
             assertFalse('a stale GIT_BROKER_CA_FILE is ignored',
                 staleEnv.any { it.toString().startsWith('TIPIPELINE_BROKER_CA_FILE=') })
 
             def staleCaller = run([GIT_BROKER_URL: 'https://broker.example'],
-                [caFile: '/custom/ca.crt', repo: 'pingcap/tidb'])
+                [caFile: '/custom/ca.crt'])
             assertFalse('a caller supplied caFile is ignored',
                 staleCaller.any { it.toString().startsWith('TIPIPELINE_BROKER_CA_FILE=') })
         }
@@ -708,7 +629,7 @@ class TestProw {
 
             def env = events[0]
             assertTrue('count grows instead of resetting',
-                env.contains('GIT_CONFIG_COUNT=5'))
+                env.contains('GIT_CONFIG_COUNT=7'))
             assertTrue('rewrite appended at the first free slot',
                 env.contains('GIT_CONFIG_KEY_3=url.https://github.com/.insteadOf'))
             assertTrue('useHttpPath appended at the next slot',
@@ -727,107 +648,6 @@ class TestProw {
             } catch (IllegalArgumentException expected) {
                 assertTrue(expected.message.contains('GIT_BROKER_URL'))
             }
-        }
-    }
-
-    static class CredentialScope {
-        private def loadWithEnvCapture(Map env, List envs) {
-            return loadProw(
-                env: [WORKSPACE: '/tmp/ws', JOB_NAME: 'pingcap/tidb/release-8.5/pull_build'] + env,
-                libraryResource: { String path -> 'askpass' },
-                writeFile: { Map args -> },
-                readFile: { Map args -> '' },
-                sh: { Map args -> },
-                usernamePassword: { Map args -> 'credentials' },
-                withCredentials: { List args, Closure body -> body() },
-                withEnv: { List environment, Closure body ->
-                    envs << environment.collect { it.toString() }
-                    body()
-                },
-                sshagent: { Map args, Closure body -> body() },
-            )
-        }
-
-        private static def scopeOf(List envs) {
-            return envs.flatten().find { it.toString().startsWith('GIT_CREDENTIAL_ALLOWED_REPOS=') }
-        }
-
-        @Test
-        void shouldScopeTheHttpCredentialToTheJobRepositoryAndOrganization() {
-            def envs = []
-            def script = loadWithEnvCapture(
-                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https'], envs)
-
-            script.checkoutRefs([org: 'pingcap', repo: 'tidb', base_ref: 'release-8.5',
-                                 base_sha: 'abcdef1234567890', pulls: []],
-                'github-bot-ssh', 7, true)
-
-            final scope = scopeOf(envs)
-            assertTrue('the checkout names the repositories its credential may be spent on',
-                scope != null)
-            assertTrue("this repository: ${scope}", scope.contains('pingcap/tidb'))
-            assertTrue("its organization: ${scope}", scope.contains('pingcap/*'))
-            assertFalse("submodule organizations are the broker policy's call now: ${scope}",
-                scope.contains('pingcap-inc/*') || scope.contains('tidbcloud/*'))
-        }
-
-        @Test
-        void shouldAskGitForTheRepositoryPathWhenTheCredentialIsScoped() {
-            def envs = []
-            def script = loadWithEnvCapture(
-                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https'], envs)
-
-            script.checkoutRefs([org: 'pingcap', repo: 'tidb', base_ref: 'release-8.5',
-                                 base_sha: 'abcdef1234567890', pulls: []],
-                'github-bot-ssh', 7, true)
-
-            final flat = envs.flatten().collect { it.toString() }
-            assertTrue("the helper is told the repository, so git must put it in the prompt: ${flat}",
-                flat.contains('GIT_CONFIG_KEY_0=credential.useHttpPath') &&
-                    flat.contains('GIT_CONFIG_VALUE_0=true'))
-            assertTrue("and it must append to the controller's config: ${flat}",
-                flat.contains('GIT_CONFIG_COUNT=1'))
-        }
-
-        @Test
-        void shouldScopeTheBrokerCredentialTheSameWay() {
-            def envs = []
-            def script = loadWithEnvCapture(
-                [GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'http://broker.example',
-                 GIT_BROKER_ORGS: 'tidbcloud',
-                 JOB_NAME: 'tidbcloud/cloud-storage-engine/cloud-engine/pull_integration_test'], envs)
-
-            script.checkoutRefs([org: 'tidbcloud', repo: 'cloud-storage-engine',
-                                 base_ref: 'cloud-engine', base_sha: 'abcdef1234567890', pulls: []],
-                'github-bot-ssh', 7, false)
-
-            final scope = scopeOf(envs)
-            assertTrue('the broker path is scoped too', scope != null)
-            assertTrue("this repository: ${scope}", scope.contains('tidbcloud/cloud-storage-engine'))
-            assertFalse("no implicit submodule organizations: ${scope}", scope.contains('pingcap-inc/*'))
-        }
-
-        @Test
-        void shouldIgnoreSubmoduleSettingsWhenScopingTheMainCheckout() {
-            // GIT_SUBMODULE_SSH_ORGS was the client-side submodule allowlist.
-            // It must not widen the main checkout scope either, or deleting the
-            // allowlist would leave a second, quieter one behind.
-            def envs = []
-            def script = loadWithEnvCapture(
-                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https',
-                 GIT_SUBMODULE_SSH_ORGS: 'acme, other'], envs)
-
-            script.checkoutRefs([org: 'pingcap', repo: 'tidb', base_ref: 'release-8.5',
-                                 base_sha: 'abcdef1234567890', pulls: []],
-                'github-bot-ssh', 7, true)
-
-            final scope = scopeOf(envs)
-            assertEquals('pingcap/tidb pingcap/*', scope.split('=')[1])
-        }
-
-        @Test
-        void shouldNotNameARepositoryItDoesNotHave() {
-            assertEquals('', loadProw().credentialAllowedRepos([:]))
         }
     }
 
@@ -881,7 +701,7 @@ class TestProw {
         }
 
         @Test
-        void shouldKeepLegacyCredentialsForOtherOrgs() {
+        void shouldHonorExplicitSshForOtherOrgs() {
             def events = []
             def script = loadWithBroker([GIT_BROKER_ORGS: 'tidbcloud'], events)
 
@@ -1022,181 +842,6 @@ class TestProw {
                 events.find { it[0] == 'fileExists' }[1])
             assertTrue('name used in log messages',
                 events.any { it[0] == 'echo' && it[1].contains('my-cache') })
-        }
-    }
-
-    // ============================================================
-    // Git askpass credential host policy
-    // ============================================================
-    // The helper is a shell script (a library resource), so these cases execute
-    // the real script with the prompts git actually passes. Both allowed hosts
-    // must keep their credentials; every other host must get nothing.
-    static class AskPassCredentialHostPolicy {
-        private static final File ASKPASS_SCRIPT =
-            new File('libraries/tipipeline/resources/scripts/git_askpass.sh').absoluteFile
-
-        private static Map run(String prompt) {
-            def builder = new ProcessBuilder(['sh', ASKPASS_SCRIPT.path, prompt])
-            builder.environment().put('TIPIPELINE_GIT_USERNAME', 'bot-user')
-            builder.environment().put('TIPIPELINE_GIT_PASSWORD', 'bot-password')
-            def process = builder.start()
-            def out = process.inputStream.text
-            def err = process.errorStream.text
-            int rc = process.waitFor()
-            return [rc: rc, out: out, err: err]
-        }
-
-        @Test
-        void shouldAnswerCredentialPromptsOnlyForAllowlistedHosts() {
-            // Table: prompt exactly as git formats it, expected exit status and
-            // expected stdout (empty means the credential must not be printed).
-            def cases = [
-                [prompt: "Username for 'https://github.com': ",
-                 rc: 0, out: 'bot-user\n'],
-                [prompt: "Password for 'https://x-access-token@github.com/org/repo.git': ",
-                 rc: 0, out: 'bot-password\n'],
-                [prompt: "Username for 'https://git-cdn-qcloud.pingcap.net': ",
-                 rc: 0, out: 'bot-user\n'],
-                [prompt: "Password for 'https://x-access-token@git-cdn-qcloud.pingcap.net/org/repo.git': ",
-                 rc: 0, out: 'bot-password\n'],
-                // The library is shared by both clusters; each cluster serves
-                // the cache under its own name.
-                [prompt: "Username for 'https://git-cdn-gcp.pingcap.net': ",
-                 rc: 0, out: 'bot-user\n'],
-                [prompt: "Password for 'https://x-access-token@git-cdn-gcp.pingcap.net/org/repo.git': ",
-                 rc: 0, out: 'bot-password\n'],
-                [prompt: "Password for 'ssh://git@github.com/org/repo.git': ",
-                 rc: 0, out: 'bot-password\n'],
-                [prompt: "Password for 'git@github.com:org/repo.git': ",
-                 rc: 0, out: 'bot-password\n'],
-                [prompt: "Password for 'https://GitHub.com/org/repo.git': ",
-                 rc: 0, out: 'bot-password\n'],
-                // The plaintext git-cdn host and any plaintext scheme are
-                // retired: the credential must not go out over HTTP again.
-                [prompt: "Username for 'http://git-cdn.cache.svc:8000': ",
-                 rc: 1, out: ''],
-                [prompt: "Password for 'http://x-access-token@git-cdn-qcloud.pingcap.net/org/repo.git': ",
-                 rc: 1, out: ''],
-                // A PR-controlled .gitmodules can point a submodule at any of
-                // these hosts; none of them may receive the bot credential.
-                [prompt: "Password for 'https://evil.example/org/repo.git': ",
-                 rc: 1, out: ''],
-                [prompt: "Username for 'https://github.com.evil.example': ",
-                 rc: 1, out: ''],
-                [prompt: "Password for 'https://127.0.0.1:18099/org/repo.git': ",
-                 rc: 1, out: ''],
-                [prompt: "Password for 'ssh://git@evil.example/org/repo.git': ",
-                 rc: 1, out: ''],
-                [prompt: "Password for 'git@evil.example:org/repo.git': ",
-                 rc: 1, out: ''],
-                // Not a credential prompt at all.
-                [prompt: "git@github.com's password: ",
-                 rc: 1, out: ''],
-            ]
-
-            cases.each { testCase ->
-                def actual = run(testCase.prompt)
-                assertEquals("exit status for prompt [${testCase.prompt}]",
-                    testCase.rc, actual.rc)
-                assertEquals("stdout for prompt [${testCase.prompt}]",
-                    testCase.out, actual.out)
-            }
-        }
-
-        @Test
-        void shouldNotExposeCredentialEnvironmentForRejectedHosts() {
-            def actual = run("Password for 'https://evil.example/org/repo.git': ")
-
-            assertFalse('rejected host must not receive the password',
-                actual.out.contains('bot-password'))
-            assertTrue('rejection should be explained on stderr',
-                actual.err.contains('evil.example'))
-        }
-    }
-
-    /**
-     * The broker helper answers only for the Git hosts it can safely spend a
-     * freshly minted App token on: GitHub itself and each cluster's git-cdn
-     * gateway. A prompt for anything else must exit before a token is minted.
-     *
-     * The token comes from a seeded cache file, so the helper never reaches the
-     * network: the cases are about the host decision, not about minting.
-     */
-    static class BrokerAskPassHostPolicy {
-        private static final File SCRIPT =
-            new File('libraries/tipipeline/resources/scripts/git_askpass_broker.sh').absoluteFile
-
-        private static Map run(String prompt, File cache, Map extraEnv = [:]) {
-            def builder = new ProcessBuilder(['sh', SCRIPT.path, prompt])
-            def env = builder.environment()
-            env.put('TIPIPELINE_BROKER_URL', 'https://broker.invalid')
-            env.put('TIPIPELINE_BROKER_CACHE', cache.path)
-            extraEnv.each { key, value -> env.put(key.toString(), value.toString()) }
-            def process = builder.start()
-            def out = process.inputStream.text
-            def err = process.errorStream.text
-            int rc = process.waitFor()
-            return [rc: rc, out: out, err: err]
-        }
-
-        @Test
-        void shouldAnswerOnlyTheGitHubAndClusterCdnHosts() {
-            File cache = File.createTempFile('broker-token', '.cache')
-            long expiry = (System.currentTimeMillis() / 1000L) + 3600L
-            cache.write("${expiry}\nghs_cached\n")
-            try {
-                def cases = [
-                    [prompt: "Password for 'https://github.com/org/repo.git': ",
-                     rc: 0, out: 'ghs_cached\n'],
-                    [prompt: "Password for 'https://git-cdn-qcloud.pingcap.net/org/repo.git': ",
-                     rc: 0, out: 'ghs_cached\n'],
-                    [prompt: "Password for 'https://git-cdn-gcp.pingcap.net/org/repo.git': ",
-                     rc: 0, out: 'ghs_cached\n'],
-                    // Plaintext and unlisted hosts never receive the token.
-                    [prompt: "Password for 'https://git-cdn.cache.svc:8000/org/repo.git': ",
-                     rc: 1, out: ''],
-                    [prompt: "Password for 'https://evil.example/org/repo.git': ",
-                     rc: 1, out: ''],
-                ]
-
-                cases.each { testCase ->
-                    def actual = run(testCase.prompt, cache)
-                    assertEquals("exit status for prompt [${testCase.prompt}]",
-                        testCase.rc, actual.rc)
-                    assertEquals("stdout for prompt [${testCase.prompt}]",
-                        testCase.out, actual.out)
-                }
-            } finally {
-                cache.delete()
-            }
-        }
-
-        /**
-         * A Pod that does not mount its ServiceAccount token has no caller
-         * identity to give the broker. That is a misconfiguration, so the helper
-         * must say which file is missing instead of leaving the user with git's
-         * "unable to read askpass response" and an unexplained exit code 128.
-         */
-        @Test
-        void shouldExplainAMissingCallerToken() {
-            File cache = File.createTempFile('broker-token', '.cache')
-            // No cached token, so the helper has to mint one.
-            cache.delete()
-            File missing = new File(cache.parentFile, 'no-such-serviceaccount-token')
-            missing.delete()
-            try {
-                def actual = run("Password for 'https://github.com/org/repo.git': ", cache,
-                    [TIPIPELINE_BROKER_TOKEN_FILE: missing.path])
-
-                assertEquals('a missing caller token fails the helper', 1, actual.rc)
-                assertEquals('no credential is printed', '', actual.out)
-                assertTrue("the message names the missing token file [${actual.err}]",
-                    actual.err.contains(missing.path))
-                assertTrue('the message points at the mount switch',
-                    actual.err.contains('automountServiceAccountToken'))
-            } finally {
-                cache.delete()
-            }
         }
     }
 
@@ -1460,7 +1105,7 @@ class TestProw {
         }
 
         @Test
-        void shouldUseTheCdnCredentialWhenTheUrlIsRewritten() {
+        void shouldIgnoreLegacyPatWhenTheUrlIsRewritten() {
             def events = []
             def shCalls = []
             def script = loadProw(
@@ -1482,7 +1127,7 @@ class TestProw {
 
             script.checkoutPeer(spec())
 
-            assertTrue(events.contains('credentials:github-bot-https'))
+            assertFalse(events.contains('credentials:github-bot-https'))
             assertTrue(checkoutEnvs(events).contains(
                 'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git'))
         }

@@ -102,7 +102,7 @@ pipeline {
                             // instead: no agent socket, no long-lived key, and the askpass
                             // helper only answers for the allow-listed Git hosts.
                             script {
-                                prow.withGitAskPassFromBroker([repo: 'tidbcloud/cloud-storage-engine']) {
+                                prow.withGitAskPassFromBroker {
                                     withEnv(['CARGO_NET_GIT_FETCH_WITH_CLI=true']) {
                                         sh label: "build tiflash", script: """
                                             cmake --build '${WORKSPACE}/build' --target tiflash --parallel ${PARALLELISM}

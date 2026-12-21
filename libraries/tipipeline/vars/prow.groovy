@@ -38,12 +38,8 @@ def checkoutRefs(refs, credentialsId = '', timeout = 5, withSubmodule = false, g
  * TKE git-cdn rewrite, because git-cdn forwards the BasicAuth header to GitHub.
  *
  * cfg:
- *   repo        owner/repository used when the git prompt carries no path.
  *   permissions JSON permission set, default {"contents":"read"}.
  *   brokerUrl   overrides GIT_BROKER_URL.
- *   policyOnly  no client-side repository list: the broker policy for this
- *               caller is the only gate. Exported explicitly, because an
- *               enclosing checkout scope may have exported its own list.
  */
 def withGitAskPassFromBroker(Map cfg = [:], Closure body) {
     final brokerUrl = cfg.brokerUrl?.toString()?.trim() ?: env.GIT_BROKER_URL?.toString()?.trim()
@@ -57,16 +53,12 @@ def withGitAskPassFromBroker(Map cfg = [:], Closure body) {
     // it cannot accidentally replace the image's roots or fail on a missing
     // bundle. A future cluster-internal broker endpoint has to bring its own
     // trust story instead of relying on an implicit path here.
-    final repo = cfg.repo?.toString()?.trim() ?: ''
-    final allowedRepos = cfg.allowedRepos?.toString()?.trim() ?: ''
-    final policyOnly = cfg.policyOnly?.toString()?.toBoolean() ?: false
     final permissions = cfg.permissions ?: '{"contents":"read"}'
     // The controllers already provide git configuration through GIT_CONFIG_*
     // (git-cdn insteadOf rewrites). Append to it instead of resetting the count.
     final baseConfigCount = (env.GIT_CONFIG_COUNT?.toString()?.trim() ?: '0') as int
     final suffix = UUID.randomUUID().toString()
     final askPassScript = "${env.WORKSPACE}/git-askpass-broker-${suffix}"
-    final cacheFile = "${env.WORKSPACE}/git-broker-token-${suffix}"
 
     try {
         writeFile(file: askPassScript, text: libraryResource('scripts/git_askpass_broker.sh'))
@@ -75,101 +67,25 @@ def withGitAskPassFromBroker(Map cfg = [:], Closure body) {
             "GIT_ASKPASS=${askPassScript}",
             'GIT_TERMINAL_PROMPT=0',
             "TIPIPELINE_BROKER_URL=${brokerUrl}",
-            "TIPIPELINE_BROKER_REPO=${repo}",
             "TIPIPELINE_BROKER_PERMISSIONS=${permissions}",
-            "TIPIPELINE_BROKER_CACHE=${cacheFile}",
             // Rewrite SSH dependency URLs to HTTPS, which the token can
             // authenticate, and include the repository path in credential
             // prompts so the helper can mint a per-repository token.
-            "GIT_CONFIG_COUNT=${baseConfigCount + 2}",
+            "GIT_CONFIG_COUNT=${baseConfigCount + 4}",
             "GIT_CONFIG_KEY_${baseConfigCount}=url.https://github.com/.insteadOf",
             "GIT_CONFIG_VALUE_${baseConfigCount}=git@github.com:",
             "GIT_CONFIG_KEY_${baseConfigCount + 1}=credential.useHttpPath",
             "GIT_CONFIG_VALUE_${baseConfigCount + 1}=true",
-        ] + (allowedRepos ? ["GIT_CREDENTIAL_ALLOWED_REPOS=${allowedRepos}"] : []) +
-            (policyOnly ? ['GIT_CREDENTIAL_ALLOWED_REPOS='] : [])) {
+            "GIT_CONFIG_KEY_${baseConfigCount + 2}=credential.helper",
+            "GIT_CONFIG_VALUE_${baseConfigCount + 2}=",
+            "GIT_CONFIG_KEY_${baseConfigCount + 3}=url.https://github.com/.insteadOf",
+            "GIT_CONFIG_VALUE_${baseConfigCount + 3}=ssh://git@github.com/",
+            'GIT_SSH_COMMAND=false',
+        ]) {
             body()
         }
     } finally {
-        sh label: 'Remove Git HTTP credential helper (token broker)', script: "rm -f '${askPassScript}' '${cacheFile}'"
-    }
-}
-
-/*
- * Repositories the checkout scope may spend its Git credential on.
- *
- * The askpass helpers have a host allowlist, which keeps the credential on
- * GitHub; it does not keep it off other people's repositories. The URLs a fetch
- * follows come from the pull request's own content (a rewritten remote), so the
- * scope is named here, before that content is read: the repository this job
- * belongs to, and its organization. Anything past that — a submodule, a plugin
- * checkout — is authorized by the token broker policy for this caller, not by a
- * second list maintained here.
- *
- * Entries are `owner/repo` or `owner/*`, the same vocabulary
- * GIT_CREDENTIAL_ALLOWED_REPOS understands in the askpass scripts.
- */
-def credentialAllowedRepos(refs) {
-    final org = refs?.org?.toString()?.trim()?.toLowerCase()
-    final repo = refs?.repo?.toString()?.trim()?.toLowerCase()
-    final entries = []
-    if (org && repo) {
-        entries << "${org}/${repo}"
-    }
-    if (org) {
-        entries << "${org}/*"
-    }
-    return entries.unique().join(' ')
-}
-
-/*
- * Let Git try an anonymous HTTP request first and provide Jenkins' PAT only
- * after the server asks for credentials. The script is outside the workspace
- * because checkout cleanup and the pipeline cache operate on the workspace.
- *
- * The helper answers only for the hosts allow-listed inside
- * resources/scripts/git_askpass.sh (github.com and the in-cluster git-cdn);
- * every other host gets no credential, so a PR-controlled .gitmodules cannot
- * redirect the bot credential to an attacker host.
- */
-def withGitAskPass(String credentialsId, Closure body, String allowedRepos = '') {
-    // Keep the askpass script inside the shared workspace volume but outside
-    // the Git worktree. Every caller clones into a workspace subdirectory via
-    // dir(), so the workspace root is never touched by git clean/checkout.
-    // Let writeFile create the file (it runs as the JNLP agent user); a file
-    // pre-created by an sh step would be owned by the container's root user
-    // and not writable by the agent, and a plain /tmp path would sit on a
-    // different filesystem than the container that runs Git.
-    final askPassScript = libraryResource 'scripts/git_askpass.sh'
-    final tmpAskPassScript = "${env.WORKSPACE}/git-askpass-${UUID.randomUUID().toString()}"
-    // Git asks its credential helper for a bare host unless the path is part of
-    // the credential context, and the helper cannot tell which repository it is
-    // answering for — it would have to refuse, which is a blocked checkout:
-    //   Username for 'http://git-cdn.cache.svc:8000':
-    // With credential.useHttpPath the same prompt names the repository:
-    //   Username for 'http://git-cdn.cache.svc:8000/pingcap-inc/x.git':
-    // The broker helper already sets this; a scoped helper cannot work without it.
-    // Append to whatever GIT_CONFIG_* the controller provided instead of
-    // resetting the count.
-    final baseConfigCount = (env.GIT_CONFIG_COUNT?.toString()?.trim() ?: '0') as int
-
-    try {
-        writeFile(file: tmpAskPassScript, text: askPassScript)
-        sh label: 'Prepare Git HTTP credential helper', script: "chmod 700 '${tmpAskPassScript}'"
-        withCredentials([usernamePassword(credentialsId: credentialsId, usernameVariable: 'TIPIPELINE_GIT_USERNAME', passwordVariable: 'TIPIPELINE_GIT_PASSWORD')]) {
-            final envs = ["GIT_ASKPASS=${tmpAskPassScript}", 'GIT_TERMINAL_PROMPT=0']
-            if (allowedRepos?.trim()) {
-                envs << "GIT_CREDENTIAL_ALLOWED_REPOS=${allowedRepos.trim()}"
-                envs << "GIT_CONFIG_COUNT=${baseConfigCount + 1}".toString()
-                envs << "GIT_CONFIG_KEY_${baseConfigCount}=credential.useHttpPath".toString()
-                envs << "GIT_CONFIG_VALUE_${baseConfigCount}=true".toString()
-            }
-            withEnv(envs) {
-                body()
-            }
-        }
-    } finally {
-        sh label: 'Remove Git HTTP credential helper', script: "rm -f '${tmpAskPassScript}'"
+        sh label: 'Remove Git HTTP credential helper (token broker)', script: "rm -f '${askPassScript}'"
     }
 }
 
@@ -194,15 +110,9 @@ def publicRemoteUrl(refs, gitBaseUrl = 'https://github.com') {
 // reads it from one place:
 //   GIT_CDN_ENABLED          route GitHub URLs through the in-cluster git-cdn
 //   GIT_CDN_URL              git-cdn base URL, default http://git-cdn.cache.svc:8000
-//   GIT_HTTP_CREDENTIALS_ID PAT that answers the git-cdn 401
 // See ee-ops docs/git-cdn-jenkins-auth.md.
 def isGitCdnEnabled() {
     return env.GIT_CDN_ENABLED?.trim()?.toBoolean()
-}
-
-def gitCdnHttpCredentialsId() {
-    def id = env.GIT_HTTP_CREDENTIALS_ID?.trim()
-    return isGitCdnEnabled() && id ? id : ''
 }
 
 // Rewrite a GitHub SSH/HTTPS URL to the in-cluster git-cdn HTTP URL when the
@@ -232,7 +142,7 @@ def githubRepoSlug(String gitUrl) {
 }
 
 // Repository to mint an installation token for when the token broker
-// authenticates the checkout of `gitUrl`, or '' to keep the SSH key / PAT path.
+// authenticates the checkout of `gitUrl`, or '' to keep the explicit transport.
 def brokerRepoSlug(String gitUrl) {
     final slug = githubRepoSlug(gitUrl)
     if (!slug) {
@@ -269,24 +179,13 @@ def refsToSpec(refs, credentialsId = '', timeout = 5, withSubmodule = false, git
 
 // Run the checkout described by `spec`.
 //
-// Transport order, unchanged from the original `checkoutRefs`: token broker
-// first, then an explicit SSH credential, then git-cdn HTTP, then anonymous
-// HTTPS. A peer spec may carry its own `url`; the JOB_SPEC shape leaves it unset
-// and lets the helpers build one from org/repo, so both end up at one place.
+// Broker routes take precedence over explicit SSH credentials. Other HTTP requests are anonymous.
 def checkoutSpec(Map spec) {
     final explicitCredentialsId = spec.credentialsId?.toString()?.trim() ?: ''
     final explicitUrl = spec.url?.toString()?.trim() ?: ''
     final cdnEnabled = isGitCdnEnabled()
-    final httpCredentialsId = gitCdnHttpCredentialsId()
-    // A job that only passes an empty credentialsId can still have private
-    // SSH submodules. Use the cluster-provided default SSH credential for
-    // the checkout scope without changing the public HTTPS main URL.
-    final sshCredentialsId = explicitCredentialsId ?: (
-        spec.submodules ? env.GIT_SSH_CREDENTIALS_ID?.trim() : ''
-    )
-
     // Repositories owned by an App-installed organization can authenticate with
-    // broker-minted installation tokens instead of the ti-chi-bot SSH key/PAT.
+    // broker-minted installation tokens instead of the ti-chi-bot SSH key.
     // Keep the URL form unchanged (SSH on TKE so git-cdn still applies, HTTPS on
     // GCP where agents talk to GitHub directly) and only swap the credential
     // source, so the checkout cache keys and CDN behaviour stay identical.
@@ -294,8 +193,7 @@ def checkoutSpec(Map spec) {
         final remoteUrl = explicitUrl ?: (cdnEnabled
             ? "git@github.com:${spec.org}/${spec.repo}.git".toString()
             : publicRemoteUrl(spec, spec.gitBaseUrl))
-        withGitAskPassFromBroker([repo: "${spec.org}/${spec.repo}".toString(),
-                                  allowedRepos: credentialAllowedRepos(spec)]) {
+        withGitAskPassFromBroker {
             _checkoutSpecImpl(spec + [remoteUrl: remoteUrl])
         }
         return
@@ -304,28 +202,10 @@ def checkoutSpec(Map spec) {
     // Keep the existing URL selection: an explicit credential means that the
     // repository uses SSH. TKE can rewrite that URL to the CDN, while GCP
     // continues to use the SSH agent directly.
-    def checkout = {
-        if (explicitCredentialsId) {
-            _checkoutSpecSsh(spec)
-        } else {
-            _checkoutSpecImpl(spec + [remoteUrl: explicitUrl ?: publicRemoteUrl(spec, spec.gitBaseUrl)])
-        }
-    }
-
-    def checkoutWithHttpCredentials = {
-        if (cdnEnabled && httpCredentialsId) {
-            withGitAskPass(httpCredentialsId, checkout, credentialAllowedRepos(spec))
-        } else {
-            checkout()
-        }
-    }
-
-    if (sshCredentialsId && !explicitCredentialsId) {
-        sshagent(credentials: [sshCredentialsId]) {
-            checkoutWithHttpCredentials()
-        }
+    if (explicitCredentialsId) {
+        _checkoutSpecSsh(spec)
     } else {
-        checkoutWithHttpCredentials()
+        _checkoutSpecImpl(spec + [remoteUrl: explicitUrl ?: publicRemoteUrl(spec, spec.gitBaseUrl)])
     }
 }
 
@@ -379,9 +259,7 @@ def checkoutPeer(Map spec) {
     final isRemoteRef = branch.startsWith('origin/')
     final isCommit = branch ==~ /^[0-9a-f]{7,40}$/
     final localBranch = (isRemoteRef || isCommit) ? null : branch
-    // git-cdn answers over HTTPS, so the credential that can answer its 401 is
-    // the HTTP PAT, not the SSH key. A broker token (if the repository has one)
-    // wins over both.
+    // A rewritten HTTP remote does not use the SSH agent.
     final rewritten = cdnUrl != gitUrl
     final peer = peerSpec([
         url          : gitUrl,
@@ -391,8 +269,7 @@ def checkoutPeer(Map spec) {
         credentialsId: rewritten ? '' : (spec.credentialsId ?: ''),
         timeout      : spec.timeout,
     ])
-    // Derive org/repo from the repository URL (the broker policy and the
-    // credential scope are keyed by them), then fetch the git-cdn URL.
+    // Route by the original GitHub repository before fetching the CDN URL.
     return checkoutSpec(peer + [url: cdnUrl])
 }
 
@@ -429,7 +306,7 @@ def peerSpec(Map cfg) {
 // SAML-enforcing tidbcloud org). `GIT_BROKER_REPOS` narrows the migration to
 // single repositories of an organization that is not fully migrated, using
 // `owner/repo` entries or `owner/*` wildcards. Everything else keeps the SSH
-// key/PAT until it is migrated deliberately.
+// key until it is migrated deliberately.
 def useBrokerCredentials(refs) {
     if (!env.GIT_BROKER_ENABLED?.trim()?.toBoolean()) {
         return false
@@ -680,45 +557,19 @@ private List _defaultFetchRefSpecs(Map spec) {
  * broker policy for this caller. `.gitmodules` needs no client-side allowlist —
  * dropping that parser also drops the check that could be bypassed by a
  * case-variant `url`, a non-`url` line or a nested `.gitmodules`.
- *
- * Instances without a broker keep the inherited SSH credential, and say so in
- * the log, so a job that silently relies on the old path is easy to spot.
  */
 def updateSubmodules(refs) {
-    if (env.GIT_BROKER_ENABLED?.trim()?.toBoolean()) {
-        withGitAskPassFromBroker([repo: "${refs.org}/${refs.repo}".toString(), policyOnly: true]) {
-            sh label: 'Update submodules', script: '''#!/usr/bin/env bash
-                set -e
-                echo "📁 update submodules ..."
-                git submodule update --init --recursive
-                echo "✅ update submodules done"
-            '''
-        }
-        return
+    if (!env.GIT_BROKER_ENABLED?.trim()?.toBoolean()) {
+        throw new IllegalStateException('Recursive submodule checkout requires the Git token broker')
     }
-
-    sh label: 'Update submodules', script: """#!/usr/bin/env bash
+    withGitAskPassFromBroker {
+        sh label: 'Update submodules', script: '''#!/usr/bin/env bash
             set -e
             echo "📁 update submodules ..."
-            echo "this instance has no Git token broker: submodules use the inherited credential"
-            # Submodule URLs come from the pull request's tree, and the fetch runs
-            # with the bot's SSH credential. Verify the host key instead of
-            # disabling the check: seed it once, then require a match, so a
-            # rewritten URL cannot be served by an impostor.
-            # The CDN path skips the seeding above, but submodules still resolve
-            # to github.com, so seed the published keys here as well.
-            mkdir -p ~/.ssh && chmod 0700 ~/.ssh
-            {
-                curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 5 --max-time 30 \
-                    https://api.github.com/meta \
-                    | tr ',' '\\n' \
-                    | grep -oE '"(ssh-[a-z0-9]|ecdsa-sha2)[^"]*"' \
-                    | tr -d '"' \
-                    | sed 's/^/github.com /'
-            } >> ~/.ssh/known_hosts || true
-            GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=yes" git submodule update --init --recursive
+            git submodule update --init --recursive
             echo "✅ update submodules done"
-    """
+        '''
+    }
 }
 
 // Unique cache save key by refs.
