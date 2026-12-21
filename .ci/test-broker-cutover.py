@@ -28,3 +28,31 @@ for file, accounts in profiles.items():
         assert re.search(r"PingCAP-QE/ci@[0-9a-f]{40}/", json.dumps(container))
         assert "--allow-all" not in container["command"]
         assert "github_private_token" not in json.dumps(container)
+
+# The tools read files. Only the issuer mounts the Kubernetes identity.
+for file in ("configs/postsubmits.yaml", "periodics.yaml"):
+    doc = json.loads(subprocess.check_output(["yq", "-o=json", ".", root / "ti-community-infra" / file]))
+    for job in doc.get("periodics", []) + doc.get("postsubmits", {}).get("ti-community-infra/configs", []):
+        spec = job["spec"]
+        assert spec["automountServiceAccountToken"] is False
+        assert '"github-token"' not in json.dumps(spec)
+        issuer, = spec["initContainers"]
+        assert {mount["name"] for mount in issuer["volumeMounts"]} == {"broker", "tokens"}
+        assert any(v.get("emptyDir", {}).get("medium") == "Memory" for v in spec["volumes"])
+        groups = json.loads(issuer["args"][0]) if "args" in issuer else {}
+        if groups:
+            assert set(groups) == {"ti-community-infra", "pingcap", "tikv"}
+            assert sum(map(len, groups.values())) == 12
+        else:
+            assert issuer["env"][0]["valueFrom"]["secretKeyRef"]["name"] == "community-lifecycle-repositories"
+            assert len(spec["containers"]) == 1
+        for container in spec["containers"]:
+            mount, = container["volumeMounts"]
+            assert mount["name"] == "tokens" and mount["readOnly"]
+            assert "--token=" + mount["mountPath"] in container["args"]
+            owner = mount["subPath"]
+            if "args" in issuer:
+                assert "--only=" + ",".join(owner + "/" + r for r in groups.pop(owner)) in container["args"]
+            else:
+                assert owner == "ti-community-infra" and "--ceiling=10" in container["args"]
+        assert not groups

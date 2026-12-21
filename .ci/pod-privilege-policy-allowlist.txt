@@ -92,8 +92,6 @@ secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-3
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/ti\-community\-infra/configs/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	prow-pusher	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/tikv/client\-go/latest\-presubmits\-nextgen\.yaml$	tidbx-puller	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-31	pre-existing binding, reviewed 2026-11-10
@@ -122,3 +120,7 @@ serviceAccount	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	prow-ng-rel
 serviceAccount	^prow\-jobs/pingcap\-inc/enterprise\-extensions/postsubmits\.yaml$	prow-enterprise-submodule	2027-05-31	GCP push-update-submodule-in-tidb, broker only, no Kubernetes RBAC
 serviceAccount	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	prow-tidb-test-merge	2027-05-31	GCP auto-handle-tidb-test-pr, broker only, no Kubernetes RBAC
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-collect-cse	2027-05-31	GCP periodic-collect-case-runs-cse, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	prow-community-rotten	2027-05-31	GCP community job, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	prow-community-stale	2027-05-31	GCP community job, broker only, no Kubernetes RBAC
+secret	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	community-lifecycle-repositories	2027-05-31	Reviewed repository names only, no credentials
+serviceAccount	^prow\-jobs/ti\-community\-infra/configs/postsubmits\.yaml$	prow-config-labels	2027-05-31	GCP community job, broker only, no Kubernetes RBAC

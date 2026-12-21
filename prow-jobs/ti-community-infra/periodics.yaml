@@ -5,6 +5,42 @@ periodics:
     annotations:
       description: Adds lifecycle/rotten to stale issues after 30d of inactivity
     spec:
+      serviceAccountName: prow-community-rotten
+      automountServiceAccountToken: false
+      volumes:
+        - name: broker
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+        - name: tokens
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+      initContainers:
+        - name: issue
+          image: denoland/deno:2.9.8
+          command:
+            - deno
+            - run
+            - --allow-read=/var/run/prow-broker/token
+            - --allow-write=/tokens
+            - --allow-env=LIFECYCLE_REPOSITORIES
+            - --allow-net=github-token-broker-gcp.pingcap.net
+            - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts
+          volumeMounts:
+            - name: broker
+              mountPath: /var/run/prow-broker
+              readOnly: true
+            - name: tokens
+              mountPath: /tokens
+          env:
+            - name: LIFECYCLE_REPOSITORIES
+              valueFrom:
+                secretKeyRef:
+                  name: community-lifecycle-repositories
+                  key: repositories
       containers:
         - image: ticommunityinfra/commenter:v20221227-9bc8171e1d
           command:
@@ -24,13 +60,10 @@ periodics:
             - --ceiling=10
             - --confirm
           volumeMounts:
-            - name: github-token
-              mountPath: /etc/github
+            - name: tokens
+              mountPath: /etc/github/token
+              subPath: ti-community-infra
               readOnly: true
-      volumes:
-        - name: github-token
-          secret:
-            secretName: github-token
 
   - name: periodic-ti-community-infra-stale
     interval: 1h
@@ -38,6 +71,42 @@ periodics:
     annotations:
       description: Adds lifecycle/stale to issues after 90d of inactivity
     spec:
+      serviceAccountName: prow-community-stale
+      automountServiceAccountToken: false
+      volumes:
+        - name: broker
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+        - name: tokens
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+      initContainers:
+        - name: issue
+          image: denoland/deno:2.9.8
+          command:
+            - deno
+            - run
+            - --allow-read=/var/run/prow-broker/token
+            - --allow-write=/tokens
+            - --allow-env=LIFECYCLE_REPOSITORIES
+            - --allow-net=github-token-broker-gcp.pingcap.net
+            - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts
+          volumeMounts:
+            - name: broker
+              mountPath: /var/run/prow-broker
+              readOnly: true
+            - name: tokens
+              mountPath: /tokens
+          env:
+            - name: LIFECYCLE_REPOSITORIES
+              valueFrom:
+                secretKeyRef:
+                  name: community-lifecycle-repositories
+                  key: repositories
       containers:
         - image: ticommunityinfra/commenter:v20221227-9bc8171e1d
           command:
@@ -57,10 +126,7 @@ periodics:
             - --ceiling=10
             - --confirm
           volumeMounts:
-            - name: github-token
-              mountPath: /etc/github
+            - name: tokens
+              mountPath: /etc/github/token
+              subPath: ti-community-infra
               readOnly: true
-      volumes:
-        - name: github-token
-          secret:
-            secretName: github-token
