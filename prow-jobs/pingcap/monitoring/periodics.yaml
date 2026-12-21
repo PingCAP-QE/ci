@@ -56,10 +56,11 @@ periodics:
               read_token=$(mint "$read_request")
               # All six branches have a top-level token field, including strict YAML parsers.
               grep -q '^token:' monitoring.yaml
-              {
-                printf 'token: "%s"\n' "$read_token"
-                sed '/^token:/d' monitoring.yaml
-              } | go run ./cmd/monitoring.go --tag "$TARGET" --config /dev/stdin
+              config=$(sed '/^token:/d' monitoring.yaml)
+              go run ./cmd/monitoring.go --tag "$TARGET" --config /dev/stdin <<CONFIG
+              token: "$read_token"
+              $config
+              CONFIG
               unset read_token
 
               git add "monitor-snapshot/$TARGET"
