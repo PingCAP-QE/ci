@@ -123,9 +123,6 @@ spec:
             resources:
               requests:
                 storage: $(tt.params.source-ws-size)
-      - name: git-credentials
-        secret:
-          secretName: github-pat-secret
   - apiVersion: tekton.dev/v1
     kind: PipelineRun
     metadata:
@@ -198,6 +195,3 @@ spec:
             resources:
               requests:
                 storage: $(tt.params.source-ws-size)
-      - name: git-credentials
-        secret:
-          secretName: github-pat-secret

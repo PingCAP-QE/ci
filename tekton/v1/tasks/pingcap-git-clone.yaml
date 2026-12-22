@@ -18,21 +18,6 @@ spec:
   workspaces:
     - name: output
       description: The git repo will be cloned onto the volume backing this Workspace.
-    - name: ssh-directory
-      optional: true
-      description: |
-        A .ssh directory with private key, known_hosts, config, etc. Copied to
-        the user's home before git commands are executed. Used to authenticate
-        with the git remote when performing the clone. Binding a Secret to this
-        Workspace is strongly recommended over other volume types.
-    - name: basic-auth
-      optional: true
-      description: |
-        A Workspace containing a .gitconfig and .git-credentials file. These
-        will be copied to the user's home before any git commands are run. Any
-        other files in this Workspace are ignored. It is strongly recommended
-        to use ssh-directory over basic-auth whenever possible and to bind a
-        Secret to this Workspace over other volume types.
     - name: ssl-ca-directory
       optional: true
       description: |
@@ -139,13 +124,6 @@ spec:
       description: Subdirectory inside the `output` Workspace to clone the external repo into. Defaults to the external repo name.
       type: string
       default: ""
-    - name: git-auth-app
-      description: >-
-        Authenticate git with GitHub App installation tokens minted by the
-        in-cluster token broker. Set to "false" to fall back to
-        workspace-provided credentials only.
-      type: string
-      default: "true"
     - name: git-auth-broker-url
       description: Base URL of the in-cluster token broker.
       type: string
@@ -171,14 +149,9 @@ spec:
     - name: git-auth-mode
       description: >-
         Credential source used by the checkout: app (installation token), gsa
-        (delegated source credential), unused (no authentication was requested) or
-        disabled (git-auth-app=false).
+        (delegated source credential), or unused (no authentication was requested).
   steps:
     - name: setup-git-auth
-      when:
-        - input: "$(params.git-auth-app)"
-          operator: in
-          values: ["true"]
       ref:
         name: setup-git-auth
       params:
@@ -225,18 +198,8 @@ spec:
           value: "$(params.userHome)"
         - name: PARAM_GIT_INSTEAD_OF
           value: "$(params.gitInsteadOf)"
-        - name: PARAM_GIT_AUTH_APP
-          value: "$(params.git-auth-app)"
         - name: WORKSPACE_OUTPUT_PATH
           value: "$(workspaces.output.path)"
-        - name: WORKSPACE_SSH_DIRECTORY_BOUND
-          value: "$(workspaces.ssh-directory.bound)"
-        - name: WORKSPACE_SSH_DIRECTORY_PATH
-          value: "$(workspaces.ssh-directory.path)"
-        - name: WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND
-          value: "$(workspaces.basic-auth.bound)"
-        - name: WORKSPACE_BASIC_AUTH_DIRECTORY_PATH
-          value: "$(workspaces.basic-auth.path)"
         - name: WORKSPACE_SSL_CA_DIRECTORY_BOUND
           value: "$(workspaces.ssl-ca-directory.bound)"
         - name: WORKSPACE_SSL_CA_DIRECTORY_PATH
@@ -251,25 +214,7 @@ spec:
           set -x
         fi
 
-        if [ "${WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND}" = "true" ] ; then
-          cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.git-credentials" "${PARAM_USER_HOME}/.git-credentials"
-          cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.gitconfig" "${PARAM_USER_HOME}/.gitconfig"
-          chmod 400 "${PARAM_USER_HOME}/.git-credentials"
-          chmod 400 "${PARAM_USER_HOME}/.gitconfig"
-        fi
-
-        # The setup-git-auth step installed a broker-backed credential helper in
-        # the shared home; append it after any workspace credentials so both
-        # helpers stay available and the broker is tried first.
-        if [ -f "${PARAM_USER_HOME}/.git-auth/gitconfig.fragment" ] ; then
-          cat "${PARAM_USER_HOME}/.git-auth/gitconfig.fragment" >> "${PARAM_USER_HOME}/.gitconfig"
-        fi
-
-        if [ "${WORKSPACE_SSH_DIRECTORY_BOUND}" = "true" ] ; then
-          cp -R "${WORKSPACE_SSH_DIRECTORY_PATH}" "${PARAM_USER_HOME}"/.ssh
-          chmod 700 "${PARAM_USER_HOME}"/.ssh
-          chmod -R 400 "${PARAM_USER_HOME}"/.ssh/*
-        fi
+        cat "${PARAM_USER_HOME}/.git-auth/gitconfig.fragment" >> "${PARAM_USER_HOME}/.gitconfig"
 
         if [ "${WORKSPACE_SSL_CA_DIRECTORY_BOUND}" = "true" ] ; then
            export GIT_SSL_CAPATH="${WORKSPACE_SSL_CA_DIRECTORY_PATH}"
@@ -325,9 +270,7 @@ spec:
 
         # Audit which credential source the checkout used. An empty state file
         # means git never asked for credentials (public repository).
-        if [ "${PARAM_GIT_AUTH_APP}" != "true" ] ; then
-          printf "%s" "disabled" > "$(results.git-auth-mode.path)"
-        elif [ -s "${PARAM_USER_HOME}/.git-auth/source" ] ; then
+        if [ -s "${PARAM_USER_HOME}/.git-auth/source" ] ; then
           printf "%s" "$(cat "${PARAM_USER_HOME}/.git-auth/source")" > "$(results.git-auth-mode.path)"
         else
           printf "%s" "unused" > "$(results.git-auth-mode.path)"
@@ -535,14 +478,6 @@ spec:
           value: "$(params.external-subdirectory)"
         - name: WORKSPACE_OUTPUT_PATH
           value: "$(workspaces.output.path)"
-        - name: WORKSPACE_SSH_DIRECTORY_BOUND
-          value: "$(workspaces.ssh-directory.bound)"
-        - name: WORKSPACE_SSH_DIRECTORY_PATH
-          value: "$(workspaces.ssh-directory.path)"
-        - name: WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND
-          value: "$(workspaces.basic-auth.bound)"
-        - name: WORKSPACE_BASIC_AUTH_DIRECTORY_PATH
-          value: "$(workspaces.basic-auth.path)"
         - name: WORKSPACE_SSL_CA_DIRECTORY_BOUND
           value: "$(workspaces.ssl-ca-directory.bound)"
         - name: WORKSPACE_SSL_CA_DIRECTORY_PATH
@@ -565,25 +500,7 @@ spec:
           set -x
         fi
 
-        if [ "${WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND}" = "true" ] ; then
-          cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.git-credentials" "${PARAM_USER_HOME}/.git-credentials"
-          cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.gitconfig" "${PARAM_USER_HOME}/.gitconfig"
-          chmod 400 "${PARAM_USER_HOME}/.git-credentials"
-          chmod 400 "${PARAM_USER_HOME}/.gitconfig"
-        fi
-
-        # The setup-git-auth step installed a broker-backed credential helper in
-        # the shared home; append it after any workspace credentials so both
-        # helpers stay available and the broker is tried first.
-        if [ -f "${PARAM_USER_HOME}/.git-auth/gitconfig.fragment" ] ; then
-          cat "${PARAM_USER_HOME}/.git-auth/gitconfig.fragment" >> "${PARAM_USER_HOME}/.gitconfig"
-        fi
-
-        if [ "${WORKSPACE_SSH_DIRECTORY_BOUND}" = "true" ] ; then
-          cp -R "${WORKSPACE_SSH_DIRECTORY_PATH}" "${PARAM_USER_HOME}"/.ssh
-          chmod 700 "${PARAM_USER_HOME}"/.ssh
-          chmod -R 400 "${PARAM_USER_HOME}"/.ssh/*
-        fi
+        cat "${PARAM_USER_HOME}/.git-auth/gitconfig.fragment" >> "${PARAM_USER_HOME}/.gitconfig"
 
         if [ "${WORKSPACE_SSL_CA_DIRECTORY_BOUND}" = "true" ] ; then
            export GIT_SSL_CAPATH="${WORKSPACE_SSL_CA_DIRECTORY_PATH}"

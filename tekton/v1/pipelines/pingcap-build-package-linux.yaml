@@ -69,18 +69,12 @@ spec:
       description: Fetch the external enterprise-plugin repo during checkout.
       type: string
       default: "false"
-    - name: git-auth-app
-      description: >-
-        Authenticate git with GitHub App installation tokens from the in-cluster
-        token broker. Set to "false" to fall back to the previous credentials.
-      type: string
-      default: "true"
     - name: git-auth-broker-url
       description: Base URL of the in-cluster token broker.
       type: string
   results:
     - name: git-auth-mode
-      description: Credential source used by checkout (app, gsa, unused or disabled).
+      description: Credential source used by checkout (app, gsa, or unused).
       value: "$(tasks.checkout.results.git-auth-mode)"
     - name: pushed-binaries
       description: pushed binaries.
@@ -89,8 +83,6 @@ spec:
       description: pushed single images.
       value: "$(tasks.build-images.results.pushed)"
   workspaces:
-    - name: git-credentials
-      optional: true
     - name: source
       description: The workspace where the git repo will be cloned.
     - name: cargo-home
@@ -123,8 +115,6 @@ spec:
           value: $(params.fetch-external)
         - name: external-git-ref
           value: $(params.external-git-ref)
-        - name: git-auth-app
-          value: $(params.git-auth-app)
         - name: git-auth-broker-url
           value: $(params.git-auth-broker-url)
       workspaces:
@@ -190,13 +180,9 @@ spec:
           value: /workspace/source/.tibuild-release
         - name: registry
           value: "$(params.registry)"
-        - name: git-auth-app
-          value: "$(params.git-auth-app)"
         - name: git-auth-broker-url
           value: "$(params.git-auth-broker-url)"
       workspaces:
-        - name: git-credentials
-          workspace: git-credentials
         - name: source
           workspace: source
         - name: cargo-home
