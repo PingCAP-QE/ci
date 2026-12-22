@@ -138,7 +138,7 @@ pipeline {
                         steps {
                             dir(REFS.repo) {
                                 unstash name: WORKSPACE_STASH_NAME
-                                script { kafkaIntegration.waitForConnect() }
+                                script { cdc.waitForKafkaConnect() }
                                 sh label: "${TEST_GROUP}", script: """
                                     rm -rf /tmp/tidb_cdc_test && mkdir -p /tmp/tidb_cdc_test
                                     chmod +x ./tests/integration_tests/run_group.sh
@@ -148,7 +148,7 @@ pipeline {
                         }
                         post {
                             failure {
-                                script { kafkaIntegration.archiveSidecarLogs(env.TEST_GROUP) }
+                                script { cdc.archiveKafkaContainerLogs(env.TEST_GROUP) }
                                 sh label: 'collect logs', script: """
                                     if [ -d /tmp/tidb_cdc_test ]; then
                                         find /tmp/tidb_cdc_test -type f -name '*.log' -print0 |

@@ -124,7 +124,7 @@ pipeline {
                                     ./bin/tikv-server -V
                                     ./bin/tiflash --version
                                 '''
-                                script { kafkaIntegration.waitForConnect() }
+                                script { cdc.waitForKafkaConnect() }
                                 sh label: "${TEST_GROUP}", script: """
                                     ./tests/integration_tests/run_heavy_it_in_ci.sh kafka ${TEST_GROUP}
                                 """
@@ -132,7 +132,7 @@ pipeline {
                         }
                         post {
                             failure {
-                                script { kafkaIntegration.archiveSidecarLogs(env.TEST_GROUP) }
+                                script { cdc.archiveKafkaContainerLogs(env.TEST_GROUP) }
                                 sh label: 'collect logs', script: """
                                     if [ -d /tmp/tidb_cdc_test ]; then
                                         find /tmp/tidb_cdc_test -type f -name '*.log' -print0 |

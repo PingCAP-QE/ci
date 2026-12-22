@@ -32,7 +32,7 @@ test "$(wc -l < attempts)" -gt "$LAST_FAILURE"
                     def output = process.inputStream.text
                     assert process.waitFor() == testCase.exitCode : output
                 })
-                pipeline.waitForConnect()
+                pipeline.waitForKafkaConnect()
                 assert new File(dir, 'attempts').readLines().size() == testCase.expectedAttempts : testCase
             } finally {
                 dir.deleteDir()
@@ -66,7 +66,7 @@ test "$(wc -l < attempts)" -gt "$LAST_FAILURE"
                 writeFile: { Map args -> written[args.file.toString()] = args.text },
                 archiveArtifacts: { Map args -> archived << args.artifacts.toString() },
             )
-            pipeline.archiveSidecarLogs('G13')
+            pipeline.archiveKafkaContainerLogs('G13')
             assert requested == ['kafka', 'connect']
             def available = requested - unavailable
             assert written == available.collectEntries { [("${it}-G13.log".toString()): "${it} log".toString()] }
@@ -75,7 +75,7 @@ test "$(wc -l < attempts)" -gt "$LAST_FAILURE"
     }
 
     private static Script loadScript(Map steps) {
-        new GroovyShell(new Binding(steps)).parse(new File('libraries/tipipeline/vars/kafkaIntegration.groovy'))
+        new GroovyShell(new Binding(steps)).parse(new File('libraries/tipipeline/vars/cdc.groovy'))
     }
 }
 
