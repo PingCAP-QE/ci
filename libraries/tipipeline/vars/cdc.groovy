@@ -34,40 +34,39 @@ def prepareIntegrationTestOAuth2ServerBinariesWithCacheLock(refs, cacheType = 'b
     }
 }
 
-def prepareIntegrationTestPulsarConsumerBinariesWithCacheLock(refs, cacheType = 'binary') {
-    prepareConsumerBinary(refs, cacheType, 'cdc_pulsar_consumer', true)
+// ============================================================
+// Integration test consumer selection
+// ============================================================
+
+def prepareIntegrationTestPulsarConsumerBinariesWithCacheLock(refs, cacheType = 'binary', boolean useLegacyConsumer = false) {
+    prepareConsumerBinary(refs, cacheType, 'cdc_pulsar_consumer', true, useLegacyConsumer)
 }
 
-def prepareIntegrationTestKafkaConsumerBinariesWithCacheLock(refs, cacheType = 'binary') {
-    prepareConsumerBinary(refs, cacheType, 'cdc_kafka_consumer', false)
+def prepareIntegrationTestKafkaConsumerBinariesWithCacheLock(refs, cacheType = 'binary', boolean useLegacyConsumer = false) {
+    prepareConsumerBinary(refs, cacheType, 'cdc_kafka_consumer', false, useLegacyConsumer)
 }
 
-def prepareIntegrationTestStorageConsumerBinariesWithCacheLock(refs, cacheType = 'binary') {
-    prepareConsumerBinary(refs, cacheType, 'cdc_storage_consumer', false)
+def prepareIntegrationTestStorageConsumerBinariesWithCacheLock(refs, cacheType = 'binary', boolean useLegacyConsumer = false) {
+    prepareConsumerBinary(refs, cacheType, 'cdc_storage_consumer', false, useLegacyConsumer)
 }
 
-// Resolve one consumer binary into ./bin, picking the source that keeps the
-// build both correct and cheap:
-//   * a branch that defines a `consumer:` target builds from its own tree;
-//   * a legacy pingcap/ticdc branch (release-8.5, release-nextgen-*, hotfix
-//     branches) has no `consumer:` target and reuses the unified consumer built
-//     from master, exposed under the legacy name its tests invoke;
-//   * any other repository (pingcap/tiflow) keeps building its legacy target.
-private void prepareConsumerBinary(refs, cacheType, legacyBinaryName, boolean includeOAuth2) {
-    if (hasConsumerTarget()) {
+// The release-8.5 jobs select the standalone targets even when a unified consumer is available.
+private void prepareConsumerBinary(refs, cacheType, legacyBinaryName, boolean includeOAuth2, boolean useLegacyConsumer) {
+    if (!useLegacyConsumer && hasConsumerTarget()) {
         echo "🧪 building cdc_consumer from the checked-out branch (Makefile has a consumer: target)"
         prepareIntegrationTestConsumerBinariesWithCacheLock(refs, cacheType)
         prepareOAuth2ServerIfNeeded(refs, cacheType, includeOAuth2)
         return
     }
-    if (isPingcapTicdc(refs)) {
+    if (!useLegacyConsumer && isPingcapTicdc(refs)) {
         echo "🧪 reusing the master cdc_consumer as ${legacyBinaryName} (no consumer: target on this branch)"
         prepareConsumerBinaryFromMasterImage(cacheType)
         prepareOAuth2ServerIfNeeded(refs, cacheType, includeOAuth2)
         sh "cp -f ./bin/cdc_consumer ./bin/${legacyBinaryName}"
         return
     }
-    echo "🧪 building ${legacyBinaryName} from the checked-out branch"
+    final reason = useLegacyConsumer ? 'job selects the standalone consumer' : 'repository uses standalone consumers'
+    echo "🧪 building ${legacyBinaryName} from the checked-out branch (${reason})"
     prepareLegacyConsumerBinary(refs, cacheType, legacyBinaryName, includeOAuth2)
 }
 
@@ -80,7 +79,7 @@ private void prepareOAuth2ServerIfNeeded(refs, cacheType, boolean includeOAuth2)
 private void prepareLegacyConsumerBinary(refs, cacheType, legacyBinaryName, boolean includeOAuth2) {
     final legacyTarget = legacyBinaryName.replaceFirst('^cdc_', '')
     final cacheSubKey = 'it-' + legacyTarget.replace('_', '-')
-    final includes = includeOAuth2 ? "${legacyBinaryName},oauth2_server" : legacyBinaryName
+    final includes = includeOAuth2 ? "${legacyBinaryName},oauth2-server" : legacyBinaryName
     final cacheKey = prow.getCacheKey(cacheType, refs, cacheSubKey)
     lock(cacheKey) {
         cache(path: "./bin", includes: includes, key: cacheKey) {
@@ -92,8 +91,8 @@ private void prepareLegacyConsumerBinary(refs, cacheType, legacyBinaryName, bool
     }
 }
 
-// Fetch the unified consumer built from `pingcap/ticdc` master, so legacy
-// branches never compile or maintain a consumer of their own. `master_linux_amd64`
+// Fetch the unified consumer built from `pingcap/ticdc` master for jobs that
+// use it as a fallback. `master_linux_amd64`
 // floats with every master build, which is the intent: legacy branches always
 // test against the newest consumer. Because of that the cache is keyed by the
 // resolved image digest, so a new image always misses while an unchanged one is

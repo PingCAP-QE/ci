@@ -9,6 +9,9 @@ global_definitions:
     decorate: false # need add this.
     labels:
       master: "1"
+  latest_branches: &latest_branches
+    - ^master$
+    - ^feature/.+
 
 # struct ref: https://pkg.go.dev/sigs.k8s.io/prow/pkg/config#Presubmit
 presubmits:
@@ -44,7 +47,7 @@ presubmits:
       context: pull-cdc-kafka-integration-light
       trigger: "(?m)^/test (?:.*? )?(pull-cdc-kafka-integration-light|light|kafka|all)(?: .*?)?$"
       rerun_command: "/test pull-cdc-kafka-integration-light"
-      branches: *branches
+      branches: *latest_branches
 
     - <<: *jenkins_job
       name: pingcap/ticdc/pull_cdc_kafka_integration_heavy
@@ -55,7 +58,7 @@ presubmits:
       context: pull-cdc-kafka-integration-heavy
       trigger: "(?m)^/test (?:.*? )?(pull-cdc-kafka-integration-heavy|heavy|kafka|all)(?: .*?)?$"
       rerun_command: "/test pull-cdc-kafka-integration-heavy"
-      branches: *branches
+      branches: *latest_branches
 
     - <<: *jenkins_job
       name: pingcap/ticdc/pull_cdc_pulsar_integration_light
@@ -67,7 +70,7 @@ presubmits:
       optional: true # TODO: change this after the job is ready
       trigger: "(?m)^/test (?:.*? )?(pull-cdc-pulsar-integration-light|light|pulsar|all)(?: .*?)?$"
       rerun_command: "/test pull-cdc-pulsar-integration-light"
-      branches: *branches
+      branches: *latest_branches
 
     - <<: *jenkins_job
       name: pingcap/ticdc/pull_cdc_pulsar_integration_heavy
@@ -79,7 +82,7 @@ presubmits:
       optional: true
       trigger: "(?m)^/test (?:.*? )?(pull-cdc-pulsar-integration-heavy|pulsar|heavy|all)(?: .*?)?$"
       rerun_command: "/test pull-cdc-pulsar-integration-heavy"
-      branches: *branches
+      branches: *latest_branches
 
     - <<: *jenkins_job
       name: pingcap/ticdc/pull_cdc_storage_integration_light
@@ -90,7 +93,7 @@ presubmits:
       context: pull-cdc-storage-integration-light
       trigger: "(?m)^/test (?:.*? )?(pull-cdc-storage-integration-light|light|storage|all)(?: .*?)?$"
       rerun_command: "/test pull-cdc-storage-integration-light"
-      branches: *branches
+      branches: *latest_branches
 
     - <<: *jenkins_job
       name: pingcap/ticdc/pull_cdc_storage_integration_heavy
@@ -101,7 +104,7 @@ presubmits:
       context: pull-cdc-storage-integration-heavy
       trigger: "(?m)^/test (?:.*? )?(pull-cdc-storage-integration-heavy|heavy|storage|all)(?: .*?)?$"
       rerun_command: "/test pull-cdc-storage-integration-heavy"
-      branches: *branches
+      branches: *latest_branches
 
     - <<: *jenkins_job
       name: pingcap/ticdc/pull_cdc_mysql_integration_light_v7_5

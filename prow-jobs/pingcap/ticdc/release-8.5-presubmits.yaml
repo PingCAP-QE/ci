@@ -1,0 +1,60 @@
+global_definitions:
+  branches: &branches
+    - ^release-8\.5(\.\d+)?(-\d+)?(-v[\.\d]+)?(-\d+)?$
+  jenkins_job: &jenkins_job
+    agent: jenkins
+    decorate: false
+    labels:
+      master: "0"
+
+presubmits:
+  pingcap/ticdc:
+    - <<: *jenkins_job
+      name: pingcap/ticdc/release-8.5/pull_cdc_kafka_integration_light
+      run_before_merge: true
+      context: pull-cdc-kafka-integration-light
+      trigger: "(?m)^/test (?:.*? )?(pull-cdc-kafka-integration-light|light|kafka|all)(?: .*?)?$"
+      rerun_command: "/test pull-cdc-kafka-integration-light"
+      branches: *branches
+
+    - <<: *jenkins_job
+      name: pingcap/ticdc/release-8.5/pull_cdc_kafka_integration_heavy
+      run_before_merge: true
+      context: pull-cdc-kafka-integration-heavy
+      trigger: "(?m)^/test (?:.*? )?(pull-cdc-kafka-integration-heavy|heavy|kafka|all)(?: .*?)?$"
+      rerun_command: "/test pull-cdc-kafka-integration-heavy"
+      branches: *branches
+
+    - <<: *jenkins_job
+      name: pingcap/ticdc/release-8.5/pull_cdc_pulsar_integration_light
+      run_before_merge: true
+      context: pull-cdc-pulsar-integration-light
+      optional: true # TODO: change this after the job is ready
+      trigger: "(?m)^/test (?:.*? )?(pull-cdc-pulsar-integration-light|light|pulsar|all)(?: .*?)?$"
+      rerun_command: "/test pull-cdc-pulsar-integration-light"
+      branches: *branches
+
+    - <<: *jenkins_job
+      name: pingcap/ticdc/release-8.5/pull_cdc_pulsar_integration_heavy
+      run_before_merge: true
+      context: pull-cdc-pulsar-integration-heavy
+      optional: true
+      trigger: "(?m)^/test (?:.*? )?(pull-cdc-pulsar-integration-heavy|pulsar|heavy|all)(?: .*?)?$"
+      rerun_command: "/test pull-cdc-pulsar-integration-heavy"
+      branches: *branches
+
+    - <<: *jenkins_job
+      name: pingcap/ticdc/release-8.5/pull_cdc_storage_integration_light
+      run_before_merge: true
+      context: pull-cdc-storage-integration-light
+      trigger: "(?m)^/test (?:.*? )?(pull-cdc-storage-integration-light|light|storage|all)(?: .*?)?$"
+      rerun_command: "/test pull-cdc-storage-integration-light"
+      branches: *branches
+
+    - <<: *jenkins_job
+      name: pingcap/ticdc/release-8.5/pull_cdc_storage_integration_heavy
+      run_before_merge: true
+      context: pull-cdc-storage-integration-heavy
+      trigger: "(?m)^/test (?:.*? )?(pull-cdc-storage-integration-heavy|heavy|storage|all)(?: .*?)?$"
+      rerun_command: "/test pull-cdc-storage-integration-heavy"
+      branches: *branches
