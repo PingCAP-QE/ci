@@ -425,9 +425,14 @@ enforce_pod_policy() {
     fi
 
     vlog "checking pod policy for ${#rel_paths[@]} template(s) under ${dir}"
+    # A PR-authored template is not a reviewed main template. Do not carry
+    # the production reader grant into Replay.
+    awk -F '\t' '$1 != "serviceAccount" || $3 != "github-reader"' \
+        "${policy_dir}/pod-privilege-policy-allowlist.txt" > "${policy_dir}/replay-allowlist.txt" ||
+        fatal "cannot prepare replay policy"
     local policy_rc=0
     bash "${policy_dir}/verify-pod-privilege-policy.sh" \
-        --allowlist "${policy_dir}/pod-privilege-policy-allowlist.txt" "${rel_paths[@]}" || policy_rc=1
+        --allowlist "${policy_dir}/replay-allowlist.txt" "${rel_paths[@]}" || policy_rc=1
     if [[ "${policy_rc}" -eq 0 ]]; then
         sh "${policy_dir}/verify-k8s-pod-yaml.sh" "${rel_paths[@]}" || policy_rc=1
     fi
