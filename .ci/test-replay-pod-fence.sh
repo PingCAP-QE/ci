@@ -100,9 +100,7 @@ expect_allowed "sibling pod template is checked and allowed" "$(job_dir example/
 reader_dir="$(job_dir pingcap/tidb reader)"
 mkdir -p "$reader_dir"
 sed "s|$(job_dir example/repo plain)|$reader_dir|g" "$(job_dir example/repo plain)/Jenkinsfile" > "$reader_dir/Jenkinsfile"
-unprivileged_pod | sed 's/^spec:$/metadata:\
-  annotations: {ci.pingcap.net\/sa-token-containers: runner}\
-spec:\
+unprivileged_pod | sed 's/^spec:$/spec:\
   serviceAccountName: github-reader/' > "$reader_dir/pod.yaml"
 expect_refused "reader templates require reviewed main" "$reader_dir/Jenkinsfile" "serviceAccount.*github-reader"
 
