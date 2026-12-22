@@ -158,6 +158,15 @@ append_forbidden_pingcap_host_reasons() {
     local host
     local lower_host
 
+    # A YAML key or jq annotation lookup is not a network destination.
+    # Keep scanning the value and the rest of the expression for forbidden hosts.
+    local key='ci\.pingcap\.net/sa-token-containers'
+    local yaml_key="^[[:space:]]*${key}:[[:space:]]"
+    local jq_key="^[[:space:]]*\\(?\\.metadata\\.annotations\\[\\\"${key}\\\"\\]"
+    if [[ "$content" =~ $yaml_key || "$content" =~ $jq_key ]]; then
+        content="${content:${#BASH_REMATCH[0]}}"
+    fi
+
     while IFS= read -r host; do
         [[ -n "$host" ]] || continue
         lower_host="${host,,}"
