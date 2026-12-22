@@ -1,6 +1,10 @@
 apiVersion: v1
 kind: Pod
+metadata:
+  annotations:
+    ci.pingcap.net/sa-token-containers: golang
 spec:
+  serviceAccountName: github-reader
   securityContext:
     fsGroup: 1000
   containers:
