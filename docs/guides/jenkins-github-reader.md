@@ -33,6 +33,16 @@ Run `bash .ci/test-jenkins-reader.sh` and
 Coordinate changes with the
 [admission policies](https://github.com/PingCAP-QE/ee-ops/tree/main/apps/tencentcloud/jenkins/post/_base/github-reader).
 
+### Private main repositories
+
+In pingcap-inc, TiDB release-8.5 and enterprise-extensions use `golang`.
+The BR, check2 and MySQL matrices unstash into ordinary `pod-test.yaml`
+agents. Keep their images in sync with the corresponding main templates.
+Both tiflash-scripts jobs run in jenkins-tiflow. Use the UID 1000
+`checkout` container for Git, leaving the CentOS runner and inbound
+agent without a reader mount. Verify read issuance for the private main
+repository and confirm the test agents have no broker-token volume.
+
 ### TiDB MySQL matrix jobs
 
 For latest and release-7.5 `ghpr_mysql_test` and latest

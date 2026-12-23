@@ -7,6 +7,8 @@
 # Entries whose review date has passed must be re-justified (with usage
 # evidence) or removed.
 
+^jenkins/jobs/pingcap-inc/tidb/release-8\.5/pull_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing MySQL 4Gi request and 6Gi limit during reader isolation
+^jenkins/jobs/pingcap-inc/tiflash-scripts/latest/pull_regression_test/pod\.yaml$	runner	2027-05-31	Retain the regression runner 16Gi request and 24Gi limit during checkout migration
 # TiCDC next_gen kafka integration tests run third-party sidecars with requests
 # only and intentionally no limits: canal-adapter OOMs when capped
 # (PingCAP-QE/ci#1893), and mysql/connect have no per-container usage metrics
