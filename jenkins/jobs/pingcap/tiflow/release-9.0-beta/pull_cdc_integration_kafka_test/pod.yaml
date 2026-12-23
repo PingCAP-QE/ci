@@ -147,8 +147,16 @@ spec:
           cpu: 200m
           memory: 4Gi
   volumes:
-    - emptyDir: {}
-      name: volume-0
+    - name: volume-0
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes:
+              - ReadWriteOnce
+            storageClassName: ci-rwo
+            resources:
+              requests:
+                storage: 100Gi
   affinity:
     nodeAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:
