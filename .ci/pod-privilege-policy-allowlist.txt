@@ -87,7 +87,7 @@ runAsUser	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	verify-kustomization	2027
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-smtp	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
+secret	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay-credentials	2027-05-31	Six controller fields for pull-replay-jenkins-pipelines only, enforced by Kyverno
 secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
@@ -98,6 +98,7 @@ secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-3
 secret	^prow\-jobs/pingcap\-inc/ticdc/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 secret	^prow\-jobs/pingcap\-inc/tiflow/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 secret	^prow\-jobs/pingcap/tiflash/latest\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
+serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay	2027-05-31	Kyverno restricts this unprivileged identity to the controller-created Jenkins replay presubmit
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	pod-yaml-reader	2027-05-31	pod-yaml presubmit resolves images with crane as a reader of exactly four Artifact Registry repositories; standing identity grant, not debt
 serviceAccount	^prow\-jobs/pingcap/tidb\-operator/latest\-presubmits\.yaml$	ti-operator-ready-for-review	2027-05-31	`gh pr ready` mints one pingcap/tidb-operator pull_requests:write token from the broker; no RBAC is bound to this SA
 serviceAccount	^prow-jobs/pingcap/tidb/common-postsubmits\.yaml$	prow-owners-tidb	2027-05-31	sync-owners-to-release-branches broker writer for pingcap/tidb, no Kubernetes RBAC
