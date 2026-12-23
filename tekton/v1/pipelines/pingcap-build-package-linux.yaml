@@ -234,6 +234,9 @@ spec:
         - input: $(tasks.build-images.results.pushed-binaries)
           operator: notin
           values: ["{}", '"{}"']
+        - input: $(params.profile)
+          operator: in
+          values: [release]
         - input: $(params.component)
           operator: notin
           values: [tidb-cse, pd-cse, tidb-operator-cse, cassandra-on-mysql, qdrant-on-tidb]
@@ -254,9 +257,8 @@ spec:
         - input: "$(params.publisher-url)"
           operator: notin
           values: ["false", ""]
-        - input: $(tasks.build-images.results.pushed)
-          operator: notin
-          values: ["{}", '"{}"']
+        - cel: >-
+            '$(tasks.build-images.results.pushed)'.contains('multi_arch_tags:')
       taskRef:
         name: pingcap-deliver-images
       runAfter:

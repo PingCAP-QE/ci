@@ -1105,7 +1105,10 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
           name: string;
           taskRef: { name: string };
           params: Param[];
-          when?: { input: string; operator: string; values: string[] }[];
+          when?: (
+            | { input: string; operator: string; values: string[] }
+            | { cel: string }
+          )[];
         }[];
       };
     }
@@ -1167,14 +1170,29 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
       }]);
     }
     if (task.name.startsWith("deliver-")) {
-      assert(task.when?.[1].input.startsWith("$(tasks.build-images.results."));
-
       assertEquals(task.when?.[0], {
         input: "$(params.publisher-url)",
         operator: "notin",
         values: ["false", ""],
       });
-      assertEquals(task.when?.length, task.name === "deliver-binaries" ? 3 : 2);
+      if (task.name === "deliver-binaries") {
+        assertEquals(task.when?.[1], {
+          input: "$(tasks.build-images.results.pushed-binaries)",
+          operator: "notin",
+          values: ["{}", '"{}"'],
+        });
+        assertEquals(task.when?.[2], {
+          input: "$(params.profile)",
+          operator: "in",
+          values: ["release"],
+        });
+      } else {
+        assertEquals(task.when?.[1], {
+          cel:
+            "'$(tasks.build-images.results.pushed)'.contains('multi_arch_tags:')",
+        });
+      }
+      assertEquals(task.when?.length, task.name === "deliver-binaries" ? 4 : 2);
     }
   }
 });
@@ -1191,12 +1209,14 @@ Deno.test("Serverless skips the binary delivery task for all registries", async 
   const delivery = pipeline.spec.tasks.find((task) =>
     task.name === "deliver-binaries"
   )!;
-  const matches = (component: string, pushed: string) =>
+  const matches = (component: string, pushed: string, profile = "release") =>
     delivery.when!.every((condition) => {
       const input = condition.input
         .replace("$(params.component)", component)
+        .replace("$(params.profile)", profile)
         .replace("$(params.publisher-url)", "http://publisher")
         .replace("$(tasks.build-images.results.pushed-binaries)", pushed);
+      if (condition.operator === "in") return condition.values.includes(input);
       assertEquals(condition.operator, "notin");
       return !condition.values.includes(input);
     });
@@ -1219,6 +1239,15 @@ Deno.test("Serverless skips the binary delivery task for all registries", async 
       );
       assertFalse(matches(component, "{}"));
       assertFalse(matches(component, '"{}"'));
+      for (const profile of ["dev", "failpoint", ""]) {
+        assertFalse(
+          matches(
+            component,
+            "oci:\n  repo: test/package\n  tag: v8.5.3_linux_amd64",
+            profile,
+          ),
+        );
+      }
     });
   }
 });

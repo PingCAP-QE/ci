@@ -87,7 +87,9 @@ spec:
         - input: $(tasks.build-binaries.results.pushed)
           operator: notin
           values: ["{}", '"{}"']
-        # Dev-builds have no publisher-url; skip the delivery step entirely.
+        - input: $(params.profile)
+          operator: in
+          values: [release]
         - input: "$(params.publisher-url)"
           operator: notin
           values: [""]
