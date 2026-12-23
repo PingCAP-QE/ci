@@ -37,7 +37,7 @@ Options:
                            Default: .ci/replay-library-jobs.txt
   --dump-script <path>     Write the script that would be submitted (after pod
                            yaml inlining and library pinning) to <path>.
-  --base-sha <sha>         Base SHA for --auto-changed.
+  --base-sha <sha>         Base branch SHA for --auto-changed (diff from the merge base).
   --head-sha <sha>         Head SHA for --auto-changed.
   --jenkins-url <url>      Jenkins root URL. Default: $JENKINS_URL or https://prow.tidb.net/jenkins.
   --route-by-prow-master  Select Jenkins URL and credentials per job from its Prow labels.master.
@@ -677,15 +677,17 @@ resolve_replay_revisions() {
 
     if [[ -z "$base_sha" || -z "$head_sha" ]]; then
         if git rev-parse --verify -q origin/main >/dev/null 2>&1; then
-            base_sha="$(git merge-base origin/main HEAD)"
-            head_sha="$(git rev-parse HEAD)"
+            base_sha=origin/main
         else
             base_sha="$(git rev-parse HEAD~1)"
-            head_sha="$(git rev-parse HEAD)"
         fi
+        head_sha="$(git rev-parse HEAD)"
     fi
 
-    printf '%s %s\n' "$base_sha" "$head_sha"
+    local merge_base
+    merge_base="$(git merge-base "$base_sha" "$head_sha")" ||
+        fatal "cannot find a merge base for ${base_sha} and ${head_sha}; fetch the shared history"
+    printf '%s %s\n' "$merge_base" "$head_sha"
 }
 
 # Shared libraries changed between two revisions, as `<name>=<ref>` pins.
@@ -1446,7 +1448,9 @@ run_main_flow() {
     local head_sha=""
 
     if [[ "$AUTO_CHANGED" == "true" ]]; then
-        read -r base_sha head_sha <<<"$(resolve_replay_revisions)"
+        local revisions
+        revisions="$(resolve_replay_revisions)" || return 1
+        read -r base_sha head_sha <<<"$revisions"
 
         # A library change carries no pipeline script, so it is pinned and
         # replayed through the jobs listed for it. Resolved before the
