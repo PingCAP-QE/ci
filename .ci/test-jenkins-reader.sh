@@ -5,13 +5,23 @@ cd "$(git rev-parse --show-toplevel)"
 git grep -lE 'github-reader|ci\.pingcap\.net/sa-token-containers' -- 'jenkins/jobs/**/*.yaml' 'jenkins/jobs/**/*.yml' |
 while IFS= read -r file; do
   [[ "$file" != */pod-test.yaml ]] || { echo "Test Pod must not use reader: $file" >&2; exit 1; }
-  yq -o=json '.' "$file" | jq -e '
+  yq -o=json '.' "$file" | jq -e --arg file "$file" '
     (.metadata.annotations["ci.pingcap.net/sa-token-containers"] | split(",")) as $names |
     .spec.serviceAccountName == "github-reader" and
     (.spec | has("automountServiceAccountToken") | not) and
     (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
+    (($file | contains("/tidb/") | not) or $names == ["golang"]) and
     ($names | length > 0 and length == (unique | length)) and
     ($names | all(. != "jnlp" and . != "utils")) and
     ($names - [.spec.containers[].name] == [])
   ' >/dev/null || { echo "Invalid reader declaration in $file" >&2; exit 1; }
+done
+
+# MySQL matrix agents consume stashes and must not reuse the checkout identity.
+for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_mysql_test; do
+  dir="jenkins/jobs/pingcap/tidb/$job"
+  yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
+  sed -n '/MySQL Tests/,$p' "$dir/Jenkinsfile" | grep -F 'withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)' >/dev/null
+  grep -Eq '^final TEST_POD_TEMPLATE_FILE = ".*/pod-test.yaml"$' "$dir/Jenkinsfile"
+  yq -e '.spec.serviceAccountName == null' "$dir/pod-test.yaml" >/dev/null
 done

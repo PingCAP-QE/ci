@@ -187,3 +187,4 @@
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	golang	2026-12-31	memory request/limit not both set (request= limit=16Gi); right-sizing pending
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	kafka	2026-12-31	memory request/limit not both set (request= limit=6Gi); right-sizing pending
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	mysql	2026-12-31	memory request/limit not both set (request=4Gi limit=); right-sizing pending
+^jenkins/jobs/pingcap/tidb/(latest|release-7\.5)/ghpr_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing 4Gi request and 6Gi limit when separating checkout from MySQL test agents
