@@ -23,7 +23,9 @@ pass() {
 }
 
 job_dir=jenkins/jobs/example/repo/latest/build
-mkdir -p "$job_dir" libraries/tipipeline/vars .ci
+other_job=jenkins/jobs/example/repo/latest/other
+mkdir -p "$job_dir" "$other_job" libraries/tipipeline/vars .ci
+printf 'pipeline {}\n' > "$other_job/Jenkinsfile"
 cat > "$job_dir/Jenkinsfile" <<'JENKINSFILE'
 @Library('tipipeline') _
 
@@ -93,6 +95,27 @@ elif ! grep -q "@Library('tipipeline')" dumped-job.groovy; then
     fail "a Jenkinsfile-only replay must keep the annotation untouched: $(cat dumped-job.groovy)"
 else
     pass "a Jenkinsfile change replays without pinning the library"
+fi
+
+# An advance on main alone must not replay a job or pin a library the PR
+# never changed. This matters when Prow supplies the current main SHA.
+git checkout -q --detach "${job_head_sha}~1"
+printf '// main-only change\npipeline {}\n' > "$other_job/Jenkinsfile"
+git add "$other_job/Jenkinsfile"
+git commit -qm 'update unrelated job on main'
+printf 'def checkoutRefs() { println "main only" }\n' > libraries/tipipeline/vars/prow.groovy
+git add libraries/tipipeline/vars/prow.groovy
+git commit -qm 'update shared library on main'
+main_sha="$(git rev-parse HEAD)"
+git checkout -q --detach "$job_head_sha"
+out="$(CI_ALLOW_UNFENCED_POD_POLICY=1 bash "$repo_root/.ci/replay-jenkins-build.sh" \
+    --auto-changed --base-sha "$main_sha" --head-sha "$job_head_sha" \
+    --dry-run --verbose 2>&1)" && rc=0 || rc=$?
+if [[ "$rc" != "0" || "$out" != *"$job_dir/Jenkinsfile"* ||
+      "$out" == *"$other_job/Jenkinsfile"* || "$out" == *"shared library changed"* ]]; then
+    fail "main-only changes must not affect replay selection or pins:\n${out}"
+else
+    pass "an advance on main does not add jobs or library pins to the PR replay"
 fi
 
 # 3. No job list for a library change is fatal, not an empty green run.
