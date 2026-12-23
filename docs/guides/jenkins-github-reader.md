@@ -35,11 +35,12 @@ Coordinate changes with the
 
 ### TiDB MySQL matrix jobs
 
-For latest and release-7.5 `ghpr_mysql_test` and latest
-`pull_mysql_test_next_gen`, only the checkout agent needs `tidb-test`.
+For latest and release-7.5 `ghpr_mysql_test`, latest
+`pull_mysql_test_next_gen` and release-8.5 `pull_mysql_test`, only the checkout agent needs `tidb-test`.
 Use `pod.yaml` for checkout and `pod-test.yaml` for the matrix agents
 that unstash the checkout. Keep their images in sync when upgrading.
-On release-7.5, `ghpr_build`, `ghpr_check` and `ghpr_unit_test` use the
+On release-8.5, `pull_unit_test` and `pull_unit_test_ddlv1` use the reader
+for private submodules in `golang`. On release-7.5, `ghpr_build`, `ghpr_check` and `ghpr_unit_test` use the
 reader for private submodules. Verify Broker issuance against the checkout
 Pod IP and check that matrix Pods retain the default SA.
 

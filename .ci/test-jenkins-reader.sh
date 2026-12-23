@@ -24,7 +24,7 @@ for job in merged_build merged_build_next_gen merged_unit_test; do
 done
 
 # MySQL matrix agents consume stashes and must not reuse the checkout identity.
-for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_mysql_test; do
+for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_mysql_test release-8.5/pull_mysql_test; do
   dir="jenkins/jobs/pingcap/tidb/$job"
   yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
   sed -n '/MySQL Tests/,$p' "$dir/Jenkinsfile" | grep -F 'withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)' >/dev/null
@@ -35,3 +35,7 @@ done
 ticse=jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen
 yq -e '.spec.serviceAccountName == "github-reader"' "$ticse/pod-main.yaml" >/dev/null
 grep -Fq "container('checkout')" "$ticse/Jenkinsfile"
+
+for job in pull_unit_test pull_unit_test_ddlv1; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tidb/release-8.5/$job/pod.yaml" >/dev/null
+done
