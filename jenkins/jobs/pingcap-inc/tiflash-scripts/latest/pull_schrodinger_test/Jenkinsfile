@@ -64,7 +64,7 @@ pipeline {
         stage('Checkout') {
             steps {
                 dir(REFS.repo) {
-                    container('jnlp') {
+                    container('checkout') {
                         script {
                             prow.checkoutRefs(REFS, credentialsId = GIT_CREDENTIALS_ID, timeout = 10)
                         }

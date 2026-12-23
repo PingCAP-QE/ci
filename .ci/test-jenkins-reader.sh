@@ -11,12 +11,29 @@ while IFS= read -r file; do
     (($file | contains("/tiflash/") | not) or $names == ["runner"]) and
     (.spec | has("automountServiceAccountToken") | not) and
     (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
-    (($file | contains("/tidb/") | not) or $names == ["golang"]) and
-    (($file | contains("/cloud-storage-engine/") | not) or $names == ["checkout"]) and
+    (($file | test("/(tidb|enterprise-extensions)/") | not) or $names == ["golang"]) and
+    (($file | test("/(cloud-storage-engine|tiflash-scripts)/") | not) or $names == ["checkout"]) and
     ($names | length > 0 and length == (unique | length)) and
     ($names | all(. != "jnlp" and . != "utils")) and
     ($names - [.spec.containers[].name] == [])
   ' >/dev/null || { echo "Invalid reader declaration in $file" >&2; exit 1; }
+done
+
+private=jenkins/jobs/pingcap-inc
+for dir in "$private"/tidb/release-8.5/pull_{br_integration_test,check,check2,integration_e2e_test,mysql_test,unit_test_ddlv1} \
+           "$private/enterprise-extensions/latest/pr_verify" "$private"/tiflash-scripts/latest/pull_{regression,schrodinger}_test; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
+done
+for job in pull_br_integration_test pull_check2 pull_mysql_test; do
+  dir="$private/tidb/release-8.5/$job"
+  grep -Fq 'withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)' "$dir/Jenkinsfile"
+  yq -e '.spec.serviceAccountName == null' "$dir/pod-test.yaml" >/dev/null
+done
+for dir in "$private"/tiflash-scripts/latest/pull_{regression,schrodinger}_test; do
+  grep -Fq "container('checkout')" "$dir/Jenkinsfile"
+  yq -o=json '.' "$dir/pod.yaml" | jq -e '
+    any(.spec.containers[]; .name == "checkout" and .securityContext.runAsUser == 1000 and
+      .securityContext.runAsGroup == 1000 and any(.env[]; .name == "HOME" and .value == "/tmp"))' >/dev/null
 done
 
 for job in merged_build merged_build_next_gen merged_unit_test; do
