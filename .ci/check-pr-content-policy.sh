@@ -10,6 +10,8 @@ readonly -a ALLOWED_PINGCAP_HOSTS=(
     "hub-zot.pingcap.net"
     "tiup.pingcap.net"
     "cla.pingcap.net"
+    # Production Jenkins controller 0, used by the anonymous pipeline linter.
+    "do.pingcap.net"
     "internal2-do.pingcap.net"
     # git-cdn behind the in-cluster gateway: the Jenkins credential helpers have
     # to allow-list the host, so every change touching them names it. The name
@@ -241,8 +243,8 @@ print_policy_report() {
 PR content policy violations detected in added pull request lines.
 Current rules:
   - deny literal substrings: FILESERVER, FILE_SERVER
-  - deny pingcap.net hosts except: cla.pingcap.net, fileserver.pingcap.net, hub.pingcap.net, internal2-do.pingcap.net, sunset-fileserver.pingcap.net, tiup.pingcap.net
 EOF
+    printf '  - deny pingcap.net hosts except: %s\n' "$(join_by ', ' "${ALLOWED_PINGCAP_HOSTS[@]}")" >&2
     cat "$REPORT_FILE" >&2
     return 1
 }
