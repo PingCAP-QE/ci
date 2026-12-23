@@ -104,6 +104,48 @@ unprivileged_pod | sed 's/^spec:$/spec:\
   serviceAccountName: github-reader/' > "$reader_dir/pod.yaml"
 expect_refused "reader templates require reviewed main" "$reader_dir/Jenkinsfile" "serviceAccount.*github-reader"
 
+# Real-mode discovery must skip a missing build before preparing its pod.
+# When that same job has a build, the production reader remains fenced out.
+mkdir "$fixture/bin"
+cat > "$fixture/bin/curl" <<'SH'
+#!/usr/bin/env bash
+set -eu
+
+case "${*: -1}" in
+    */crumbIssuer/api/json) printf '{}';;
+    */api/json\?tree=url,number)
+        while [[ "$1" != "-o" ]]; do shift; done
+        printf '{"url":"https://jenkins.example/0/job/example/job/repo/job/test/12","number":12}' > "$2"
+        printf '%s' "$MOCK_BUILD_HTTP"
+        ;;
+    *)
+        printf 'unexpected request: %s\n' "${*: -1}" >> "$MOCK_REQUEST_ERRORS"
+        exit 1
+        ;;
+esac
+SH
+chmod +x "$fixture/bin/curl"
+
+run_reader_replay() {
+    PATH="$fixture/bin:$PATH" MOCK_BUILD_HTTP="$1" MOCK_REQUEST_ERRORS="$fixture/unexpected-requests" \
+        JENKINS_USER=test JENKINS_TOKEN=test \
+        "$replay" --script-file "$reader_dir/Jenkinsfile" \
+        --job-url "https://jenkins.example/0/job/example/job/repo/job/test" --no-inline-pod-yaml \
+        > "$fixture/output" 2>&1
+}
+
+if run_reader_replay 404 && grep -q 'submitted=0, skipped=1, failed=0' "$fixture/output"; then
+    pass "a missing source skips replay before pod preparation"
+else
+    fail "a missing source was not skipped"
+fi
+if ! run_reader_replay 200 && grep -q 'serviceAccount.*github-reader' "$fixture/output"; then
+    pass "an existing source still rejects a production reader template"
+else
+    fail "an existing source did not enforce the reader fence"
+fi
+[[ ! -s "$fixture/unexpected-requests" ]] || fail "replay sent a request past the source lookup"
+
 # 2. A literal agent pod spec in the Jenkinsfile cannot be validated.
 mkdir -p "$(job_dir example/repo inline)"
 {

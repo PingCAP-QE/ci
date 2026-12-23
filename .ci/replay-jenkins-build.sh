@@ -1025,9 +1025,6 @@ replay_one() {
             ensure_auth_for_replay
         fi
     fi
-    prepare_script_for_replay "$script_file"
-    local replay_script_file="$REPLAY_SCRIPT_EFFECTIVE"
-
     local job_url=""
     local build_url=""
 
@@ -1081,6 +1078,11 @@ replay_one() {
         build_url="$(trim_trailing_slash "$resolved_url")"
         vlog "🧮 resolved selector to concrete build URL: ${build_url}"
     fi
+
+    # A missing source leaves nothing to replay. Every actual submission and
+    # dry run still requires the pod policy check during script preparation.
+    prepare_script_for_replay "$script_file"
+    local replay_script_file="$REPLAY_SCRIPT_EFFECTIVE"
 
     log "🔍 replay source build: ${build_url}"
     log "📃 pipeline script file: ${script_file}"

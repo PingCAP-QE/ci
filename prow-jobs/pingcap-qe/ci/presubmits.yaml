@@ -404,7 +404,7 @@ presubmits:
                 valueFrom:
                   secretKeyRef:
                     name: ci-job-params-mono
-                    key: ci-job-jenkins1-url
+                    key: ci-job-jenkins0-url
             command: [bash, -ceo, pipefail]
             args:
               - |
