@@ -87,7 +87,7 @@ runAsUser	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	verify-kustomization	2027
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-smtp	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay-credentials	2027-05-31	Six controller fields for pull-replay-jenkins-pipelines only, enforced by Kyverno
+secret	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay-credentials	2027-05-31	Production Jenkins user and token for pull-replay-jenkins-pipelines only, enforced by Kyverno
 secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10

@@ -85,43 +85,25 @@ presubmits:
       branches:
         - ^main$
       spec:
-        # Kyverno reserves this identity and the six Secret keys for this job.
+        # Kyverno reserves this identity and both Secret keys for this job.
         serviceAccountName: jenkins-replay
         automountServiceAccountToken: false
         containers:
           - name: main
             image: wbitt/network-multitool@sha256:98d24ba5e94c74b153603dc4022aa15100ce33bccf7d0d59f8c2a3e088c90471
             env:
-              - name: JENKINS_MASTER_0_URL
+              - name: JENKINS_URL
+                value: https://do.pingcap.net/jenkins
+              - name: JENKINS_USER
                 valueFrom:
                   secretKeyRef:
                     name: jenkins-replay-credentials
-                    key: ci-job-jenkins0-url
-              - name: JENKINS_MASTER_0_USER
+                    key: JENKINS_USER
+              - name: JENKINS_TOKEN
                 valueFrom:
                   secretKeyRef:
                     name: jenkins-replay-credentials
-                    key: ci-job-jenkins0-user
-              - name: JENKINS_MASTER_0_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    name: jenkins-replay-credentials
-                    key: ci-job-jenkins0-token
-              - name: JENKINS_MASTER_1_URL
-                valueFrom:
-                  secretKeyRef:
-                    name: jenkins-replay-credentials
-                    key: ci-job-jenkins-url
-              - name: JENKINS_MASTER_1_USER
-                valueFrom:
-                  secretKeyRef:
-                    name: jenkins-replay-credentials
-                    key: ci-job-jenkins-user
-              - name: JENKINS_MASTER_1_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    name: jenkins-replay-credentials
-                    key: ci-job-jenkins-token
+                    key: JENKINS_TOKEN
             command: [bash, -ceo, pipefail]
             args:
               - |
@@ -144,7 +126,6 @@ presubmits:
                 git show "${base_sha}:.ci/replay-jenkins-build.sh" > "$runner"
                 bash "$runner" \
                   --auto-changed \
-                  --route-by-prow-master \
                   --base-sha "${PULL_BASE_SHA:-}" \
                   --head-sha "${PULL_PULL_SHA:-}" \
                   --selector lastSuccessfulBuild \
