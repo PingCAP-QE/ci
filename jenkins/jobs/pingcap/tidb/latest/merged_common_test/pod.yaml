@@ -1,6 +1,10 @@
 apiVersion: v1
 kind: Pod
+metadata:
+  annotations:
+    ci.pingcap.net/sa-token-containers: golang
 spec:
+  serviceAccountName: github-reader
   securityContext:
     fsGroup: 1000
   containers:
@@ -14,16 +18,6 @@ spec:
         limits:
           memory: 12Gi
           cpu: "4"
-    - name: java
-      image: "ghcr.io/pingcap-qe/ci/jenkins:v2026.1.18-8-gbb5ada9-go1.25"
-      tty: true
-      resources:
-        requests:
-          memory: 4Gi
-          cpu: "2"
-        limits:
-          memory: 4Gi
-          cpu: "2"
     - name: utils
       image: ghcr.io/pingcap-qe/cd/utils/release:v2025.10.12-7-gfdd779c
       tty: true

@@ -61,3 +61,16 @@ The legacy cloud-storage-engine job checks out pingcap/ticse in the
 for modern Git support. The CentOS 7 builder has Git 1.8.3.1, which lacks
 `--prune-tags` and `GIT_CONFIG_COUNT`. Keep the reader mount out of
 `builder`, `utils`, `jnlp` and the separate matrix test Pods.
+
+### TiDB merged jobs
+
+For merged jobs that fetch `PingCAP-QE/tidb-test`, keep checkout and
+preparation in `pod.yaml`. Only `golang` gets the reader mount. Use
+`pod-test.yaml` for every matrix, including both SQLLogic groups.
+The test workers unstash the checkout and run with the default SA.
+Node.js uses the same image in both stages, with the image user for
+checkout and the existing Node.js runtime settings for tests.
+
+Verify one production build by matching its main Pod IP to a read-only
+Broker issuance for `tidb-test`. Check that matrix Pods have neither
+the reader annotation nor a `broker-token` volume.

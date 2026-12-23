@@ -67,7 +67,7 @@ hostPath	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	cgr
 hostPath	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	modules	2027-05-31	kind/DinD needs the host path /lib/modules
 
 # --- running as UID 0 ---
-runAsUser	^jenkins/jobs/pingcap/tidb/latest/merged_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
+runAsUser	^jenkins/jobs/pingcap/tidb/latest/merged_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^jenkins/jobs/pingcap/tidb/latest/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^jenkins/jobs/pingcap/tidb/release\-7\.5/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^jenkins/jobs/pingcap/tidb/release\-8\.1/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home

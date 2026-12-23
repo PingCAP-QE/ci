@@ -1,21 +1,15 @@
 apiVersion: v1
 kind: Pod
+metadata:
+  annotations:
+    ci.pingcap.net/sa-token-containers: golang
 spec:
+  serviceAccountName: github-reader
   securityContext:
     fsGroup: 1000
   containers:
     - name: golang
       image: "us-docker.pkg.dev/pingcap-testing-account/internal/test/jenkins/centos7_golang-1.23:latest"
-      tty: true
-      resources:
-        requests:
-          memory: 4Gi
-          cpu: "2"
-        limits:
-          memory: 4Gi
-          cpu: "2"
-    - name: python
-      image: "us-docker.pkg.dev/pingcap-testing-account/internal/test/jenkins/python3-requests:latest"
       tty: true
       resources:
         requests:
