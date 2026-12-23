@@ -123,6 +123,17 @@ spec:
           memory: 4Gi
     - name: connect
       image: quay.io/debezium/connect:2.4
+      command:
+        - /bin/bash
+        - -ec
+        - |
+          echo "Waiting for the Kafka broker at ${BOOTSTRAP_SERVERS}"
+          until (true >/dev/tcp/127.0.0.1/9092) 2>/dev/null; do sleep 2; done
+          until timeout 10s "${KAFKA_HOME}/bin/kafka-broker-api-versions.sh" \
+            --bootstrap-server "${BOOTSTRAP_SERVERS}" >/dev/null 2>&1; do sleep 2; done
+          echo "Kafka broker is ready, starting Kafka Connect"
+          exec /docker-entrypoint.sh start
+      terminationMessagePolicy: FallbackToLogsOnError
       env:
         - name: BOOTSTRAP_SERVERS
           value: "127.0.0.1:9092"
@@ -141,8 +152,16 @@ spec:
           cpu: 200m
           memory: 4Gi
   volumes:
-    - emptyDir: {}
-      name: volume-0
+    - name: volume-0
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes:
+              - ReadWriteOnce
+            storageClassName: ci-rwo
+            resources:
+              requests:
+                storage: 100Gi
   affinity:
     nodeAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:
