@@ -15,3 +15,12 @@ while IFS= read -r file; do
     ($names - [.spec.containers[].name] == [])
   ' >/dev/null || { echo "Invalid reader declaration in $file" >&2; exit 1; }
 done
+
+# MySQL matrix agents consume stashes and must not reuse the checkout identity.
+for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_mysql_test; do
+  dir="jenkins/jobs/pingcap/tidb/$job"
+  yq -e '.spec.serviceAccountName == "github-reader" and .metadata.annotations."ci.pingcap.net/sa-token-containers" == "golang"' "$dir/pod.yaml" >/dev/null
+  sed -n '/MySQL Tests/,$p' "$dir/Jenkinsfile" | grep -F 'withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)' >/dev/null
+  grep -Eq '^final TEST_POD_TEMPLATE_FILE = ".*/pod-test.yaml"$' "$dir/Jenkinsfile"
+  yq -e '.spec.serviceAccountName == null' "$dir/pod-test.yaml" >/dev/null
+done

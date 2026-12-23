@@ -8,6 +8,7 @@ final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final K8S_NAMESPACE = 'jenkins-tidb'
 final POD_TEMPLATE_FILE = "jenkins/jobs/${GIT_FULL_REPO_NAME}/${BRANCH_ALIAS}/${JOB_BASE_NAME}/pod.yaml"
+final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/${GIT_FULL_REPO_NAME}/${BRANCH_ALIAS}/${JOB_BASE_NAME}/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
 final OCI_TAG_PD = (REFS.base_ref ==~ /release-nextgen-.*/ ? component.computeNextgenPeerBranch(REFS.base_ref) : "master-nextgen")
@@ -94,7 +95,7 @@ pipeline {
                     kubernetes {
                         namespace K8S_NAMESPACE
                         defaultContainer 'golang'
-                        yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+                        yaml pod_label.withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)
                         retries 2
                         workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
                     }
