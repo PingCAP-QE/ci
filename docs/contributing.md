@@ -20,9 +20,9 @@ plan → implement → verify → promote) and use the review checklist in
 If your changes include pipeline files under `jenkins/jobs/**` (`Jenkinsfile`), run these checks locally first:
 
 1. Static validation:
-   - `JENKINS_URL=https://prow.tidb.net/jenkins .ci/verify-jenkins-pipelines.sh`
+   - `JENKINS_URL=https://do.pingcap.net/jenkins .ci/verify-jenkins-pipelines.sh`
 2. Real replay validation:
-   - `.ci/replay-jenkins-build.sh --auto-changed --route-by-prow-master --verbose` (set `JENKINS_MASTER_0_URL/USER/TOKEN` and `JENKINS_MASTER_1_URL/USER/TOKEN` first)
+   - `JENKINS_URL=https://do.pingcap.net/jenkins .ci/replay-jenkins-build.sh --auto-changed --wait --verbose` (set `JENKINS_USER` and `JENKINS_TOKEN` first)
    - A change under `libraries/` is covered by the same command: it pins the changed library to your head commit and replays the jobs listed in `.ci/replay-library-jobs.txt`, because a replay of a pipeline alone would still load the library from `main`.
 
 For full command examples, behavior details (including `404` historical-build skip), and PR trigger workflow, see:

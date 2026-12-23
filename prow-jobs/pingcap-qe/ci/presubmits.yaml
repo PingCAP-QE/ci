@@ -85,60 +85,47 @@ presubmits:
       branches:
         - ^main$
       spec:
+        # Kyverno reserves this identity and both Secret keys for this job.
+        serviceAccountName: jenkins-replay
+        automountServiceAccountToken: false
         containers:
           - name: main
             image: wbitt/network-multitool@sha256:98d24ba5e94c74b153603dc4022aa15100ce33bccf7d0d59f8c2a3e088c90471
             env:
-              - name: JENKINS_MASTER_0_URL
+              - name: JENKINS_URL
+                value: https://do.pingcap.net/jenkins
+              - name: JENKINS_USER
                 valueFrom:
                   secretKeyRef:
-                    name: ci-job-params-mono
-                    key: ci-job-jenkins0-url
-              - name: JENKINS_MASTER_0_USER
+                    name: jenkins-replay-credentials
+                    key: JENKINS_USER
+              - name: JENKINS_TOKEN
                 valueFrom:
                   secretKeyRef:
-                    name: ci-job-params-mono
-                    key: ci-job-jenkins0-user
-              - name: JENKINS_MASTER_0_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    name: ci-job-params-mono
-                    key: ci-job-jenkins0-token
-              - name: JENKINS_MASTER_1_URL
-                valueFrom:
-                  secretKeyRef:
-                    name: ci-job-params-mono
-                    key: ci-job-jenkins-url
-              - name: JENKINS_MASTER_1_USER
-                valueFrom:
-                  secretKeyRef:
-                    name: ci-job-params-mono
-                    key: ci-job-jenkins-user
-              - name: JENKINS_MASTER_1_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    name: ci-job-params-mono
-                    key: ci-job-jenkins-token
+                    name: jenkins-replay-credentials
+                    key: JENKINS_TOKEN
             command: [bash, -ceo, pipefail]
             args:
               - |
                 apk add --no-cache git jq ripgrep yq-go
-                # This job hands Jenkins admin credentials to a script from the
-                # PR checkout. Refuse to run it when the PR modifies that
-                # script, so PR code can never choose the code that receives
-                # the tokens.
-                base_sha="${PULL_BASE_SHA:?PULL_BASE_SHA is required to verify the script}"
+                # Only the reviewed base runner may handle controller credentials.
+                # The runner also reads its Pod checks from PULL_BASE_SHA.
+                base_sha="${PULL_BASE_SHA:?PULL_BASE_SHA is required}"
                 git cat-file -e "${base_sha}^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "${base_sha}"
                 if ! git diff --quiet "${base_sha}" -- \
                   .ci/replay-jenkins-build.sh \
+                  .ci/replay-library-jobs.txt \
+                  .ci/replay-implicit-libraries.txt \
                   .ci/verify-pod-privilege-policy.sh \
                   .ci/verify-k8s-pod-yaml.sh; then
-                  echo "ERROR: .ci/replay-jenkins-build.sh or its pod-policy fence is modified by this PR; they run with CI credentials here. Land the change in a separate PR and rerun." >&2
+                  echo "ERROR: Replay runner, configuration or Pod checks changed. Land these separately before replay." >&2
                   exit 1
                 fi
-                .ci/replay-jenkins-build.sh \
+                runner="$(mktemp)"
+                trap 'rm -f "$runner"' EXIT
+                git show "${base_sha}:.ci/replay-jenkins-build.sh" > "$runner"
+                bash "$runner" \
                   --auto-changed \
-                  --route-by-prow-master \
                   --base-sha "${PULL_BASE_SHA:-}" \
                   --head-sha "${PULL_PULL_SHA:-}" \
                   --selector lastSuccessfulBuild \
@@ -401,10 +388,8 @@ presubmits:
             image: wbitt/network-multitool@sha256:98d24ba5e94c74b153603dc4022aa15100ce33bccf7d0d59f8c2a3e088c90471
             env:
               - name: JENKINS_URL
-                valueFrom:
-                  secretKeyRef:
-                    name: ci-job-params-mono
-                    key: ci-job-jenkins0-url
+                # Anonymous declarative linter on master 0.
+                value: https://do.pingcap.net/jenkins
             command: [bash, -ceo, pipefail]
             args:
               - |
