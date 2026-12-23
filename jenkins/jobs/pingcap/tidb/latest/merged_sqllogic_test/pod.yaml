@@ -1,6 +1,10 @@
 apiVersion: v1
 kind: Pod
+metadata:
+  annotations:
+    ci.pingcap.net/sa-token-containers: golang
 spec:
+  serviceAccountName: github-reader
   securityContext:
     fsGroup: 1000
   containers:
@@ -14,19 +18,6 @@ spec:
         limits:
           memory: 16Gi
           cpu: "6"
-      volumeMounts:
-        - name: test-data
-          mountPath: /git
-    - name: utils
-      image: "ghcr.io/pingcap-qe/cd/utils/release:v2025.10.12-7-gfdd779c"
-      tty: true
-      resources:
-        requests:
-          memory: 4Gi
-          cpu: "1"
-        limits:
-          cpu: "1"
-          memory: 4Gi
       volumeMounts:
         - name: test-data
           mountPath: /git

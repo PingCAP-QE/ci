@@ -56,3 +56,19 @@ grep -Fq "container('checkout')" "$ticse/Jenkinsfile"
 for job in pull_unit_test pull_unit_test_ddlv1; do
   yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tidb/release-8.5/$job/pod.yaml" >/dev/null
 done
+
+# Merged TiDB jobs fetch tidb-test once. Every matrix uses the ordinary template.
+for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
+  grep -Fq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+  dir=${pipeline%/*}
+  yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "$dir/pod-test.yaml" >/dev/null
+  grep -Fq "final POD_TEMPLATE_FILE = \"$dir/pod.yaml\"" "$pipeline"
+  grep -Fq "final TEST_POD_TEMPLATE_FILE = \"$dir/pod-test.yaml\"" "$pipeline"
+  awk '
+    /matrix *\{/ { matrices++ }
+    /withCiLabels\(POD_TEMPLATE_FILE,/ { if (matrices) exit 1; main++ }
+    /withCiLabels\(TEST_POD_TEMPLATE_FILE,/ { tests++ }
+    END { if (main != 1 || !matrices || tests != matrices) exit 1 }
+  ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
+done

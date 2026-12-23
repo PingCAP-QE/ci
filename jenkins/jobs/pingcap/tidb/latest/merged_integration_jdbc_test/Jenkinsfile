@@ -6,6 +6,7 @@
 final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_integration_jdbc_test/pod.yaml"
+final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_integration_jdbc_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
 pipeline {
@@ -86,7 +87,7 @@ pipeline {
                 agent{
                     kubernetes {
                         namespace K8S_NAMESPACE
-                        yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+                        yaml pod_label.withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)
                         retries 2
                         workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
                         defaultContainer 'java'
