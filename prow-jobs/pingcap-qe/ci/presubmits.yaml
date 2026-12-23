@@ -408,10 +408,7 @@ presubmits:
             env:
               - name: JENKINS_URL
                 # Anonymous declarative linter on master 0.
-                valueFrom:
-                  configMapKeyRef:
-                    name: jenkins-pipeline-linter
-                    key: url
+                value: https://do.pingcap.net/jenkins
             command: [bash, -ceo, pipefail]
             args:
               - |
