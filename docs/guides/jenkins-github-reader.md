@@ -11,6 +11,11 @@ spec:
   serviceAccountName: github-reader
 ```
 
+TiDB uses `golang` for checkout. TiFlash uses `runner` in integration
+`pod-build.yaml` and unit `pod.yaml`. Leave `pod-test.yaml`, `jnlp`, and
+`utils` without a reader token. Check all stages referencing a template
+before opting in to avoid granting the same identity to later test Pods.
+
 List existing regular container names separated by commas without spaces.
 Do not set automount, add a token volume or derive this declaration from job
 parameters. Keep templates on reviewed main and load them with readTrusted.
