@@ -126,6 +126,7 @@ secret	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	community-lifecycle-rep
 serviceAccount	^prow\-jobs/ti\-community\-infra/configs/postsubmits\.yaml$	prow-config-labels	2027-05-31	GCP community job, broker only, no Kubernetes RBAC
 
 # Tencent Jenkins reader templates. Kyverno validates the explicit container declaration.
+serviceAccount	^jenkins/jobs/pingcap/tiflash/latest/(merged_build|merged_build_next_gen|merged_unit_test)/pod\.yaml$	github-reader	2027-05-31	Read pingcap/ticse in runner only
 serviceAccount	^jenkins/jobs/(pingcap|pingcap-inc)/tidb/[^/]+/[^/]+/pod\.yaml$	github-reader	2027-05-31	TiDB checkout worker, project read-only identity
 serviceAccount	^jenkins/jobs/(pingcap-inc/(ticdc|tiflow)|pingcap/tiflash)/[^/]+/[^/]+/pod-build\.yaml$	github-reader	2027-05-31	Build worker only, separate test pods remain ordinary
 serviceAccount	^jenkins/jobs/pingcap/tiflash/latest/pull_unit_[^/]+/pod\.yaml$	github-reader	2027-05-31	TiFlash unit build worker checks out private submodules

@@ -11,7 +11,8 @@ spec:
   serviceAccountName: github-reader
 ```
 
-TiDB uses `golang` for checkout. TiFlash uses `runner` in integration
+TiDB uses `golang` for checkout. TiFlash uses `runner` for private ticse submodules in `merged_build`,
+`merged_build_next_gen` and `merged_unit_test`, as well as in integration
 `pod-build.yaml` and unit `pod.yaml`. Leave `pod-test.yaml`, `jnlp`, and
 `utils` without a reader token. Check all stages referencing a template
 before opting in to avoid granting the same identity to later test Pods.
