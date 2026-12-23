@@ -41,3 +41,11 @@ that unstash the checkout. Keep their images in sync when upgrading.
 On release-7.5, `ghpr_build`, `ghpr_check` and `ghpr_unit_test` use the
 reader for private submodules. Verify Broker issuance against the checkout
 Pod IP and check that matrix Pods retain the default SA.
+
+### TiCSE realcluster
+
+The legacy cloud-storage-engine job checks out pingcap/ticse in the
+`checkout` container of `pod-main.yaml`. It uses the same image as `utils`
+for modern Git support. The CentOS 7 builder has Git 1.8.3.1, which lacks
+`--prune-tags` and `GIT_CONFIG_COUNT`. Keep the reader mount out of
+`builder`, `utils`, `jnlp` and the separate matrix test Pods.

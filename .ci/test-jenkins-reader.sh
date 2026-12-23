@@ -11,6 +11,7 @@ while IFS= read -r file; do
     (.spec | has("automountServiceAccountToken") | not) and
     (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
     (($file | contains("/tidb/") | not) or $names == ["golang"]) and
+    (($file | contains("/cloud-storage-engine/") | not) or $names == ["checkout"]) and
     ($names | length > 0 and length == (unique | length)) and
     ($names | all(. != "jnlp" and . != "utils")) and
     ($names - [.spec.containers[].name] == [])
@@ -25,3 +26,7 @@ for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_my
   grep -Eq '^final TEST_POD_TEMPLATE_FILE = ".*/pod-test.yaml"$' "$dir/Jenkinsfile"
   yq -e '.spec.serviceAccountName == null' "$dir/pod-test.yaml" >/dev/null
 done
+
+ticse=jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen
+yq -e '.spec.serviceAccountName == "github-reader"' "$ticse/pod-main.yaml" >/dev/null
+grep -Fq "container('checkout')" "$ticse/Jenkinsfile"
