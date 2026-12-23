@@ -8,6 +8,7 @@ while IFS= read -r file; do
   yq -o=json '.' "$file" | jq -e --arg file "$file" '
     (.metadata.annotations["ci.pingcap.net/sa-token-containers"] | split(",")) as $names |
     .spec.serviceAccountName == "github-reader" and
+    (($file | contains("/tiflash/") | not) or $names == ["runner"]) and
     (.spec | has("automountServiceAccountToken") | not) and
     (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
     (($file | contains("/tidb/") | not) or $names == ["golang"]) and
@@ -15,6 +16,10 @@ while IFS= read -r file; do
     ($names | all(. != "jnlp" and . != "utils")) and
     ($names - [.spec.containers[].name] == [])
   ' >/dev/null || { echo "Invalid reader declaration in $file" >&2; exit 1; }
+done
+
+for job in merged_build merged_build_next_gen merged_unit_test; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tiflash/latest/$job/pod.yaml" >/dev/null
 done
 
 # MySQL matrix agents consume stashes and must not reuse the checkout identity.
