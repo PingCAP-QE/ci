@@ -257,8 +257,9 @@ spec:
         - input: "$(params.publisher-url)"
           operator: notin
           values: ["false", ""]
-        - cel: >-
-            '$(tasks.build-images.results.pushed)'.contains('multi_arch_tags:')
+        - input: "$(tasks.build-images.results.has-multi-arch)"
+          operator: in
+          values: ["true"]
       taskRef:
         name: pingcap-deliver-images
       runAfter:

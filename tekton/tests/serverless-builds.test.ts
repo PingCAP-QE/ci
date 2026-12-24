@@ -438,7 +438,9 @@ Deno.test("components without binary or image configuration keep the empty-resul
         ),
       ], {
         env: {
-          ...stepEnv(step, {}),
+          ...stepEnv(step, {
+            "$(results.has-multi-arch.path)": `${tmp}/has-multi-arch`,
+          }),
           HEAD_SHA: sha,
           EXPECTED_REVISION: "",
           BINARY_RESULT: tmp + "/binary-result",
@@ -447,6 +449,7 @@ Deno.test("components without binary or image configuration keep the empty-resul
       assertEquals(Deno.readTextFileSync(`${tmp}/generated`), "false");
       if (kind === "images") {
         assertEquals(Deno.readTextFileSync(`${tmp}/pushed`), '"{}"');
+        assertEquals(Deno.readTextFileSync(`${tmp}/has-multi-arch`), "false");
       } else {
         assertEquals(Deno.readTextFileSync(`${tmp}/revision`), sha);
       }
@@ -511,6 +514,7 @@ Deno.test("image builds resolve the commit metadata where git is available", () 
     command("sh", ["-c", gitStub + script, "generate-task", `${tmp}/pushed`], {
       env: {
         BINARY_RESULT: tmp + "/binary-result",
+        HAS_MULTI_ARCH_RESULT: tmp + "/has-multi-arch",
         EXPECTED_REVISION: "",
       },
     });
@@ -1105,10 +1109,7 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
           name: string;
           taskRef: { name: string };
           params: Param[];
-          when?: (
-            | { input: string; operator: string; values: string[] }
-            | { cel: string }
-          )[];
+          when?: { input: string; operator: string; values: string[] }[];
         }[];
       };
     }
@@ -1188,9 +1189,14 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
         });
       } else {
         assertEquals(task.when?.[1], {
-          cel:
-            "'$(tasks.build-images.results.pushed)'.contains('multi_arch_tags:')",
+          input: "$(tasks.build-images.results.has-multi-arch)",
+          operator: "in",
+          values: ["true"],
         });
+        assertEquals(
+          task.params.find((param) => param.name === "src")?.value,
+          "$(tasks.build-images.results.pushed)",
+        );
       }
       assertEquals(task.when?.length, task.name === "deliver-binaries" ? 4 : 2);
     }

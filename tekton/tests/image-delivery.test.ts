@@ -1,52 +1,84 @@
 import { assertEquals } from "jsr:@std/assert@1.0.11";
-import { evaluate, load } from "./trigger-test-utils.ts";
+import { load } from "./trigger-test-utils.ts";
 
 const service = "http://v2-tibuild-v2.tibuild.svc";
 type Param = { name: string; default?: string; value?: string };
 
-Deno.test("Linux image delivery requires a publisher and multi-arch tags", async (test) => {
+Deno.test("Linux image builds report multi-arch tags from the final pushed YAML", async (test) => {
   const { spec } = load<{
     spec: {
-      tasks: {
+      results: { name: string; type: string }[];
+      steps: {
         name: string;
-        when: (
-          | { input: string; operator: string; values: string[] }
-          | { cel: string }
-        )[];
+        script: string;
+        env: { name: string; value: string }[];
       }[];
     };
-  }>("tekton/v1/pipelines/pingcap-build-package-linux.yaml");
-  const delivery = spec.tasks.find((task) => task.name === "deliver-images")!;
-  const multiArch = "images:\n  multi_arch_tags:\n    - registry/image:latest";
-  for (
-    const [name, publisher, pushed, expected] of [
-      ["multi-arch tags", service, multiArch, true],
-      ["empty result", service, "", false],
-      ["empty mapping", service, "{}", false],
-      ["quoted empty mapping", service, '"{}"', false],
-      ["single-arch tags", service, "tags:\n  - registry/image:amd64", false],
-      ["missing colon", service, "multi_arch_tags", false],
-      ["empty publisher", "", multiArch, false],
-      ["disabled publisher", "false", multiArch, false],
-    ] as const
-  ) {
-    await test.step(name, () => {
-      const matches = delivery.when.every((condition) => {
-        if ("cel" in condition) {
-          return evaluate(
-            condition.cel.replace(
-              "'$(tasks.build-images.results.pushed)'",
-              "body.pushed",
-            ),
-            { pushed },
-          ) === true;
-        }
-        assertEquals(condition.input, "$(params.publisher-url)");
-        assertEquals(condition.operator, "notin");
-        return !condition.values.includes(publisher);
+  }>("tekton/v1/tasks/pingcap-build-images.yaml");
+  assertEquals(
+    spec.results.find((r) => r.name === "has-multi-arch")?.type,
+    "string",
+  );
+  const collect = spec.steps.find((step) =>
+    step.name === "collect-multi-arch"
+  )!;
+  const tmp = Deno.makeTempDirSync();
+  try {
+    // Stand in for the artifacts script that updates the result during -m.
+    Deno.writeTextFileSync(
+      `${tmp}/build-package-images.sh`,
+      `#!/bin/sh
+[ "$1 $2 $3" = "-P -m -o" ] || exit 1
+printf '%s' "$FINAL_YAML" > "$4"
+`,
+      { mode: 0o700 },
+    );
+    const env = Object.fromEntries(collect.env.map(({ name, value }) => [
+      name,
+      value.replace("$(results.pushed.path)", `${tmp}/pushed`)
+        .replace("$(results.has-multi-arch.path)", `${tmp}/has-multi-arch`),
+    ]));
+    const single = `images:
+- repo: registry/image
+  tag: latest_linux_amd64
+  digest: 'sha256:abcd'
+`;
+    for (
+      const [name, pushed, expected] of [
+        ["multi-arch", single + "  multi_arch_tags:\n    - latest\n", "true"],
+        [
+          "mixed images",
+          single + "- repo: registry/other\n  multi_arch_tags: [v1]",
+          "true",
+        ],
+        ["single-arch", single, "false"],
+        ["empty tags", single + "  multi_arch_tags: []", "false"],
+        ["null tags", single + "  multi_arch_tags: null", "false"],
+        ["scalar tag", single + "  multi_arch_tags: latest", "false"],
+        ["blank tags", single + '  multi_arch_tags: [null, ""]', "false"],
+        ["comment", single + "  # multi_arch_tags: [latest]", "false"],
+        ["empty result", "", "false"],
+        ["empty mapping", "{}", "false"],
+        ["quoted empty mapping", '"{}"', "false"],
+      ] as const
+    ) {
+      await test.step(name, () => {
+        Deno.writeTextFileSync(`${tmp}/has-multi-arch`, "");
+        const result = new Deno.Command("sh", {
+          args: ["-c", collect.script.replaceAll("/workspace/", `${tmp}/`)],
+          env: { ...env, FINAL_YAML: pushed },
+        }).outputSync();
+        assertEquals(
+          result.success,
+          true,
+          new TextDecoder().decode(result.stderr),
+        );
+        assertEquals(Deno.readTextFileSync(`${tmp}/has-multi-arch`), expected);
+        assertEquals(Deno.readTextFileSync(`${tmp}/pushed`), pushed);
       });
-      assertEquals(matches, expected);
-    });
+    }
+  } finally {
+    Deno.removeSync(tmp, { recursive: true });
   }
 });
 
