@@ -54,7 +54,7 @@ presubmits:
         master: "0"
       decorate: false # need add this.
       always_run: false
-      skip_if_only_changed: *skip_if_only_changed
+      run_if_changed: &dm_paths '^(dm/.*|pkg/.*|go\.mod)$'
       run_before_merge: true
       context: pull-dm-compatibility-test
       trigger: "(?m)^/test (?:.*? )?(pull-dm-compatibility-test|all)(?: .*?)?$"
@@ -67,7 +67,7 @@ presubmits:
         master: "0"
       decorate: false # need add this.
       always_run: false
-      skip_if_only_changed: *skip_if_only_changed
+      run_if_changed: *dm_paths
       run_before_merge: true
       context: pull-dm-integration-test
       trigger: "(?m)^/test (?:.*? )?(pull-dm-integration-test|all)(?: .*?)?$"

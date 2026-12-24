@@ -136,7 +136,7 @@ presubmits:
         master: "0"
       decorate: false # need add this.
       always_run: false
-      skip_if_only_changed: *skip_if_only_changed
+      run_if_changed: '^(dm/.*|pkg/.*|go\.mod)$'
       run_before_merge: true
       context: pull-dm-compatibility-test
       trigger: "(?m)^/test (?:.*? )?(pull-dm-compatibility-test|all)(?: .*?)?$"

@@ -7,8 +7,22 @@ CI Jobs
 | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [pull_cdc_integration_kafka_test](/jenkins/jobs/pingcap/tiflow/latest/pull_cdc_integration_kafka_test/dsl.groovy) | Run cdc integration test with kafka sink type | `/test cdc-integration-kafka-test`       | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_cdc_integration_kafka_test/Jenkinsfile) | Yes                                | [Please refer to the document](https://github.com/pingcap/tiflow/tree/master/tests/integration_tests#run-integration-tests-locally)      | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_cdc_integration_kafka_test/pod-test.yaml) |
 | [pull_cdc_integration_test](/jenkins/jobs/pingcap/tiflow/latest/pull_cdc_integration_test/dsl.groovy)             | Run cdc integration test with mysql sink type | `/test /test cdc-integration-mysql-test` | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_cdc_integration_test/Jenkinsfile)       | Yes                                | [Please refer to the document](https://github.com/pingcap/tiflow/tree/master/tests/integration_tests#run-integration-tests-locally)      | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_cdc_integration_test/pod-test.yaml)       |
-| [pull_dm_compatibility_test](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_compatibility_test/dsl.groovy)           | Run DM Compatibility Test                     | `/test dm-compatibility-test`            | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_compatibility_test/Jenkinsfile)      | Yes                                | [Please refer to the document](https://github.com/pingcap/tiflow/tree/master/dm/tests#compatibility-test)                                | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_compatibility_test/pod.yaml)      |
-| [pull_dm_integration_test](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_integration_test/dsl.groovy)               | Run DM Integration Test                       | `/test dm-integration-test`              | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_integration_test/Jenkinsfile)        | Yes                                | [Please refer to the document](https://github.com/pingcap/tiflow/tree/master/dm/tests#integration-test)                                  | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_integration_test/pod.yaml)        |
+| [pull_dm_compatibility_test](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_compatibility_test/dsl.groovy)           | Run DM Compatibility Test                     | `/test pull-dm-compatibility-test`            | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_compatibility_test/Jenkinsfile)      | Yes                                | [Please refer to the document](https://github.com/pingcap/tiflow/tree/master/dm/tests#compatibility-test)                                | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_compatibility_test/pod.yaml)      |
+| [pull_dm_integration_test](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_integration_test/dsl.groovy)               | Run DM Integration Test                       | `/test pull-dm-integration-test`              | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_integration_test/Jenkinsfile)        | Yes                                | [Please refer to the document](https://github.com/pingcap/tiflow/tree/master/dm/tests#integration-test)                                  | [link](/jenkins/jobs/pingcap/tiflow/latest/pull_dm_integration_test/pod.yaml)        |
+
+### DM presubmit selection
+
+Prow selects compatibility and integration jobs before scheduling Jenkins.
+On latest and releases 6.5, 7.1, 7.5, 8.1, 8.5 and 9.0-beta, any change under
+`dm/` or `pkg/` (including documentation), or to the root `go.mod`, qualifies.
+Only latest integration also includes `sync_diff_inspector/`. Existing branch
+exclusions still apply. See the [presubmits](/prow-jobs/pingcap/tiflow/).
+
+Unrelated changes no longer start a Jenkins build just to report success.
+An explicit `/test pull-dm-compatibility-test` or `/test pull-dm-integration-test`
+can still force a run. Once scheduled, Jenkins runs the suite without querying
+the GitHub PR files API. Check selection offline with yq v4 and
+`python3 .ci/test-tiflow-dm-paths.py`.
 
 ### Optional MySQL 8.4 compatibility trial
 

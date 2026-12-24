@@ -4,8 +4,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tiflow"
-final GIT_FULL_REPO_NAME = 'pingcap/tiflow'
-final GIT_CREDENTIALS_ID2 = 'github-pr-diff-token'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tiflow/release-8.1/pull_dm_integration_test/pod-test.yaml"
 final POD_TEMPLATE_FILE_BUILD = "jenkins/jobs/pingcap/tiflow/release-8.1/pull_dm_integration_test/pod-build.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
@@ -16,7 +14,6 @@ final OCI_TAG_PD = HOTFIX_INFO.isHotfix ? HOTFIX_INFO.versionTag : component.com
 final OCI_TAG_SYNC_DIFF_INSPECTOR = 'v8.1.2'
 final OCI_TAG_MINIO = 'RELEASE.2020-02-27T00-23-05Z'
 final WORKSPACE_STASH_NAME = 'tiflow-dm-workspace'
-def skipRemainingStages = false
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -30,7 +27,7 @@ pipeline {
         OCI_ARTIFACT_HOST_COMMUNITY = "${env._JENKINS_OCI_ARTIFACT_HOST_COMMUNITY}"
     }
     stages {
-        stage('Check Diff & Prepare') {
+        stage('Checkout & Prepare') {
             agent {
                 kubernetes {
                     namespace K8S_NAMESPACE
@@ -41,29 +38,7 @@ pipeline {
                 }
             }
             stages {
-                stage('Check diff files') {
-                    steps {
-                        container("golang") {
-                            script {
-                                def pr_diff_files = component.getPrDiffFiles(GIT_FULL_REPO_NAME, REFS.pulls[0].number, GIT_CREDENTIALS_ID2)
-                                def pattern = /(^dm\/|^pkg\/|^go\.mod).*$/
-                                echo "pr_diff_files: ${pr_diff_files}"
-                                // if any diff files start with dm/ or pkg/ or file go.mod, run the dm integration test
-                                def matched = component.patternMatchAnyFile(pattern, pr_diff_files)
-                                if (matched) {
-                                    echo "matched, some diff files full path start with dm/ or pkg/ or go.mod, run the dm integration test"
-                                } else {
-                                    echo "not matched, all files full path not start with dm/ or pkg/ or go.mod, current pr not related to dm, so skip the dm integration test"
-                                    currentBuild.result = 'SUCCESS'
-                                    skipRemainingStages = true
-                                    return 0 // exits script block; when guards on subsequent stages handle the skip
-                                }
-                            }
-                        }
-                    }
-                }
                 stage('Checkout') {
-                    when { expression { !skipRemainingStages} }
                     options { timeout(time: 10, unit: 'MINUTES') }
                     steps {
                         dir(REFS.repo) {
@@ -74,7 +49,6 @@ pipeline {
                     }
                 }
                 stage("Prepare") {
-                    when { expression { !skipRemainingStages} }
                     options { timeout(time: 40, unit: 'MINUTES') }
                     steps {
                         dir("third_party_download") {
@@ -145,7 +119,6 @@ pipeline {
         }
 
         stage('Tests') {
-            when { expression { !skipRemainingStages} }
             matrix {
                 axes {
                     axis {

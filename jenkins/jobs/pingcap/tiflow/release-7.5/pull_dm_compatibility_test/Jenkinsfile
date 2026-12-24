@@ -4,15 +4,12 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tiflow"
-final GIT_FULL_REPO_NAME = 'pingcap/tiflow'
-final GIT_CREDENTIALS_ID2 = 'github-pr-diff-token'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tiflow/release-7.5/pull_dm_compatibility_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final HOTFIX_INFO = component.extractHotfixInfo(REFS.base_ref)
 final OCI_TAG_TIDB = HOTFIX_INFO.isHotfix ? HOTFIX_INFO.versionTag : component.computeArtifactOciTagFromPR('tidb', REFS.base_ref, REFS.pulls[0].title, REFS.base_ref)
 final OCI_TAG_SYNC_DIFF_INSPECTOR = 'v7.5.7'
 final OCI_TAG_MINIO = 'RELEASE.2020-02-27T00-23-05Z'
-def skipRemainingStages = false
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -34,29 +31,7 @@ pipeline {
         OCI_ARTIFACT_HOST_COMMUNITY = "${env._JENKINS_OCI_ARTIFACT_HOST_COMMUNITY}"
     }
     stages {
-        stage('Check diff files') {
-            steps {
-                container("golang") {
-                    script {
-                        def pr_diff_files = component.getPrDiffFiles(GIT_FULL_REPO_NAME, REFS.pulls[0].number, GIT_CREDENTIALS_ID2)
-                        def pattern = /(^dm\/|^pkg\/|^go\.mod).*$/
-                        echo "pr_diff_files: ${pr_diff_files}"
-                        // if any diff files start with dm/ or pkg/ or file go.mod, run the dm compatibility test
-                        def matched = component.patternMatchAnyFile(pattern, pr_diff_files)
-                        if (matched) {
-                            echo "matched, some diff files full path start with dm/ or pkg/ or go.mod, run the dm compatibility test"
-                        } else {
-                            echo "not matched, all files full path not start with dm/ or pkg/ or go.mod, current pr not releate to dm, so skip the dm compatibility test"
-                            currentBuild.result = 'SUCCESS'
-                            skipRemainingStages = true
-                            return // skip the remaining stages
-                        }
-                    }
-                }
-            }
-        }
         stage('Checkout') {
-            when { expression { !skipRemainingStages} }
             options { timeout(time: 10, unit: 'MINUTES') }
             steps {
                 dir(REFS.repo) {
@@ -67,7 +42,6 @@ pipeline {
             }
         }
         stage("prepare") {
-            when { expression { !skipRemainingStages} }
             options { timeout(time: 45, unit: 'MINUTES') }
             steps {
                 dir(REFS.repo) {
@@ -128,7 +102,6 @@ pipeline {
             }
         }
         stage("Test") {
-            when { expression { !skipRemainingStages} }
             options { timeout(time: 20, unit: 'MINUTES') }
             steps {
                 dir(REFS.repo) {

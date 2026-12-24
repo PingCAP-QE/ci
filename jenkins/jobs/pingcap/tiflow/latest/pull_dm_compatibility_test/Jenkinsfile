@@ -4,14 +4,11 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tiflow"
-final GIT_FULL_REPO_NAME = 'pingcap/tiflow'
-final GIT_CREDENTIALS_ID2 = 'github-pr-diff-token'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tiflow/latest/pull_dm_compatibility_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_TIDB = component.computeArtifactOciTagFromPR('tidb', REFS.base_ref, REFS.pulls[0].title, 'master')
 final OCI_TAG_SYNC_DIFF_INSPECTOR = 'master'
 final OCI_TAG_MINIO = 'RELEASE.2020-02-27T00-23-05Z'
-def skipRemainingStages = false
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -33,29 +30,7 @@ pipeline {
         parallelsAlwaysFailFast()
     }
     stages {
-        stage('Check diff files') {
-            steps {
-                container("golang") {
-                    script {
-                        def pr_diff_files = component.getPrDiffFiles(GIT_FULL_REPO_NAME, REFS.pulls[0].number, GIT_CREDENTIALS_ID2)
-                        def pattern = /(^dm\/|^pkg\/|^go\.mod).*$/
-                        println "pr_diff_files: ${pr_diff_files}"
-                        // if any diff files start with dm/ or pkg/ or file go.mod, run the dm compatibility test
-                        def matched = component.patternMatchAnyFile(pattern, pr_diff_files)
-                        if (matched) {
-                            println "matched, some diff files full path start with dm/ or pkg/ or go.mod, run the dm compatibility test"
-                        } else {
-                            echo "not matched, all files full path not start with dm/ or pkg/ or go.mod, current pr not releate to dm, so skip the dm compatibility test"
-                            currentBuild.result = 'SUCCESS'
-                            skipRemainingStages = true
-                            return // skip the remaining stages
-                        }
-                    }
-                }
-            }
-        }
         stage('Checkout') {
-            when { expression { !skipRemainingStages} }
             steps {
                 dir(REFS.repo) {
                     script {
@@ -65,7 +40,6 @@ pipeline {
             }
         }
         stage("prepare") {
-            when { expression { !skipRemainingStages} }
             steps {
                 dir(REFS.repo) {
                     script {
@@ -127,7 +101,6 @@ pipeline {
             }
         }
         stage("Test") {
-            when { expression { !skipRemainingStages} }
             steps {
                 dir(REFS.repo) {
                         sh label: "wait mysql ready", script: """
