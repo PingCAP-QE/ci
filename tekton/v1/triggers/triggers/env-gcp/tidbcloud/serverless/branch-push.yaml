@@ -14,7 +14,7 @@ spec:
           value: >-
             body.repository.full_name in ['tidbcloud/tidb-cse', 'tidbcloud/pd-cse', 'tidbcloud/tidb-operator-cse', 'tidbcloud/cassandra-on-mysql', 'tidbcloud/qdrant-on-tidb'] &&
             (
-              body.ref.replace('refs/heads/', '') in {'tidb-cse': ['main-8.5-keyspace', 'release-8.5-keyspace-20260206', 'release-8.5-keyspace-202603', 'release-8.5-keyspace-202604', 'release-8.5-keyspace-202605', 'release-8.5-keyspace-202607'], 'pd-cse': ['release-8.5-keyspace'], 'tidb-operator-cse': ['serverless-on-release-1.4'], 'cassandra-on-mysql': ['master'], 'qdrant-on-tidb': ['main']}[body.repository.name] ||
+              body.ref.replace('refs/heads/', '') in {'tidb-cse': ['main-8.5-keyspace', 'main-8.5-keyspace-new-parser', 'release-8.5-keyspace-20260206', 'release-8.5-keyspace-202603', 'release-8.5-keyspace-202604', 'release-8.5-keyspace-202605', 'release-8.5-keyspace-202607'], 'pd-cse': ['release-8.5-keyspace'], 'tidb-operator-cse': ['serverless-on-release-1.4'], 'cassandra-on-mysql': ['master'], 'qdrant-on-tidb': ['main']}[body.repository.name] ||
               (body.repository.name in ['tidb-cse', 'pd-cse'] && body.ref.replace('refs/heads/', '').startsWith('hotfix-'))
             ) && !body.deleted
         - name: overlays

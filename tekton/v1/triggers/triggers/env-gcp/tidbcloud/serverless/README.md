@@ -15,6 +15,7 @@ cutovers, Git baselines and native build verification below are complete.
    | Source / branch | Reserved cutover baseline |
    | --- | --- |
    | tidb-cse / main-8.5-keyspace | v8.5.3-alpha.0 |
+   | tidb-cse / main-8.5-keyspace-new-parser | v8.5.3-new-parser.0 |
    | tidb-cse / release-8.5-keyspace-20260206 | v8.5.3-alpha.20260206 |
    | tidb-cse / release-8.5-keyspace-202603 | v8.5.3-alpha.202603 |
    | tidb-cse / release-8.5-keyspace-202604 | v8.5.3-alpha.202604 |

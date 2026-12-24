@@ -55,6 +55,9 @@ Deno.test("formal routes only accept maintained sources, branches and version ta
     body.ref = `refs/heads/release-8.5-keyspace-${date}`;
     assert(filter(push, body));
   }
+  const newParser = payload("tidbcloud/tidb-cse", "branch-push");
+  newParser.ref = "refs/heads/main-8.5-keyspace-new-parser";
+  assert(filter(push, newParser));
   for (const product of ["tidb-cse", "pd-cse"]) {
     const body = payload(`tidbcloud/${product}`, "branch-push");
     for (
