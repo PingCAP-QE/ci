@@ -72,7 +72,12 @@ echo "fake git: submodule update"
             pb.environment().putAll(environment())
             scope.each { entry ->
                 def pair = entry.split('=', 2)
-                pb.environment().put(pair[0], pair[1])
+                // Jenkins withEnv removes variables assigned an empty value.
+                if (pair[1].isEmpty()) {
+                    pb.environment().remove(pair[0])
+                } else {
+                    pb.environment().put(pair[0], pair[1])
+                }
             }
             final process = pb.start()
             final output = process.inputStream.text
@@ -129,6 +134,31 @@ echo "fake git: submodule update"
     }
 
     @Test
+    void shouldResetInheritedHelpersWithRealGitAfterJenkinsEnvExpansion() {
+        final ws = new Workspace()
+        final rendered = renderSubmoduleStep(ws, [
+            GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'https://broker.example',
+            GIT_CONFIG_COUNT: '3',
+        ])
+        final scope = rendered.envScopes.find { it.any { it.startsWith('GIT_ASKPASS=') } }
+        final controller = [
+            'GIT_CONFIG_KEY_0=credential.helper', 'GIT_CONFIG_VALUE_0=store',
+            'GIT_CONFIG_KEY_1=url.https://cdn.example/.insteadOf', 'GIT_CONFIG_VALUE_1=https://github.com/',
+            'GIT_CONFIG_KEY_2=credential.useHttpPath', 'GIT_CONFIG_VALUE_2=false',
+        ]
+        final output = ws.run('''
+            set -e
+            PATH=${PATH#*:} # bypass the stub for offline config parsing
+            export GIT_CONFIG_NOSYSTEM=1
+            git config --get url.https://cdn.example/.insteadOf
+            git config --get credential.useHttpPath
+            git config --get-all credential.helper
+        ''', controller + scope)
+        assertEquals(output, 0, ws.lastExitCode)
+        assertEquals("https://github.com/\ntrue\nstore\n\n", output)
+    }
+
+    @Test
     void shouldRunTheSubmoduleUpdateFromInsideTheCheckoutDirectory() {
         final ws = new Workspace()
         final rendered = renderSubmoduleStep(ws, [GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'https://broker.example'])
@@ -170,7 +200,7 @@ echo "fake git: submodule update"
             scope.contains('GIT_CONFIG_KEY_4=credential.useHttpPath') &&
                 scope.contains('GIT_CONFIG_VALUE_4=true'))
         assertTrue("the controller's git config must be appended to, not replaced:\n${scope}",
-            scope.contains('GIT_CONFIG_COUNT=7'))
+            scope.contains('GIT_CONFIG_COUNT=6'))
         assertTrue(scope.contains('GIT_SSH_COMMAND=false'))
     }
 }
