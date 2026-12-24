@@ -437,13 +437,13 @@ class TestComponent {
         }
 
         @Test
-        void shouldUseTheCdnCredentialWhenTheGithubUrlIsRewritten() {
+        void shouldSkipStaticCredentialsWhenTheGithubUrlIsRewritten() {
             def events = []
             def env = checkoutEnv(
                 [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
                 events, 'git@github.com:PingCAP-QE/tidb-test.git')
 
-            assertTrue("the cdn PAT must answer the 401: ${events}",
+            assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
             assertFalse("the SSH key must not be used for an HTTP url: ${events}",
                 events.any { it.startsWith('sshagent:') })
@@ -458,7 +458,7 @@ class TestComponent {
                 [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
                 events, 'https://github.com/PingCAP-QE/tidb-test.git')
 
-            assertTrue("the cdn PAT must answer the 401: ${events}",
+            assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
             assertTrue(env.contains(
                 'TIPIPELINE_CHECKOUT_REMOTE=http://git-cdn.cache.svc:8000/PingCAP-QE/tidb-test.git'))
@@ -507,7 +507,7 @@ class TestComponent {
          * and the SSH agent, so pinned-PR checkouts there must not change.
          */
         @Test
-        void shouldKeepTheCdnHelperAndSshAgentOnThePatPathForPinnedPr() {
+        void shouldKeepOnlyExplicitSshForPinnedPr() {
             def events = []
             def script = loadWithTransports(
                 [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
@@ -515,7 +515,7 @@ class TestComponent {
 
             script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git', 'master', ['PR:1'], 'github-bot-ssh')
 
-            assertTrue("the cdn PAT must wrap the fetch: ${events}",
+            assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
             assertTrue("the SSH key must be loaded: ${events}",
                 events.contains('sshagent:[github-bot-ssh]'))
@@ -591,7 +591,6 @@ class TestComponent {
             ] + overrides
         }
 
-        /** The broker helper announces itself; the cdn PAT helper does not. */
         private static boolean minted(List events) {
             return events.any { it.toString().contains('(token broker)') }
         }
@@ -620,7 +619,7 @@ class TestComponent {
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
-            assertTrue("the cdn PAT must be used: ${events}",
+            assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
         }
 
@@ -629,12 +628,12 @@ class TestComponent {
             def events = []
             def script = loadWithTransports(brokerEnv(), events)
 
-            // Same organization, but another repository: still on the PAT path.
+            // Same organization, but another repository: anonymous on the CDN.
             script.checkoutSingle('git@github.com:pingcap-inc/tidb.git',
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
-            assertTrue("the cdn PAT must be used: ${events}",
+            assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
         }
 
@@ -660,7 +659,7 @@ class TestComponent {
                     'release-8.5', 'release-8.5', 'github-bot-ssh')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
-            assertTrue("the cdn PAT must be used: ${events}",
+            assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
         }
 
@@ -693,11 +692,6 @@ class TestComponent {
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/pull/*:refs/remotes/origin/pr/*'))
         }
 
-        /**
-         * The `pr/<N>` path used to be the only credential consumer that relied
-         * on the git-cdn PAT. Once that PAT is gone, a pinned tidb-test PR has
-         * to mint its token like every other brokered checkout.
-         */
         @Test
         void shouldMintForPinnedPrCheckout() {
             def events = []

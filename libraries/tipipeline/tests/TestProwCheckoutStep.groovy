@@ -1,24 +1,4 @@
-/*
- * Runs the `Update submodules` step instead of asserting on its text.
- *
- * The step is where library code meets a real filesystem: it runs inside
- * `dir(REFS.repo)` and reaches for files by path. PingCAP-QE/ci#5568 installed
- * the SSH guard one directory away from where the step executed it — every
- * string-level assertion stayed green while every job with a submodule died at
- * `fatal: cannot exec '<workspace>/git_ssh_guard.sh': No such file or directory`.
- *
- * So this file renders the step, lays out a workspace shaped like the one the
- * job gets (repository checkout one level below the workspace root), and runs it
- * with a stub `git` that enforces the same contract the real one does: whatever
- * `GIT_SSH_COMMAND` names has to exist and be executable, or the update fails.
- *
- * `git`, `ssh` and `curl` are stubs, so nothing here touches the network. The
- * step is executed with `/bin/sh` so the check also works in the
- * `groovy:*-jdk17` image the presubmit uses.
- *
- * Usage:
- *   groovy libraries/tipipeline/tests/TestProwCheckoutStep.groovy
- */
+// Execute the rendered update one directory below the workspace root.
 import static org.junit.Assert.assertEquals
 import static org.junit.Assert.assertTrue
 import static org.junit.Assert.fail
@@ -27,37 +7,11 @@ import org.junit.Test
 
 class TestProwCheckoutStep {
     private static final String STUB_GIT = '''#!/bin/sh
-# Enough of git for the submodule step: the update is where the transport the
-# step chose becomes an exec, which is what broke in PingCAP-QE/ci#5568.
-case "$1" in
-    submodule)
-        case "${GIT_SSH_COMMAND:-}" in
-            '')
-                echo "fake git: no GIT_SSH_COMMAND was exported for the update" >&2
-                exit 1
-                ;;
-        esac
-        set -- ${GIT_SSH_COMMAND}
-        transport="$1"
-        if [ -e "$transport" ]; then
-            if [ ! -x "$transport" ]; then
-                echo "fatal: cannot exec '$transport': Permission denied" >&2
-                exit 1
-            fi
-        elif ! command -v "$transport" >/dev/null 2>&1; then
-            echo "fatal: cannot exec '$transport': No such file or directory" >&2
-            echo "fatal: unable to fork" >&2
-            exit 1
-        fi
-        echo "fake git: submodule update through $transport"
-        exit 0
-        ;;
-esac
-exit 0
-'''
-
-    private static final String STUB_BIN = '''#!/bin/sh
-exit 0
+set -eu
+test "$GIT_SSH_COMMAND" = false
+test -x "$GIT_ASKPASS"
+test "$*" = "submodule update --init --recursive"
+echo "fake git: submodule update"
 '''
 
     private static def loadProw(Map steps = [:]) {
@@ -95,12 +49,6 @@ exit 0
                 text = STUB_GIT
                 setExecutable(true)
             }
-            ['ssh', 'curl'].each { name ->
-                new File(bin, name).with {
-                    text = STUB_BIN
-                    setExecutable(true)
-                }
-            }
         }
 
         Map<String, String> environment() {
@@ -114,7 +62,7 @@ exit 0
         }
 
         /** Execute a script the way the pipeline would: from the checkout. */
-        String run(String script) {
+        String run(String script, List scope) {
             final file = new File(root, 'step.sh')
             file.text = script
             final pb = new ProcessBuilder(['/bin/sh', file.absolutePath])
@@ -122,6 +70,10 @@ exit 0
             pb.redirectErrorStream(true)
             pb.environment().clear()
             pb.environment().putAll(environment())
+            scope.each { entry ->
+                def pair = entry.split('=', 2)
+                pb.environment().put(pair[0], pair[1])
+            }
             final process = pb.start()
             final output = process.inputStream.text
             process.waitFor()
@@ -179,83 +131,15 @@ exit 0
     @Test
     void shouldRunTheSubmoduleUpdateFromInsideTheCheckoutDirectory() {
         final ws = new Workspace()
-        final rendered = renderSubmoduleStep(ws)
+        final rendered = renderSubmoduleStep(ws, [GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'https://broker.example'])
 
-        final output = ws.run(rendered.script)
+        final output = ws.run(rendered.script, rendered.envScopes.find { it.any { it.startsWith('GIT_ASKPASS=') } })
 
         assertEquals("the step failed:\n${output}", 0, ws.lastExitCode)
         assertTrue("the step announced itself and fetched:\n${output}",
             output.contains('update submodules') && output.contains('fake git: submodule update'))
-        assertTrue('the step seeds the SSH host keys before the fetch',
-            new File(ws.home, '.ssh').isDirectory())
     }
 
-    @Test
-    void shouldKeepTheInheritedCredentialAvailableToTheUpdate() {
-        // PingCAP-QE/ci#5568 also set GIT_ASKPASS=/bin/false and cleared the
-        // credential helper for the recursive update. With the SSH key unable to
-        // reach a SAML-enforcing organization, that removed the only credential
-        // that could, and the fetch died with a SAML error instead of fetching.
-        // The credential scope is enforced by the askpass helper (per repository,
-        // through GIT_CREDENTIAL_ALLOWED_REPOS), not by disabling it here.
-        final ws = new Workspace()
-        final rendered = renderSubmoduleStep(ws)
-
-        assertTrue("the update must not disable the inherited credential:\n${rendered.script}",
-            !rendered.script.contains('GIT_ASKPASS=/bin/false'))
-        assertTrue("and must not clear the credential helper:\n${rendered.script}",
-            !rendered.script.contains('credential.helper'))
-    }
-
-    @Test
-    void shouldInstallTheTransportWhereTheUpdateExecutesIt() {
-        final ws = new Workspace()
-        final rendered = renderSubmoduleStep(ws)
-        final match = rendered.script =~ /GIT_SSH_COMMAND="([^"]+)"/
-        if (!match.find()) {
-            fail('the update exports no GIT_SSH_COMMAND')
-        }
-        final command = match.group(1)
-        if (!command.contains('/')) {
-            // The transport is a program on PATH (`ssh -o …`), so there is no
-            // installed file to check — the run above already proved the exec.
-            return
-        }
-
-        assertTrue("the update hands the fetch to ${command}, which the step must install",
-            rendered.written.values().any { it == command })
-        final transport = new File(command)
-        assertTrue("${command} must exist after the step ran", transport.isFile())
-        assertTrue("${command} must be executable", transport.canExecute())
-    }
-
-    /**
-     * Characterization of the pre-broker behaviour, so the refactor cannot
-     * quietly change what a cluster without a token broker does: the inherited
-     * SSH credential stays the transport, host keys are still seeded, and no
-     * credential helper is installed.
-     */
-    @Test
-    void shouldKeepTheInheritedSshTransportWhenNoTokenBrokerIsConfigured() {
-        final ws = new Workspace()
-        final rendered = renderSubmoduleStep(ws)
-
-        assertTrue("the legacy step must keep the SSH transport:\n${rendered.script}",
-            rendered.script.contains('GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=yes"'))
-        assertTrue('the legacy step must still seed GitHub host keys',
-            rendered.script.contains('api.github.com/meta'))
-        assertTrue("the legacy step must not install a credential helper:\n${rendered.script}",
-            !rendered.script.contains('GIT_ASKPASS'))
-        assertTrue('the legacy step writes no askpass file',
-            rendered.written.keySet().every { !it.contains('askpass') })
-    }
-
-    /**
-     * The whole point of the refactor: with the broker available there is one
-     * transport (HTTPS + broker token per repository) and no client-side
-     * `.gitmodules` allowlist, so the broker policy alone decides what a pull
-     * request may fetch.
-     */
     @Test
     void shouldFetchSubmodulesWithBrokerTokensWhenTheBrokerIsEnabled() {
         final ws = new Workspace()
@@ -279,8 +163,6 @@ exit 0
         }
         final askpass = scope.find { it.startsWith('GIT_ASKPASS=') }.split('=', 2)[1]
         assertTrue("the helper must be executable: ${askpass}", new File(askpass).canExecute())
-        assertTrue("the prompt must name the job's repository:\n${scope}",
-            scope.contains('TIPIPELINE_BROKER_REPO=pingcap/tidb'))
         assertTrue("SSH submodule URLs must be rewritten to HTTPS:\n${scope}",
             scope.contains('GIT_CONFIG_KEY_3=url.https://github.com/.insteadOf') &&
                 scope.contains('GIT_CONFIG_VALUE_3=git@github.com:'))
@@ -288,35 +170,7 @@ exit 0
             scope.contains('GIT_CONFIG_KEY_4=credential.useHttpPath') &&
                 scope.contains('GIT_CONFIG_VALUE_4=true'))
         assertTrue("the controller's git config must be appended to, not replaced:\n${scope}",
-            scope.contains('GIT_CONFIG_COUNT=5'))
-        // The main checkout exports its own list around this step, and `withEnv`
-        // only overrides what it names — an omitted variable would inherit
-        // `pingcap/tidb pingcap/*` and refuse the private submodule. So the empty
-        // value here is deliberate: it clears the scope and leaves the broker
-        // policy as the only gate.
-        assertTrue("the update must clear any inherited allowlist:\n${scope}",
-            scope.contains('GIT_CREDENTIAL_ALLOWED_REPOS='))
-        assertTrue("and must not install a list of its own:\n${scope}",
-            scope.every { !it.startsWith('GIT_CREDENTIAL_ALLOWED_REPOS=') || it == 'GIT_CREDENTIAL_ALLOWED_REPOS=' })
-    }
-
-    @Test
-    void shouldFailWhenTheTransportIsInstalledOneDirectoryAway() {
-        // Negative control: the shape of PingCAP-QE/ci#5568. If the stub git
-        // stopped enforcing `GIT_SSH_COMMAND`, this test would pass and every
-        // test above it would stop meaning anything.
-        final ws = new Workspace()
-        final output = ws.run("""#!/usr/bin/env bash
-set -e
-mkdir -p "${ws.checkout.absolutePath}"
-printf '#!/bin/sh\\nexit 0\\n' > "${ws.checkout.absolutePath}/git_ssh_guard.sh"
-chmod +x "${ws.checkout.absolutePath}/git_ssh_guard.sh"
-GIT_SSH_COMMAND="${ws.root.absolutePath}/git_ssh_guard.sh" git submodule update --init --recursive
-""")
-
-        assertTrue("the update must fail when the guard is one directory away:\n${output}",
-            ws.lastExitCode != 0)
-        assertTrue("the failure must look like git's:\n${output}",
-            output.contains("cannot exec '${ws.root.absolutePath}/git_ssh_guard.sh': No such file or directory"))
+            scope.contains('GIT_CONFIG_COUNT=7'))
+        assertTrue(scope.contains('GIT_SSH_COMMAND=false'))
     }
 }

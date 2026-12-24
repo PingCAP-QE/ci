@@ -7,9 +7,6 @@
 # Example:
 # secret_echo	^libraries/tipipeline/vars/example/legacy-debug\.groovy$
 
-# The GIT_ASKPASS helper must write the credential to stdout: that is git's
-# askpass contract (git reads the helper's stdout, not the build log).
-secret_echo	^libraries/tipipeline/resources/scripts/git_askpass\.sh$
 
 # The credential-policy regression test intentionally contains fake secret
 # literals and secret echoes to prove the policy blocks them.
