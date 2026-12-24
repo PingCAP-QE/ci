@@ -74,7 +74,7 @@ spec:
         git branch --contains > /workspace/branches.txt
         cat /workspace/branches.txt
     - name: compute-version
-      image: denoland/deno:2.9.8
+      image: denoland/deno:2.9.10
       when:
         - input: $(params.component)
           operator: notin
@@ -94,7 +94,7 @@ spec:
         - --save_build_git_tag_file=/workspace/new-tag
         - --save_release_version_file=/workspace/release-version.txt
     - name: validate-version
-      image: denoland/deno:2.9.8
+      image: denoland/deno:2.9.10
       args:
         - $(params.component)
         - $(params.git-ref)

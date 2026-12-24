@@ -22,7 +22,7 @@ postsubmits:
               sizeLimit: 1Mi
         initContainers:
           - name: issue
-            image: denoland/deno:2.9.8
+            image: denoland/deno:2.9.10
             restartPolicy: Always
             # Prow allows native sidecars. Gate the tools on the complete file set.
             startupProbe:

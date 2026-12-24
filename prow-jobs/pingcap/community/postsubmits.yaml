@@ -19,7 +19,7 @@ postsubmits:
                     expirationSeconds: 3600
         containers:
           - name: main
-            image: denoland/deno:2.9.8
+            image: denoland/deno:2.9.10
             volumeMounts:
               - name: broker
                 mountPath: /var/run/prow-broker
@@ -67,7 +67,7 @@ postsubmits:
                     expirationSeconds: 3600
         containers:
           - name: main
-            image: denoland/deno:2.9.8
+            image: denoland/deno:2.9.10
             volumeMounts:
               - name: broker
                 mountPath: /var/run/prow-broker
