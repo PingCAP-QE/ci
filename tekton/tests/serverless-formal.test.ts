@@ -57,8 +57,12 @@ Deno.test("formal routes only accept maintained sources, branches and version ta
   }
   for (const product of ["tidb-cse", "pd-cse"]) {
     const body = payload(`tidbcloud/${product}`, "branch-push");
-    body.ref = "refs/heads/hotfix-release-8.5-f7fbb08";
-    assert(filter(push, body));
+    for (
+      const branch of ["hotfix-release-8.5-f7fbb08", "hotfix-any-branch"]
+    ) {
+      body.ref = `refs/heads/${branch}`;
+      assert(filter(push, body));
+    }
   }
   for (
     const repo of [
