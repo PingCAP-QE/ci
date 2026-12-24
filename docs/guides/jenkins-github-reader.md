@@ -74,3 +74,13 @@ checkout and the existing Node.js runtime settings for tests.
 Verify one production build by matching its main Pod IP to a read-only
 Broker issuance for `tidb-test`. Check that matrix Pods have neither
 the reader annotation nor a `broker-token` volume.
+
+## Private tidb-test pull requests
+
+Across latest and releases 6.5, 7.1 and 8.5, the first agent uses
+`jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod.yaml` for Go builds
+or `pod-utils.yaml` when preparation also needs utilities. Only golang
+receives the Broker token. The single-agent ghpr_build keeps that identity
+through the build. Separate test agents use the job-local pod.yaml without
+reader access. Check both agent specs and correlate checkout with a
+jenkins-tidb/github-reader contents-read event for PingCAP-QE/tidb-test.

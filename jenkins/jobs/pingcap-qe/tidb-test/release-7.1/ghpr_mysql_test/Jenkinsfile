@@ -3,8 +3,8 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final GIT_FULL_REPO_NAME = 'PingCAP-QE/tidb-test'
+final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod.yaml"
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap-qe/tidb-test/release-7.1/ghpr_mysql_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
@@ -13,7 +13,7 @@ pipeline {
     agent {
         kubernetes {
             namespace K8S_NAMESPACE
-            yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+            yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
             retries 2
             workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
             defaultContainer 'golang'
@@ -39,7 +39,7 @@ pipeline {
                     cache(path: "./", includes: '**/*', key: prow.getCacheKey('git', REFS), restoreKeys: prow.getRestoreKeys('git', REFS)) {
                         retry(2) {
                             script {
-                                prow.checkoutRefs(REFS, credentialsId = GIT_CREDENTIALS_ID, timeout = 5)
+                                prow.checkoutRefs(REFS)
                             }
                         }
                     }

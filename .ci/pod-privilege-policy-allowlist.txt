@@ -134,3 +134,4 @@ serviceAccount	^jenkins/jobs/pingcap/tiflash/latest/pull_unit_[^/]+/pod\.yaml$	g
 serviceAccount	^jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen/pod-main\.yaml$	github-reader	2027-05-31	Read pingcap/ticse in checkout only
 serviceAccount	^jenkins/jobs/pingcap-inc/enterprise-extensions/latest/pr_verify/pod\.yaml$	github-reader	2027-05-31	Private main checkout in golang
 serviceAccount	^jenkins/jobs/pingcap-inc/tiflash-scripts/latest/(pull_regression_test|pull_schrodinger_test)/pod\.yaml$	github-reader	2027-05-31	Private main checkout in checkout
+serviceAccount	^jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod(-utils)?\.yaml$	github-reader	2027-05-31	Private tidb-test checkout in golang only
