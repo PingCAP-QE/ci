@@ -66,7 +66,7 @@ spec:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    base="$PUBLISHER_URL"
+    base="${PUBLISHER_URL%/}"
     ids_file="$UNIT_IDS_FILE"
     summary_file="$SUMMARY_FILE"
     timeout_seconds="$TIMEOUT_SECONDS"
@@ -89,12 +89,23 @@ spec:
 
     deadline=$(( $(date +%s) + timeout_seconds ))
     while :; do
+      # Match submit-publish-images. Reload the rotating token on each poll
+      # and never send it to a caller-supplied alternative publisher.
+      header=""
+      if [[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]; then
+        token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+        if [[ -z "$token" ]]; then
+          echo "Missing TiBuild service account token" >&2
+          exit 1
+        fi
+        header="Authorization: Bearer ${token}"
+      fi
       pending=0
       failed=0
       index=0
       for unit_id in ${ids//,/ }; do
         index=$((index + 1))
-        body="$(curl -fsS "${base}/api/v2/publish/units/${unit_id}")" || {
+        body="$(curl -q -fsS -H @- "${base}/api/v2/publish/units/${unit_id}" <<<"$header")" || {
           echo "Failed to read publication unit ${unit_id}" >&2
           exit 1
         }

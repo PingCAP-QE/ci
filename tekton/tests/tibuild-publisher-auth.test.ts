@@ -137,6 +137,17 @@ Deno.test("the delivery tasks send the service account token", () => {
   assert(imageScript.includes(bearerHeader), "authenticate image submissions");
   assert(imageScript.includes("curl -f"), "fail on a rejected submission");
 
+  const pollScript = load<InlineScript>(
+    "tekton/v1/step-actions/wait-publish-units.yaml",
+  ).spec.script ?? "";
+  assert(
+    pollScript.includes('[[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]'),
+    "only send the token to the internal TiBuild service",
+  );
+  assert(pollScript.includes(tokenFile), "read the pod token when polling");
+  assert(pollScript.includes(bearerHeader), "authenticate image status reads");
+  assert(pollScript.includes("curl -q -fsS"), "fail on a rejected poll");
+
   const kernelScript = load<InlineScript>(
     "tekton/v1/step-actions/request-kernel-image-sync.yaml",
   ).spec.script ?? "";
