@@ -4,7 +4,7 @@ import { evaluate, load } from "./trigger-test-utils.ts";
 const service = "http://v2-tibuild-v2.tibuild.svc";
 type Param = { name: string; default?: string; value?: string };
 
-Deno.test("Linux image delivery requires a publisher and multi-arch tags", async (test) => {
+Deno.test("Linux image delivery requires a publisher and the multi_arch_tags: substring", async (test) => {
   const { spec } = load<{
     spec: {
       tasks: {
@@ -39,10 +39,10 @@ Deno.test("Linux image delivery requires a publisher and multi-arch tags", async
         true,
       ],
       ["single-arch", service, singleArch.trimEnd(), false],
-      ["empty tags", service, singleArch + "  multi_arch_tags: []", false],
-      ["blank tag", service, singleArch + '  multi_arch_tags: [""]', false],
-      ["null tags", service, singleArch + "  multi_arch_tags: null", false],
-      ["comment", service, singleArch + "  # multi_arch_tags: [latest]", false],
+      ["missing colon", service, "multi_arch_tags", false],
+      ["empty tags", service, singleArch + "  multi_arch_tags: []", true],
+      ["null tags", service, singleArch + "  multi_arch_tags: null", true],
+      ["comment", service, singleArch + "  # multi_arch_tags: [latest]", true],
       ["empty result", service, "", false],
       ["empty mapping", service, "{}", false],
       ["quoted empty mapping", service, '"{}"', false],

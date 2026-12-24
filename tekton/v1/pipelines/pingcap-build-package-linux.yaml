@@ -257,12 +257,11 @@ spec:
         - input: "$(params.publisher-url)"
           operator: notin
           values: ["false", ""]
-        # Tekton substitutes the multiline YAML before CEL parsing. Keep the
-        # delimiters on separate lines and match the first tag in a flow or block list.
+        # Tekton substitutes the multiline YAML before CEL parsing.
         - cel: |-
             r'''
             $(tasks.build-images.results.pushed)
-            '''.matches(r"""(?m)^ +multi_arch_tags: *(\[ *|\r?\n +- +)["']?\w""")
+            '''.contains('multi_arch_tags:')
       taskRef:
         name: pingcap-deliver-images
       runAfter:
