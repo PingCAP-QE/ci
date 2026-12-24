@@ -61,10 +61,6 @@ TiUP and image delivery. GCP build bindings supply the service address.
 Serverless branch and tag triggers supply it directly and publish only images.
 Darwin builds produce binaries only.
 
-Linux builds run `deliver-images` only when at least one image has a non-empty
-tag in `multi_arch_tags`. The `has-multi-arch` Task result controls this check.
-Delivery still receives the full `pushed` YAML, including single-arch tags.
-
 An empty or `"false"` URL skips delivery in build pipelines. Current DevBuild,
 hotfix candidate and private GSA builds use an empty URL. GA releases require
 a working publisher.
@@ -97,7 +93,6 @@ a working publisher.
 ### Automated Configuration Tests
 
 Tests use Deno/TypeScript in `tests/`, alongside the existing GitHub event helper.
-The image delivery test runs the Task's shell script with Mike Farah's `yq` v4.
 Run from the repository root:
 
 ```bash

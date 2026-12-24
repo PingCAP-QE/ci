@@ -27,9 +27,6 @@ spec:
     - description: Built and pushed images, it will be a yaml content.
       name: pushed
       type: string
-    - name: has-multi-arch
-      description: Whether any pushed image has a non-empty multi-arch tag.
-      type: string
     - name: pushed-binaries
       type: string
   params:
@@ -77,8 +74,6 @@ spec:
           value: "$(workspaces.source.path)/.tibuild-release"
         - name: BINARY_RESULT
           value: "$(results.pushed-binaries.path)"
-        - name: HAS_MULTI_ARCH_RESULT
-          value: "$(results.has-multi-arch.path)"
         - name: GIT_URL
           value: "$(params.git-url)"
         - name: COMPONENT
@@ -178,7 +173,6 @@ spec:
           echo -n "false" > "$(step.results.generated.path)"
           echo "🤷 no output script generated!"
           printf '"{}"' > "$pushed_result_path"
-          printf '%s' false > "$HAS_MULTI_ARCH_RESULT"
         fi
     - name: build-and-publish
       image: ghcr.io/osscontainertools/kaniko:v1.24.3-debug
@@ -268,18 +262,8 @@ spec:
       env:
         - name: PUSHED_RESULT
           value: "$(results.pushed.path)"
-        - name: HAS_MULTI_ARCH_RESULT
-          value: "$(results.has-multi-arch.path)"
       script: |
         #!/bin/sh
         set -e
         script="/workspace/build-package-images.sh"
         "$script" -P -m -o "${PUSHED_RESULT}" # -P means disable build and push the image.
-
-        # Read the final tags here so the Pipeline never interpolates YAML into CEL.
-        has_multi_arch="$(yq -o=json '
-          [.images[] | .multi_arch_tags | select(tag == "!!seq") | .[]
-            | select(tag == "!!str" and . != "")]
-          | length > 0
-        ' "$PUSHED_RESULT")"
-        printf '%s' "$has_multi_arch" > "$HAS_MULTI_ARCH_RESULT"
