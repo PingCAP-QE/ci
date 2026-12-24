@@ -55,6 +55,11 @@ Deno.test("formal routes only accept maintained sources, branches and version ta
     body.ref = `refs/heads/release-8.5-keyspace-${date}`;
     assert(filter(push, body));
   }
+  for (const product of ["tidb-cse", "pd-cse"]) {
+    const body = payload(`tidbcloud/${product}`, "branch-push");
+    body.ref = "refs/heads/hotfix-release-8.5-f7fbb08";
+    assert(filter(push, body));
+  }
   for (
     const repo of [
       "tidbcloud/tikv",
@@ -64,6 +69,13 @@ Deno.test("formal routes only accept maintained sources, branches and version ta
   ) {
     assertFalse(filter(tag, payload(repo, "tag-create")));
     assertFalse(filter(push, payload(repo, "branch-push")));
+  }
+  for (
+    const product of ["tidb-operator-cse", "cassandra-on-mysql", "qdrant-on-tidb"]
+  ) {
+    const body = payload(`tidbcloud/${product}`, "branch-push");
+    body.ref = "refs/heads/hotfix-release-8.5-f7fbb08";
+    assertFalse(filter(push, body));
   }
 });
 
