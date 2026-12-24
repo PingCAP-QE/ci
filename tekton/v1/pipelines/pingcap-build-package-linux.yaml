@@ -257,8 +257,11 @@ spec:
         - input: "$(params.publisher-url)"
           operator: notin
           values: ["false", ""]
-        - cel: >-
-            '$(tasks.build-images.results.pushed)'.contains('multi_arch_tags:')
+        # Tekton substitutes the multiline YAML before CEL parsing.
+        - cel: |-
+            r'''
+            $(tasks.build-images.results.pushed)
+            '''.contains('multi_arch_tags:')
       taskRef:
         name: pingcap-deliver-images
       runAfter:

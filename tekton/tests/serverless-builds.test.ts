@@ -1187,10 +1187,13 @@ Deno.test("template run counts and existing Pipeline/Task contracts are preserve
           values: ["release"],
         });
       } else {
-        assertEquals(task.when?.[1], {
-          cel:
-            "'$(tasks.build-images.results.pushed)'.contains('multi_arch_tags:')",
-        });
+        const guard = task.when?.[1];
+        assert(guard && "cel" in guard);
+        assert(guard.cel.includes("$(tasks.build-images.results.pushed)"));
+        assertEquals(
+          task.params.find((param) => param.name === "src")?.value,
+          "$(tasks.build-images.results.pushed)",
+        );
       }
       assertEquals(task.when?.length, task.name === "deliver-binaries" ? 4 : 2);
     }

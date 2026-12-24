@@ -4,7 +4,7 @@ import { evaluate, load } from "./trigger-test-utils.ts";
 const service = "http://v2-tibuild-v2.tibuild.svc";
 type Param = { name: string; default?: string; value?: string };
 
-Deno.test("Linux image delivery requires a publisher and multi-arch tags", async (test) => {
+Deno.test("Linux image delivery requires a publisher and the multi_arch_tags: substring", async (test) => {
   const { spec } = load<{
     spec: {
       tasks: {
@@ -17,15 +17,35 @@ Deno.test("Linux image delivery requires a publisher and multi-arch tags", async
     };
   }>("tekton/v1/pipelines/pingcap-build-package-linux.yaml");
   const delivery = spec.tasks.find((task) => task.name === "deliver-images")!;
-  const multiArch = "images:\n  multi_arch_tags:\n    - registry/image:latest";
+  const singleArch = `images:
+- repo: registry/image
+  tag: "latest_linux_amd64"
+  digest: 'sha256:abcd'
+`;
+  const multiArch = singleArch + '  multi_arch_tags: ["latest", "v1"]';
   for (
     const [name, publisher, pushed, expected] of [
-      ["multi-arch tags", service, multiArch, true],
+      ["inline tags", service, multiArch, true],
+      [
+        "block tags",
+        service,
+        singleArch + "  multi_arch_tags:\n    - latest\n",
+        true,
+      ],
+      [
+        "mixed images",
+        service,
+        singleArch + "- repo: registry/other\n  multi_arch_tags: [v1]",
+        true,
+      ],
+      ["single-arch", service, singleArch.trimEnd(), false],
+      ["missing colon", service, "multi_arch_tags", false],
+      ["empty tags", service, singleArch + "  multi_arch_tags: []", true],
+      ["null tags", service, singleArch + "  multi_arch_tags: null", true],
+      ["comment", service, singleArch + "  # multi_arch_tags: [latest]", true],
       ["empty result", service, "", false],
       ["empty mapping", service, "{}", false],
       ["quoted empty mapping", service, '"{}"', false],
-      ["single-arch tags", service, "tags:\n  - registry/image:amd64", false],
-      ["missing colon", service, "multi_arch_tags", false],
       ["empty publisher", "", multiArch, false],
       ["disabled publisher", "false", multiArch, false],
     ] as const
@@ -33,13 +53,12 @@ Deno.test("Linux image delivery requires a publisher and multi-arch tags", async
     await test.step(name, () => {
       const matches = delivery.when.every((condition) => {
         if ("cel" in condition) {
-          return evaluate(
-            condition.cel.replace(
-              "'$(tasks.build-images.results.pushed)'",
-              "body.pushed",
-            ),
-            { pushed },
-          ) === true;
+          // Tekton substitutes the raw result before CEL parses the expression.
+          const expression = condition.cel.replaceAll(
+            "$(tasks.build-images.results.pushed)",
+            () => pushed,
+          );
+          return evaluate(expression, {}) === true;
         }
         assertEquals(condition.input, "$(params.publisher-url)");
         assertEquals(condition.operator, "notin");
