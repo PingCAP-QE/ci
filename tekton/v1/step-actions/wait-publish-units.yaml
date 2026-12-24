@@ -66,7 +66,6 @@ spec:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    base="$PUBLISHER_URL"
     ids_file="$UNIT_IDS_FILE"
     summary_file="$SUMMARY_FILE"
     timeout_seconds="$TIMEOUT_SECONDS"
@@ -84,6 +83,17 @@ spec:
       exit 0
     fi
 
+    # curl reads the token file on each request, including after rotation.
+    base="${PUBLISHER_URL%/}"
+    auth=()
+    if [[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]; then
+      auth=(
+        --location --max-redirs 0
+        --variable 'sa@/var/run/secrets/kubernetes.io/serviceaccount/token'
+        --expand-header 'Authorization: Bearer {{sa:trim}}'
+      )
+    fi
+
     work_dir="$(mktemp -d)"
     trap 'rm -rf "$work_dir"' EXIT
 
@@ -94,7 +104,7 @@ spec:
       index=0
       for unit_id in ${ids//,/ }; do
         index=$((index + 1))
-        body="$(curl -fsS "${base}/api/v2/publish/units/${unit_id}")" || {
+        body="$(curl -q -fsS "${auth[@]}" --url "${base}/api/v2/publish/units/${unit_id}")" || {
           echo "Failed to read publication unit ${unit_id}" >&2
           exit 1
         }
