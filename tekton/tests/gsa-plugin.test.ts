@@ -134,11 +134,19 @@ Deno.test("Pinned GSA refspec preserves PR tags on initial builds and reruns", (
   }
 });
 
+const resolver = task.spec.steps.find((s) => s.name === "resolve-external")!;
+
+function resolverEnv(params: Record<string, string>) {
+  return Object.fromEntries(resolver.env.map((e) => [
+    e.name,
+    e.value.replace(/\$\(params\.([\w-]+)\)/g, (_, key) => params[key] ?? ""),
+  ]));
+}
+
 Deno.test("Plugin resolver uses the explicit ref, PR base or pinned hotfix on rerun", () => {
-  const step = task.spec.steps.find((s) => s.name === "resolve-external")!;
   const dir = Deno.makeTempDirSync();
   try {
-    const script = step.script.replaceAll("/workspace/", dir + "/");
+    const script = resolver.script.replaceAll("/workspace/", dir + "/");
     const base = "release-8.5-20260101-v8.5.6";
     for (
       const [ref, override, tag, want, source = url] of [
@@ -172,24 +180,13 @@ Deno.test("Plugin resolver uses the explicit ref, PR base or pinned hotfix on re
         "external-git-url":
           "https://github.com/pingcap-inc/enterprise-plugin.git",
       };
-      const env = Object.fromEntries(
-        step.env.map(
-          (e) => [
-            e.name,
-            e.value.replace(
-              /\$\(params\.([\w-]+)\)/g,
-              (_, key) => params[key] ?? "",
-            ),
-          ],
-        ),
-      );
       const result = new Deno.Command("sh", {
         cwd: dir,
         args: [
           "-c",
           'git() { if [ "$1" = describe ]; then echo "$TAG"; fi; }\n' + script,
         ],
-        env: { ...env, TAG: tag },
+        env: { ...resolverEnv(params), TAG: tag },
       }).outputSync();
       assertEquals(
         result.success,
@@ -201,6 +198,75 @@ Deno.test("Plugin resolver uses the explicit ref, PR base or pinned hotfix on re
           Deno.readTextFileSync(dir + "/pingcap-external-revision"),
           want,
         );
+      }
+    }
+  } finally {
+    Deno.removeSync(dir, { recursive: true });
+  }
+});
+
+Deno.test("Hotfix tags use the shared Git config and only fall back after a successful lookup", () => {
+  const dir = Deno.makeTempDirSync();
+  try {
+    // Only the shared home can resolve this URL. No network or credentials needed.
+    const home = dir + "/shared";
+    Deno.mkdirSync(home);
+    const tag = "v8.5.8-20261224-530669a";
+    const setup = new Deno.Command("sh", {
+      cwd: dir,
+      env: { HOME: home, GIT_CONFIG_NOSYSTEM: "1" },
+      args: [
+        "-ec",
+        `
+        git init -q
+        git -c user.name=test -c user.email=test@example.com commit -qm test --allow-empty
+        git branch release-8.5
+        git branch release-8.5.8
+        git config --global url."$PWD".insteadOf plugin:repo
+      `,
+      ],
+    }).outputSync();
+    assert(setup.success, new TextDecoder().decode(setup.stderr));
+
+    for (
+      const [ref, remote, want, diagnostic] of [
+        [tag, "plugin:repo", "release-8.5.8"],
+        ["v8.5.9-20261224-abcdef0", "plugin:repo", "release-8.5"],
+        [
+          "v8.4.1-20261224-abcdef0",
+          "plugin:repo",
+          "",
+          "No plugin branch found",
+        ],
+        [tag, dir + "/missing", "", "Failed to query plugin branches"],
+      ]
+    ) {
+      const result = new Deno.Command("sh", {
+        cwd: dir,
+        args: ["-c", resolver.script.replaceAll("/workspace/", dir + "/")],
+        env: {
+          HOME: dir,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_ALLOW_PROTOCOL: "file",
+          ...resolverEnv({
+            "userHome": home,
+            "git-ref": ref,
+            "url": "https://github.com/pingcap/tidb.git",
+            "external-git-url": remote,
+          }),
+        },
+      }).outputSync();
+      const error = new TextDecoder().decode(result.stderr);
+      assertEquals(result.success, !!want, error);
+      if (want) {
+        assertEquals(
+          Deno.readTextFileSync(dir + "/pingcap-external-revision"),
+          want,
+          error,
+        );
+        Deno.removeSync(dir + "/pingcap-external-revision");
+      } else {
+        assert(error.includes(diagnostic), error);
       }
     }
   } finally {

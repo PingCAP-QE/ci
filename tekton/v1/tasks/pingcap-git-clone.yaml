@@ -305,6 +305,9 @@ spec:
           memory: 512Mi
           cpu: "100m"
       env:
+        # Use the broker credential helper configured by clone for private refs.
+        - name: HOME
+          value: "$(params.userHome)"
         - name: OUTPUT_PATH
           value: "$(workspaces.output.path)"
         - name: SUBDIRECTORY
@@ -357,27 +360,24 @@ spec:
           remote_url="$2"
 
           major_minor="${version_core%.*}"
-          patch="${version_core##*.}"
           candidate_exact="release-${version_core}"
           candidate_minor="release-${major_minor}"
-          candidate_prev=""
-          if [ "$patch" -gt 0 ] 2>/dev/null; then
-            candidate_prev="release-${major_minor}.$((patch - 1))"
+
+          if ! refs="$(git ls-remote --heads "$remote_url" "refs/heads/$candidate_exact" "refs/heads/$candidate_minor")"; then
+            echo "Failed to query plugin branches for $version_core" >&2
+            return 1
           fi
+          release_candidates="$(printf '%s\n' "$refs" | cut -f2)"
 
-          release_candidates="$(git ls-remote --heads "$remote_url" "refs/heads/release-${major_minor}*" 2>/dev/null | sed 's#.*refs/heads/##' | tr -d '\r' || true)"
-          echo "Remote release branches for ${major_minor}:" >&2
-          echo "$release_candidates" >&2
-
-          if echo "$release_candidates" | grep -qx "$candidate_exact"; then
+          if printf '%s\n' "$release_candidates" | grep -Fxq "refs/heads/$candidate_exact"; then
             echo "Matched exact patch release branch: $candidate_exact" >&2
             printf "%s" "$candidate_exact"
-          # elif [ -n "$candidate_prev" ] && echo "$release_candidates" | grep -qx "$candidate_prev"; then
-          #   echo "Matched previous patch release branch: $candidate_prev" >&2
-          #   printf "%s" "$candidate_prev"
-          else
+          elif printf '%s\n' "$release_candidates" | grep -Fxq "refs/heads/$candidate_minor"; then
             echo "Falling back to minor release branch: $candidate_minor" >&2
             printf "%s" "$candidate_minor"
+          else
+            echo "No plugin branch found for $candidate_exact or $candidate_minor" >&2
+            return 1
           fi
         }
 
