@@ -518,6 +518,7 @@ function parse_cli_args() {
     registry_host_community="${OCI_ARTIFACT_HOST_COMMUNITY:-us-docker.pkg.dev/pingcap-testing-account/hub}"
     # dev registry for pre-built binaries
     registry_host_dev="${OCI_ARTIFACT_HOST_DEV:-us-docker.pkg.dev/pingcap-testing-account/dev}"
+    registry_host_hotfix="${OCI_ARTIFACT_HOST_HOTFIX:-${registry_host%/*}/hotfix}"
 
     # Build OCI URL from registry, image path, and tag value.
     # If the tag value starts with "@", it is a pre-built binary marker:
@@ -530,15 +531,20 @@ function parse_cli_args() {
         local image_path="$2"
         local tag_value="$3"
         local tag_suffix="$4"
+        local real_tag
         if [[ "${tag_value}" == @* ]]; then
-            local real_tag="${tag_value#@}"
+            real_tag="${tag_value#@}"
             # Strip "_<os>_<arch>" suffix if present
             real_tag="${real_tag%_${tag_suffix}}_${tag_suffix}"
             echo "${registry_host_dev}/${image_path}:${real_tag}"
         else
-            # Strip "_<os>_<arch>" suffix if present
-            real_tag="${tag_value%_${tag_suffix}}_${tag_suffix}"
-            echo "${registry}/${image_path}:${real_tag}"
+            real_tag="${tag_value%_${tag_suffix}}"
+            if [[ "${real_tag}" =~ ^release-[0-9]+\.[0-9]+-[0-9]{8}-v[0-9]+\.[0-9]+\.[0-9]+(-.+)?$ ]] ||
+                [[ "${real_tag}" =~ ^release-[0-9]+\.[0-9]+\.[0-9]+-release\.[0-9]+-[0-9]{8}(-.+)?$ ]] ||
+                [[ "${real_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]{8}-[0-9a-f]{6,}$ ]]; then
+                registry="${registry_host_hotfix}"
+            fi
+            echo "${registry}/${image_path}:${real_tag}_${tag_suffix}"
         fi
     }
 

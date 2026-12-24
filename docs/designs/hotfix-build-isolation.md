@@ -56,6 +56,25 @@ triggers and the registry layout.
 | `dev` | ad-hoc / custom builds | no |
 | `tidbx` | nextgen builds | per delivery rules |
 
+## Downloading hotfix artifacts
+
+`scripts/artifacts/download_pingcap_oci_artifact.sh` selects the registry for
+each component independently. Both hotfix branch naming styles accepted by
+the Linux trigger and release-anchor tags (`vX.Y.Z-YYYYMMDD-<sha>`) use
+`hotfix`. Ordinary branches and official release tags, including
+`vX.Y.Z-release.N`, keep their existing registry. The `@` pre-built marker
+continues to select `dev`, even when the remaining tag resembles a hotfix ref.
+
+By default, the hotfix registry is a sibling of `OCI_ARTIFACT_HOST`: for
+example, `us-docker.pkg.dev/pingcap-testing-account/hub` becomes
+`us-docker.pkg.dev/pingcap-testing-account/hotfix`. Set
+`OCI_ARTIFACT_HOST_HOTFIX` to override that location. A missing hotfix artifact
+fails the download; it does not fall
+back to a potentially stale artifact in `hub`.
+
+Run the routing regression tests with
+`python3 .ci/test-download-pingcap-oci-artifact.py`.
+
 ## Retention
 
 The `hotfix` registry stores both officially released hotfix artifacts (built
