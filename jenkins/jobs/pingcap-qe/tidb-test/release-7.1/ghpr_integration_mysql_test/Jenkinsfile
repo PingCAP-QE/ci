@@ -3,8 +3,8 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final GIT_FULL_REPO_NAME = 'PingCAP-QE/tidb-test'
+final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod-utils.yaml"
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap-qe/tidb-test/release-7.1/ghpr_integration_mysql_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_PD = component.computeArtifactOciTagFromPR('pd', REFS.base_ref, REFS.pulls[0].title, 'master')
@@ -15,7 +15,7 @@ pipeline {
     agent {
         kubernetes {
             namespace K8S_NAMESPACE
-            yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+            yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
             retries 2
             workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
             defaultContainer 'golang'
@@ -41,7 +41,7 @@ pipeline {
                 }
                 dir("tidb-test") {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                     container("utils") {
                         dir('mysql_test/bin') {

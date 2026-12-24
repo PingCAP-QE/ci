@@ -11,7 +11,7 @@ while IFS= read -r file; do
     (($file | contains("/tiflash/") | not) or $names == ["runner"]) and
     (.spec | has("automountServiceAccountToken") | not) and
     (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
-    (($file | test("/(tidb|enterprise-extensions)/") | not) or $names == ["golang"]) and
+    (($file | test("/(tidb|tidb-test|enterprise-extensions)/") | not) or $names == ["golang"]) and
     (($file | test("/(cloud-storage-engine|tiflash-scripts)/") | not) or $names == ["checkout"]) and
     ($names | length > 0 and length == (unique | length)) and
     ($names | all(. != "jnlp" and . != "utils")) and
@@ -71,4 +71,21 @@ for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
     /withCiLabels\(TEST_POD_TEMPLATE_FILE,/ { tests++ }
     END { if (main != 1 || !matrices || tests != matrices) exit 1 }
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
+done
+
+# Only the first agent checks out the private tidb-test repository.
+repo=jenkins/jobs/pingcap-qe/tidb-test
+for pipeline in "$repo"/*/*/Jenkinsfile; do
+  template=pod.yaml
+  if grep -Fq 'container("utils")' "$pipeline"; then template=pod-utils.yaml; fi
+  checkout="$repo/common/checkout/$template"
+  grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
+  yq -e '.spec.serviceAccountName == "github-reader"' "$checkout" >/dev/null
+  agents=$(sed -n 's/.*withCiLabels(\([^,]*\),.*/\1/p' "$pipeline")
+  expected=CHECKOUT_POD_TEMPLATE_FILE
+  if [[ "$pipeline" != */ghpr_build/Jenkinsfile ]]; then
+    expected+=$'\nPOD_TEMPLATE_FILE'
+    yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "$(dirname "$pipeline")/pod.yaml" >/dev/null
+  fi
+  [[ "$agents" == "$expected" ]] || { echo "Invalid checkout/test split in $pipeline" >&2; exit 1; }
 done
