@@ -7,6 +7,8 @@
 # Entries whose review date has passed must be re-justified (with usage
 # evidence) or removed.
 
+^jenkins/jobs/pingcap-inc/tidb/release-8\.5/pull_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing MySQL 4Gi request and 6Gi limit during reader isolation
+^jenkins/jobs/pingcap-inc/tiflash-scripts/latest/pull_regression_test/pod\.yaml$	runner	2027-05-31	Retain the regression runner 16Gi request and 24Gi limit during checkout migration
 # TiCDC next_gen kafka integration tests run third-party sidecars with requests
 # only and intentionally no limits: canal-adapter OOMs when capped
 # (PingCAP-QE/ci#1893), and mysql/connect have no per-container usage metrics
@@ -87,13 +89,10 @@
 ^jenkins/jobs/pingcap/tidb/release\-9\.0\-beta/pull_unit_test_ddlv1/pod\.yaml$	golang	2027-05-31	memory requests 48Gi != 64Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
 
 # pingcap-qe/tidb-test pods: memory 12Gi request vs 24Gi limit, pre-existing.
-^jenkins/jobs/pingcap\-qe/tidb\-test/latest/ghpr_build/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
+^jenkins/jobs/pingcap\-qe/tidb\-test/common/checkout/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
 ^jenkins/jobs/pingcap\-qe/tidb\-test/latest/ghpr_mysql_test/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
-^jenkins/jobs/pingcap\-qe/tidb\-test/release\-6\.5/ghpr_build/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
 ^jenkins/jobs/pingcap\-qe/tidb\-test/release\-6\.5/ghpr_mysql_test/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
-^jenkins/jobs/pingcap\-qe/tidb\-test/release\-7\.1/ghpr_build/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
 ^jenkins/jobs/pingcap\-qe/tidb\-test/release\-7\.1/ghpr_mysql_test/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
-^jenkins/jobs/pingcap\-qe/tidb\-test/release\-8\.5/ghpr_build/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
 ^jenkins/jobs/pingcap\-qe/tidb\-test/release\-8\.5/ghpr_mysql_test/pod\.yaml$	golang	2027-05-31	memory requests 12Gi != 24Gi limits predates the privilege removal; Guaranteed sizing needs the job owners' decision
 
 # Pod templates touched by the ServiceAccount-token sweep (privileged Pods no
@@ -187,3 +186,5 @@
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	golang	2026-12-31	memory request/limit not both set (request= limit=16Gi); right-sizing pending
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	kafka	2026-12-31	memory request/limit not both set (request= limit=6Gi); right-sizing pending
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	mysql	2026-12-31	memory request/limit not both set (request=4Gi limit=); right-sizing pending
+^jenkins/jobs/pingcap/tidb/(latest|release-7\.5)/ghpr_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing 4Gi request and 6Gi limit when separating checkout from MySQL test agents
+^jenkins/jobs/pingcap/tidb/release-8\.5/pull_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing MySQL 4Gi request and 6Gi limit during reader isolation

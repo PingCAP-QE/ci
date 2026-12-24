@@ -6,20 +6,96 @@ postsubmits:
       branches:
         - ^main$
       spec:
+        serviceAccountName: prow-config-labels
+        activeDeadlineSeconds: 1800
+        automountServiceAccountToken: false
+        volumes:
+          - name: broker
+            projected:
+              sources:
+                - serviceAccountToken:
+                    path: token
+                    expirationSeconds: 3600
+          - name: tokens
+            emptyDir:
+              medium: Memory
+              sizeLimit: 1Mi
+        initContainers:
+          - name: issue
+            image: denoland/deno:2.9.8
+            restartPolicy: Always
+            # Prow allows native sidecars. Gate the tools on the complete file set.
+            startupProbe:
+              exec:
+                command: ["/bin/sh", "-c", "test -f /tokens/.ready"]
+              periodSeconds: 2
+              failureThreshold: 180
+            command:
+              - /bin/sh
+              - -ec
+              - |
+                if [ ! -f /tokens/.ready ]; then
+                  # Only this memory volume is writable. Discard partial issuance on retry.
+                  rm -f /tokens/ti-community-infra /tokens/pingcap /tokens/tikv
+                  deno run --allow-read=/var/run/prow-broker/token --allow-write=/tokens \
+                    --allow-env=LIFECYCLE_REPOSITORIES --allow-net=github-token-broker-gcp.pingcap.net \
+                    https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@5388022518dbceba5754777896f496e2a45ede66/scripts/prow-broker-files.ts "$@"
+                  touch /tokens/.ready
+                fi
+                # Prow checks native sidecar exit codes too. Handle kubelet TERM as PID 1.
+                sleep 1800 &
+                child=$!
+                trap 'kill "$child" 2>/dev/null || true; exit 0' TERM
+                wait "$child"
+              - issuer
+            volumeMounts:
+              - name: broker
+                mountPath: /var/run/prow-broker
+                readOnly: true
+              - name: tokens
+                mountPath: /tokens
+            args:
+              - '{"ti-community-infra":["tichi","configs","rfcs"],"pingcap":["community","docs","docs-cn","docs-tidb-operator","tidb","tiflow","tiflash"],"tikv":["community","pd"]}'
         containers:
-          - image: ticommunityinfra/label_sync:v20221227-9bc8171e1d
+          - name: sync-ti-community-infra
+            image: ticommunityinfra/label_sync:v20221227-9bc8171e1d
             command:
               - /ko-app/label_sync
             args:
               - --config=prow/config/labels.yaml
               - --confirm=true
-              - --only=ti-community-infra/tichi,ti-community-infra/configs,ti-community-infra/rfcs,pingcap/community,pingcap/docs,pingcap/docs-cn,pingcap/docs-tidb-operator,pingcap/tidb,pingcap/tiflow,pingcap/tiflash,tikv/community,tikv/pd
+              - --only=ti-community-infra/tichi,ti-community-infra/configs,ti-community-infra/rfcs
               - --token=/etc/github/token
             volumeMounts:
-              - name: github-token
-                mountPath: /etc/github
+              - name: tokens
+                mountPath: /etc/github/token
+                subPath: ti-community-infra
                 readOnly: true
-        volumes:
-          - name: github-token
-            secret:
-              secretName: github-token
+          - name: sync-pingcap
+            image: ticommunityinfra/label_sync:v20221227-9bc8171e1d
+            command:
+              - /ko-app/label_sync
+            args:
+              - --config=prow/config/labels.yaml
+              - --confirm=true
+              - --only=pingcap/community,pingcap/docs,pingcap/docs-cn,pingcap/docs-tidb-operator,pingcap/tidb,pingcap/tiflow,pingcap/tiflash
+              - --token=/etc/github/token
+            volumeMounts:
+              - name: tokens
+                mountPath: /etc/github/token
+                subPath: pingcap
+                readOnly: true
+          - name: sync-tikv
+            image: ticommunityinfra/label_sync:v20221227-9bc8171e1d
+            command:
+              - /ko-app/label_sync
+            args:
+              - --config=prow/config/labels.yaml
+              - --confirm=true
+              - --only=tikv/community,tikv/pd
+              - --token=/etc/github/token
+            volumeMounts:
+              - name: tokens
+                mountPath: /etc/github/token
+                subPath: tikv
+                readOnly: true

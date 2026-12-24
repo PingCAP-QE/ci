@@ -25,6 +25,10 @@ cutovers, Git baselines and native build verification below are complete.
    | cassandra-on-mysql / master | v0.1.0-alpha.0 |
    | qdrant-on-tidb / main | v1.3.4-alpha.0 |
 
+`tidb-cse` and `pd-cse` also accept branch pushes whose names start with
+`hotfix-`. Each matched hotfix branch still needs the publisher cutover and a
+reachable baseline tag described above.
+
    Divergent TiDB histories need independent reachable tags; the primary tag
    cannot be moved to cover them. Future release lines need a reviewed allowlist
    change. Request metadata does not substitute for Git history.

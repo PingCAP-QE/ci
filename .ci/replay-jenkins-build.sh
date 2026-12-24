@@ -37,7 +37,7 @@ Options:
                            Default: .ci/replay-library-jobs.txt
   --dump-script <path>     Write the script that would be submitted (after pod
                            yaml inlining and library pinning) to <path>.
-  --base-sha <sha>         Base SHA for --auto-changed.
+  --base-sha <sha>         Base branch SHA for --auto-changed (diff from the merge base).
   --head-sha <sha>         Head SHA for --auto-changed.
   --jenkins-url <url>      Jenkins root URL. Default: $JENKINS_URL or https://prow.tidb.net/jenkins.
   --route-by-prow-master  Select Jenkins URL and credentials per job from its Prow labels.master.
@@ -425,9 +425,14 @@ enforce_pod_policy() {
     fi
 
     vlog "checking pod policy for ${#rel_paths[@]} template(s) under ${dir}"
+    # A PR-authored template is not a reviewed main template. Do not carry
+    # the production reader grant into Replay.
+    awk -F '\t' '$1 != "serviceAccount" || $3 != "github-reader"' \
+        "${policy_dir}/pod-privilege-policy-allowlist.txt" > "${policy_dir}/replay-allowlist.txt" ||
+        fatal "cannot prepare replay policy"
     local policy_rc=0
     bash "${policy_dir}/verify-pod-privilege-policy.sh" \
-        --allowlist "${policy_dir}/pod-privilege-policy-allowlist.txt" "${rel_paths[@]}" || policy_rc=1
+        --allowlist "${policy_dir}/replay-allowlist.txt" "${rel_paths[@]}" || policy_rc=1
     if [[ "${policy_rc}" -eq 0 ]]; then
         sh "${policy_dir}/verify-k8s-pod-yaml.sh" "${rel_paths[@]}" || policy_rc=1
     fi
@@ -672,15 +677,17 @@ resolve_replay_revisions() {
 
     if [[ -z "$base_sha" || -z "$head_sha" ]]; then
         if git rev-parse --verify -q origin/main >/dev/null 2>&1; then
-            base_sha="$(git merge-base origin/main HEAD)"
-            head_sha="$(git rev-parse HEAD)"
+            base_sha=origin/main
         else
             base_sha="$(git rev-parse HEAD~1)"
-            head_sha="$(git rev-parse HEAD)"
         fi
+        head_sha="$(git rev-parse HEAD)"
     fi
 
-    printf '%s %s\n' "$base_sha" "$head_sha"
+    local merge_base
+    merge_base="$(git merge-base "$base_sha" "$head_sha")" ||
+        fatal "cannot find a merge base for ${base_sha} and ${head_sha}; fetch the shared history"
+    printf '%s %s\n' "$merge_base" "$head_sha"
 }
 
 # Shared libraries changed between two revisions, as `<name>=<ref>` pins.
@@ -1020,9 +1027,6 @@ replay_one() {
             ensure_auth_for_replay
         fi
     fi
-    prepare_script_for_replay "$script_file"
-    local replay_script_file="$REPLAY_SCRIPT_EFFECTIVE"
-
     local job_url=""
     local build_url=""
 
@@ -1076,6 +1080,11 @@ replay_one() {
         build_url="$(trim_trailing_slash "$resolved_url")"
         vlog "🧮 resolved selector to concrete build URL: ${build_url}"
     fi
+
+    # A missing source leaves nothing to replay. Every actual submission and
+    # dry run still requires the pod policy check during script preparation.
+    prepare_script_for_replay "$script_file"
+    local replay_script_file="$REPLAY_SCRIPT_EFFECTIVE"
 
     log "🔍 replay source build: ${build_url}"
     log "📃 pipeline script file: ${script_file}"
@@ -1439,7 +1448,9 @@ run_main_flow() {
     local head_sha=""
 
     if [[ "$AUTO_CHANGED" == "true" ]]; then
-        read -r base_sha head_sha <<<"$(resolve_replay_revisions)"
+        local revisions
+        revisions="$(resolve_replay_revisions)" || return 1
+        read -r base_sha head_sha <<<"$revisions"
 
         # A library change carries no pipeline script, so it is pinned and
         # replayed through the jobs listed for it. Resolved before the

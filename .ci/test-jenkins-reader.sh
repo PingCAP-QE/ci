@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Check the declarations in SCM. Kyverno tests cover actual admission.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+git grep -lE 'github-reader|ci\.pingcap\.net/sa-token-containers' -- 'jenkins/jobs/**/*.yaml' 'jenkins/jobs/**/*.yml' |
+while IFS= read -r file; do
+  [[ "$file" != */pod-test.yaml ]] || { echo "Test Pod must not use reader: $file" >&2; exit 1; }
+  yq -o=json '.' "$file" | jq -e --arg file "$file" '
+    (.metadata.annotations["ci.pingcap.net/sa-token-containers"] | split(",")) as $names |
+    .spec.serviceAccountName == "github-reader" and
+    (($file | contains("/tiflash/") | not) or $names == ["runner"]) and
+    (.spec | has("automountServiceAccountToken") | not) and
+    (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
+    (($file | test("/(tidb|tidb-test|enterprise-extensions)/") | not) or $names == ["golang"]) and
+    (($file | test("/(cloud-storage-engine|tiflash-scripts)/") | not) or $names == ["checkout"]) and
+    ($names | length > 0 and length == (unique | length)) and
+    ($names | all(. != "jnlp" and . != "utils")) and
+    ($names - [.spec.containers[].name] == [])
+  ' >/dev/null || { echo "Invalid reader declaration in $file" >&2; exit 1; }
+done
+
+private=jenkins/jobs/pingcap-inc
+for dir in "$private"/tidb/release-8.5/pull_{br_integration_test,check,check2,integration_e2e_test,mysql_test,unit_test_ddlv1} \
+           "$private/enterprise-extensions/latest/pr_verify" "$private"/tiflash-scripts/latest/pull_{regression,schrodinger}_test; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
+done
+for job in pull_br_integration_test pull_check2 pull_mysql_test; do
+  dir="$private/tidb/release-8.5/$job"
+  grep -Fq 'withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)' "$dir/Jenkinsfile"
+  yq -e '.spec.serviceAccountName == null' "$dir/pod-test.yaml" >/dev/null
+done
+for dir in "$private"/tiflash-scripts/latest/pull_{regression,schrodinger}_test; do
+  grep -Fq "container('checkout')" "$dir/Jenkinsfile"
+  yq -o=json '.' "$dir/pod.yaml" | jq -e '
+    any(.spec.containers[]; .name == "checkout" and .securityContext.runAsUser == 1000 and
+      .securityContext.runAsGroup == 1000 and any(.env[]; .name == "HOME" and .value == "/tmp"))' >/dev/null
+done
+
+for job in merged_build merged_build_next_gen merged_unit_test; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tiflash/latest/$job/pod.yaml" >/dev/null
+done
+
+# MySQL matrix agents consume stashes and must not reuse the checkout identity.
+for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_mysql_test release-8.5/pull_mysql_test; do
+  dir="jenkins/jobs/pingcap/tidb/$job"
+  yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
+  sed -n '/MySQL Tests/,$p' "$dir/Jenkinsfile" | grep -F 'withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)' >/dev/null
+  grep -Eq '^final TEST_POD_TEMPLATE_FILE = ".*/pod-test.yaml"$' "$dir/Jenkinsfile"
+  yq -e '.spec.serviceAccountName == null' "$dir/pod-test.yaml" >/dev/null
+done
+
+ticse=jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen
+yq -e '.spec.serviceAccountName == "github-reader"' "$ticse/pod-main.yaml" >/dev/null
+grep -Fq "container('checkout')" "$ticse/Jenkinsfile"
+
+for job in pull_unit_test pull_unit_test_ddlv1; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tidb/release-8.5/$job/pod.yaml" >/dev/null
+done
+
+# Merged TiDB jobs fetch tidb-test once. Every matrix uses the ordinary template.
+for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
+  grep -Fq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+  dir=${pipeline%/*}
+  yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "$dir/pod-test.yaml" >/dev/null
+  grep -Fq "final POD_TEMPLATE_FILE = \"$dir/pod.yaml\"" "$pipeline"
+  grep -Fq "final TEST_POD_TEMPLATE_FILE = \"$dir/pod-test.yaml\"" "$pipeline"
+  awk '
+    /matrix *\{/ { matrices++ }
+    /withCiLabels\(POD_TEMPLATE_FILE,/ { if (matrices) exit 1; main++ }
+    /withCiLabels\(TEST_POD_TEMPLATE_FILE,/ { tests++ }
+    END { if (main != 1 || !matrices || tests != matrices) exit 1 }
+  ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
+done
+
+# Only the first agent checks out the private tidb-test repository.
+repo=jenkins/jobs/pingcap-qe/tidb-test
+for pipeline in "$repo"/*/*/Jenkinsfile; do
+  template=pod.yaml
+  if grep -Fq 'container("utils")' "$pipeline"; then template=pod-utils.yaml; fi
+  checkout="$repo/common/checkout/$template"
+  grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
+  yq -e '.spec.serviceAccountName == "github-reader"' "$checkout" >/dev/null
+  agents=$(sed -n 's/.*withCiLabels(\([^,]*\),.*/\1/p' "$pipeline")
+  expected=CHECKOUT_POD_TEMPLATE_FILE
+  if [[ "$pipeline" != */ghpr_build/Jenkinsfile ]]; then
+    expected+=$'\nPOD_TEMPLATE_FILE'
+    yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "$(dirname "$pipeline")/pod.yaml" >/dev/null
+  fi
+  [[ "$agents" == "$expected" ]] || { echo "Invalid checkout/test split in $pipeline" >&2; exit 1; }
+done

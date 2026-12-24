@@ -9,7 +9,7 @@ metadata:
     tekton.dev/platforms: "linux/amd64,linux/arm64"
 spec:
   description: >-
-    This task builds images for pingcap components.
+    Publish Linux binary packages and optionally build images in the same writer Pod.
 
     ## How to run to push to google artifact registries.
 
@@ -22,11 +22,17 @@ spec:
     variables and every shell expansion is quoted.
   workspaces:
     - name: source
+      readOnly: true
   results:
     - description: Built and pushed images, it will be a yaml content.
       name: pushed
       type: string
+    - name: pushed-binaries
+      type: string
   params:
+    - name: artifacts-revision
+      description: Verify the builder configuration before publishing packages. Empty for image-only callers.
+      default: ""
     - name: component
     - name: os
       default: linux
@@ -62,6 +68,14 @@ spec:
           type: string
       args: ["$(results.pushed.path)"]
       env:
+        - name: EXPECTED_REVISION
+          value: "$(params.artifacts-revision)"
+        - name: PACKAGES
+          value: "$(workspaces.source.path)/.tibuild-release"
+        - name: BINARY_RESULT
+          value: "$(results.pushed-binaries.path)"
+        - name: GIT_URL
+          value: "$(params.git-url)"
         - name: COMPONENT
           value: "$(params.component)"
         - name: OS
@@ -88,6 +102,37 @@ spec:
         git_sha="${GIT_SHA}"
         if [ "$git_sha" = "$git_ref" ]; then
           git_sha=""
+        fi
+
+        # Reuse the writer Pod and its trusted artifacts checkout. A build
+        # result may verify the revision but must never select a Git ref.
+        printf '"{}"' > "$BINARY_RESULT"
+        if [ -n "$EXPECTED_REVISION" ]; then
+          test "$(git -C /workspace/artifacts rev-parse HEAD)" = "$EXPECTED_REVISION" || {
+            echo "Artifacts configuration changed during build" >&2
+            exit 1
+          }
+          (
+            cd "$(mktemp -d)"
+            script="$PWD/publish.sh"
+            /workspace/artifacts/packages/scripts/gen-package-artifacts-with-config.sh \
+              "$COMPONENT" "$OS" "$ARCH" "$VERSION" "$PROFILE" "$git_ref" "$git_sha" \
+              /workspace/artifacts/packages/packages.yaml.tmpl "$script" "$REGISTRY"
+            [ -f "$script" ] || exit 0
+
+            # The publisher writes its own OCI config in a private directory.
+            test -d "$PACKAGES" && test ! -L "$PACKAGES" || exit 1
+            mkdir release
+            for file in "$PACKAGES"/*; do
+              if [ -L "$file" ] || [ ! -f "$file" ]; then
+                echo "Expected regular package files" >&2
+                exit 1
+              fi
+              cp "$file" release/
+            done
+            "$script" -p -w "$PWD/release" -o "$BINARY_RESULT" || \
+              "$script" -p -w "$PWD/release" -o "$BINARY_RESULT"
+          )
         fi
 
         # The step that builds and pushes the images runs inside the kaniko

@@ -67,7 +67,7 @@ hostPath	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	cgr
 hostPath	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	modules	2027-05-31	kind/DinD needs the host path /lib/modules
 
 # --- running as UID 0 ---
-runAsUser	^jenkins/jobs/pingcap/tidb/latest/merged_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
+runAsUser	^jenkins/jobs/pingcap/tidb/latest/merged_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^jenkins/jobs/pingcap/tidb/latest/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^jenkins/jobs/pingcap/tidb/release\-7\.5/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^jenkins/jobs/pingcap/tidb/release\-8\.1/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
@@ -84,29 +84,21 @@ runAsUser	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	verify-kustomization	2027
 # --- pre-existing Secret / ServiceAccount bindings (added together with
 # checks 5/6). Each entry names one file: a new job that starts binding a
 # namespace-wide credential needs its own review line.
-secret	^prow\-jobs/pingcap\-inc/enterprise\-extensions/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	ci-smtp	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-qe/ci/postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/community/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
+secret	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay-credentials	2027-05-31	Production Jenkins user and token for pull-replay-jenkins-pipelines only, enforced by Kyverno
 secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/ti\-community\-infra/configs/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	prow-pusher	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/tikv/client\-go/latest\-presubmits\-nextgen\.yaml$	tidbx-puller	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/tikv/community/postsubmits\.yaml$	github-token	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap\-inc/ticdc/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 secret	^prow\-jobs/pingcap\-inc/tiflow/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 secret	^prow\-jobs/pingcap/tiflash/latest\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
+serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay	2027-05-31	Kyverno restricts this unprivileged identity to the controller-created Jenkins replay presubmit
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	pod-yaml-reader	2027-05-31	pod-yaml presubmit resolves images with crane as a reader of exactly four Artifact Registry repositories; standing identity grant, not debt
 serviceAccount	^prow\-jobs/pingcap/tidb\-operator/latest\-presubmits\.yaml$	ti-operator-ready-for-review	2027-05-31	`gh pr ready` mints one pingcap/tidb-operator pull_requests:write token from the broker; no RBAC is bound to this SA
 serviceAccount	^prow-jobs/pingcap/tidb/common-postsubmits\.yaml$	prow-owners-tidb	2027-05-31	sync-owners-to-release-branches broker writer for pingcap/tidb, no Kubernetes RBAC
@@ -119,3 +111,27 @@ serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-flaky-tidb	2027-
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-flaky-pd	2027-05-31	TKE periodic reporters only, single-repository issues write, no RBAC
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-flaky-cse	2027-05-31	TKE periodic reporters only, single-repository issues write, no RBAC
 secret	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	flaky-cse-repository	2027-05-31	Private repository locator for ID 492109999, no credential
+serviceAccount	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	prow-monitoring-master	2027-05-31	GCP Monitoring master periodic only, broker-controlled, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/monitoring/periodics\.yaml$	prow-monitoring-release	2027-05-31	GCP Monitoring release periodic only, broker-controlled, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/community/postsubmits\.yaml$	prow-community-pingcap	2027-05-31	GCP create-updating-owners-pr, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/tikv/community/postsubmits\.yaml$	prow-community-tikv	2027-05-31	GCP create-updating-owners-pr, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/community/postsubmits\.yaml$	prow-community-85	2027-05-31	GCP create-updating-owners-pr-tidb-85, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	prow-ng-main	2027-05-31	GCP update-submodule-main-branch, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/ng\-monitoring/postsubmits\.yaml$	prow-ng-release	2027-05-31	GCP update-submodule-release-branches, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap\-inc/enterprise\-extensions/postsubmits\.yaml$	prow-enterprise-submodule	2027-05-31	GCP push-update-submodule-in-tidb, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	prow-tidb-test-merge	2027-05-31	GCP auto-handle-tidb-test-pr, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/pingcap\-qe/ci/periodics\.yaml$	prow-collect-cse	2027-05-31	GCP periodic-collect-case-runs-cse, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	prow-community-rotten	2027-05-31	GCP community job, broker only, no Kubernetes RBAC
+serviceAccount	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	prow-community-stale	2027-05-31	GCP community job, broker only, no Kubernetes RBAC
+secret	^prow\-jobs/ti\-community\-infra/periodics\.yaml$	community-lifecycle-repositories	2027-05-31	Reviewed repository names only, no credentials
+serviceAccount	^prow\-jobs/ti\-community\-infra/configs/postsubmits\.yaml$	prow-config-labels	2027-05-31	GCP community job, broker only, no Kubernetes RBAC
+
+# Tencent Jenkins reader templates. Kyverno validates the explicit container declaration.
+serviceAccount	^jenkins/jobs/pingcap/tiflash/latest/(merged_build|merged_build_next_gen|merged_unit_test)/pod\.yaml$	github-reader	2027-05-31	Read pingcap/ticse in runner only
+serviceAccount	^jenkins/jobs/(pingcap|pingcap-inc)/tidb/[^/]+/[^/]+/pod\.yaml$	github-reader	2027-05-31	TiDB checkout worker, project read-only identity
+serviceAccount	^jenkins/jobs/(pingcap-inc/(ticdc|tiflow)|pingcap/tiflash)/[^/]+/[^/]+/pod-build\.yaml$	github-reader	2027-05-31	Build worker only, separate test pods remain ordinary
+serviceAccount	^jenkins/jobs/pingcap/tiflash/latest/pull_unit_[^/]+/pod\.yaml$	github-reader	2027-05-31	TiFlash unit build worker checks out private submodules
+serviceAccount	^jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen/pod-main\.yaml$	github-reader	2027-05-31	Read pingcap/ticse in checkout only
+serviceAccount	^jenkins/jobs/pingcap-inc/enterprise-extensions/latest/pr_verify/pod\.yaml$	github-reader	2027-05-31	Private main checkout in golang
+serviceAccount	^jenkins/jobs/pingcap-inc/tiflash-scripts/latest/(pull_regression_test|pull_schrodinger_test)/pod\.yaml$	github-reader	2027-05-31	Private main checkout in checkout
+serviceAccount	^jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod(-utils)?\.yaml$	github-reader	2027-05-31	Private tidb-test checkout in golang only

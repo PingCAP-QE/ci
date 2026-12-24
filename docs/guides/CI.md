@@ -160,19 +160,20 @@ When your PR modifies pipeline files under `jenkins/jobs/**` (`Jenkinsfile`), ru
 Run Jenkins pipeline model validation for all Groovy pipelines:
 
 ```bash
-JENKINS_URL=https://prow.tidb.net/jenkins .ci/verify-jenkins-pipelines.sh
+JENKINS_URL=https://do.pingcap.net/jenkins .ci/verify-jenkins-pipelines.sh
 ```
 
 This checks syntax/model validity through Jenkins API and is the fastest baseline check.
 
 ### 2. Real Replay Test for One Pipeline
 
-Replay one historical build with your local pipeline script content:
+Export `JENKINS_USER` and `JENKINS_TOKEN` for the production controller through your credential manager.
+Set the endpoint for the following examples and replay one historical build with your local pipeline script:
 
 ```bash
+export JENKINS_URL=https://do.pingcap.net/jenkins
 .ci/replay-jenkins-build.sh \
   --script-file jenkins/jobs/pingcap/tidb/release-8.5/pull_integration_e2e_test/Jenkinsfile \
-  --route-by-prow-master \
   --selector lastSuccessfulBuild \
   --verbose
 ```
@@ -188,17 +189,12 @@ Use `--auto-changed` to replay Jenkinsfiles changed directly or through their si
 ```bash
 .ci/replay-jenkins-build.sh \
   --auto-changed \
-  --route-by-prow-master \
   --selector lastSuccessfulBuild \
   --max-replays 20 \
   --verbose
 ```
 
 Notes:
-- With `--route-by-prow-master`, set `JENKINS_MASTER_0_URL/USER/TOKEN` and
-  `JENKINS_MASTER_1_URL/USER/TOKEN`. Each job uses its Prow `labels.master` to
-  select the matching Jenkins instance. The script fails if the job has no
-  unambiguous master label. This mode requires `yq`.
 - If `--base-sha/--head-sha` are not provided, the script uses `origin/main..HEAD` (or `HEAD~1..HEAD` fallback).
 - If `${job}/lastSuccessfulBuild` returns `404`, the script logs `skip replay (no historical build)` and continues with the next job.
 - At the end, the script prints summary counts, for example:
@@ -225,7 +221,6 @@ version (`main`) and pass while running code the pull request never touched.
 ```bash
 .ci/replay-jenkins-build.sh \
   --auto-changed \
-  --route-by-prow-master \
   --wait --selector lastSuccessfulBuild \
   --dump-script /tmp/replayed-Jenkinsfile \
   --verbose
@@ -294,4 +289,4 @@ This repository has two related presubmit jobs for pipeline changes:
   - Triggered by changes to a job folder’s `Jenkinsfile`, `pod.yaml`, or `pod-<purpose>.yaml`; pod-only changes replay the sibling Jenkinsfile.
   - Trigger manually in PR comments:
     - `/test pull-replay-jenkins-pipelines`
-  - Replays each job on the Jenkins instance selected by its Prow `labels.master`.
+  - Replays on the production controller and waits for the result. The dedicated Secret supplies only `JENKINS_USER` and `JENKINS_TOKEN`.

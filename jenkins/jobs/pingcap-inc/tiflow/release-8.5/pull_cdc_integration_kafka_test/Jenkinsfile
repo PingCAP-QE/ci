@@ -130,6 +130,7 @@ pipeline {
                                         """
                                     }
                                 }
+                                script { cdc.waitForKafkaConnect() }
                                 sh label: "${TEST_GROUP}", script: """
                                     rm -rf /tmp/tidb_cdc_test && mkdir -p /tmp/tidb_cdc_test
                                     chmod +x ./tests/integration_tests/run_group.sh
@@ -138,18 +139,15 @@ pipeline {
                             }
                         }
                         post {
-                            failure {
-                                sh label: "collect logs", script: """
-                                    ls /tmp/tidb_cdc_test/ || true
-                                    log_files=\$(find /tmp/tidb_cdc_test/ -type f -name "*.log" 2>/dev/null || true)
-                                    if [ -n "\${log_files}" ]; then
-                                        tar --warning=no-file-changed -cvzf log-${TEST_GROUP}.tar.gz \${log_files}
-                                    else
-                                        tar -czf log-${TEST_GROUP}.tar.gz --files-from /dev/null
+                            unsuccessful {
+                                script { cdc.archiveKafkaContainerLogs(env.TEST_GROUP) }
+                                sh label: 'collect logs', script: """
+                                    if [ -d /tmp/tidb_cdc_test ]; then
+                                        find /tmp/tidb_cdc_test -type f -name '*.log' -print0 |
+                                            tar --warning=no-file-changed --null -czf log-${TEST_GROUP}.tar.gz --files-from=-
                                     fi
-                                    ls -alh log-${TEST_GROUP}.tar.gz
                                 """
-                                archiveArtifacts artifacts: "log-${TEST_GROUP}.tar.gz", fingerprint: true
+                                archiveArtifacts artifacts: "log-${TEST_GROUP}.tar.gz", fingerprint: true, allowEmptyArchive: true
                             }
                             success { script { matrixCache.markDone(REFS, 'Test', [test_group: env.TEST_GROUP]) } }
                         }

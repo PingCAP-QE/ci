@@ -163,8 +163,14 @@ Deno.test("GSA reuses hotfix repository, resource and profile mapping across pro
         "ce-paramplugingitref": "branch/release-8.5",
       };
       assert(filter(trigger, body, headers), repo + platform);
+      const builder = () =>
+        overlay(trigger, "custom-params", body, headers, "builder-image");
+      assertEquals(builder(), "");
+      const builderImage = "ghcr.io/pingcap-qe/cd/builders/tidb:v1";
+      body.tibuild = { scenario: "gsa", builderImage };
+      assertEquals(builder(), builderImage);
       const ordinary = payload(repo, "pr");
-      ordinary.tibuild = { scenario: "hotfix" };
+      ordinary.tibuild = { scenario: "hotfix", builderImage };
       const oldHeaders = {
         ...headers,
         "ce-type": "net.pingcap.tibuild.hotfix.pull_request",

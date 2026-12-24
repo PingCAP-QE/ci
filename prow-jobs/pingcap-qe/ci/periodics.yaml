@@ -36,24 +36,38 @@ periodics:
     max_concurrency: 1
     spec:
       activeDeadlineSeconds: 900
+      serviceAccountName: prow-collect-cse
+      automountServiceAccountToken: false
+      volumes:
+        - name: broker
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
       containers:
         - name: main
           image: denoland/deno:2.9.8
+          volumeMounts:
+            - name: broker
+              mountPath: /var/run/prow-broker
+              readOnly: true
           command:
             - deno
             - run
             - --allow-env
             - --allow-net
-            - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@main/tools/collectors/github-case-runs/main.ts
+            - --allow-read=/var/run/prow-broker/token
+            - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@fd9aadad6c41b788693feca34738b44eb8807f54/tools/collectors/github-case-runs/prow.ts
           env:
             # Stable GitHub ID: resolve the current repo name on every run.
             - name: REPOSITORY_ID
               value: "492109999"
-            - name: GITHUB_TOKEN
+            - name: PARAM_REPO
               valueFrom:
                 secretKeyRef:
-                  name: github-token
-                  key: token
+                  name: flaky-cse-repository
+                  key: repository
             # SELECT-only dedup; INSERTs go through the CloudEvents consumer.
             - name: PARAM_DSN
               valueFrom:

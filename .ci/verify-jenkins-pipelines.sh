@@ -6,16 +6,13 @@ set -eo pipefail
 # curl (REST API)
 # Assuming "anonymous read access" has been enabled on your Jenkins instance.
 # JENKINS_URL=[root URL of Jenkins controller]
-# JENKINS_CRUMB is needed if your Jenkins controller has CRSF protection enabled as it should
-
-# Master 1 runs in the same cluster as this presubmit. Use its Service
-# while the Prow job parameter still points to the retired ingress.
-if [[ -n "${PROW_JOB_ID:-}" && "${JENKINS_URL%/}" == "https://prow.tidb.net/jenkins" ]]; then
-    export JENKINS_URL=http://jenkins.jenkins.svc.cluster.local/jenkins
-fi
-
-JENKINS_CRUMB=$(curl -fsS "$JENKINS_URL/crumbIssuer/api/json" | jq .crumb)
-export JENKINS_CRUMB
+# Keep the anonymous session cookie with its CSRF crumb for each validation.
+JENKINS_URL="${JENKINS_URL%/}"
+JENKINS_COOKIE_JAR="$(mktemp)"
+trap 'rm -f "$JENKINS_COOKIE_JAR"' EXIT
+JENKINS_CRUMB="$(curl -fsS -c "$JENKINS_COOKIE_JAR" "$JENKINS_URL/crumbIssuer/api/json" |
+    jq -er '.crumbRequestField + ": " + .crumb')"
+export JENKINS_URL JENKINS_CRUMB JENKINS_COOKIE_JAR
 SCRIPT_DIR="$(realpath "$(dirname "${BASH_SOURCE[0]}")")"
 
 discover_pipelines() {

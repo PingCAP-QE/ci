@@ -10,6 +10,8 @@ readonly -a ALLOWED_PINGCAP_HOSTS=(
     "hub-zot.pingcap.net"
     "tiup.pingcap.net"
     "cla.pingcap.net"
+    # Production Jenkins controller 0, used by the anonymous pipeline linter.
+    "do.pingcap.net"
     "internal2-do.pingcap.net"
     # git-cdn behind the in-cluster gateway: the Jenkins credential helpers have
     # to allow-list the host, so every change touching them names it. The name
@@ -158,6 +160,15 @@ append_forbidden_pingcap_host_reasons() {
     local host
     local lower_host
 
+    # A YAML key or jq annotation lookup is not a network destination.
+    # Keep scanning the value and the rest of the expression for forbidden hosts.
+    local key='ci\.pingcap\.net/sa-token-containers'
+    local yaml_key="^[[:space:]]*${key}:[[:space:]]"
+    local jq_key="^[[:space:]]*\\(?\\.metadata\\.annotations\\[\\\"${key}\\\"\\]"
+    if [[ "$content" =~ $yaml_key || "$content" =~ $jq_key ]]; then
+        content="${content:${#BASH_REMATCH[0]}}"
+    fi
+
     while IFS= read -r host; do
         [[ -n "$host" ]] || continue
         lower_host="${host,,}"
@@ -232,8 +243,8 @@ print_policy_report() {
 PR content policy violations detected in added pull request lines.
 Current rules:
   - deny literal substrings: FILESERVER, FILE_SERVER
-  - deny pingcap.net hosts except: cla.pingcap.net, fileserver.pingcap.net, hub.pingcap.net, internal2-do.pingcap.net, sunset-fileserver.pingcap.net, tiup.pingcap.net
 EOF
+    printf '  - deny pingcap.net hosts except: %s\n' "$(join_by ', ' "${ALLOWED_PINGCAP_HOSTS[@]}")" >&2
     cat "$REPORT_FILE" >&2
     return 1
 }

@@ -17,9 +17,6 @@ spec:
     both the pinned image from the artifacts config and a user-overridden one
     through the same param, so it cannot tell them apart by value.
   workspaces:
-    - name: git-credentials
-      optional: true
-      description: Runtime GitHub basic-auth secret for private Go and Cargo dependencies.
     - name: source
       description: source code.
     - name: cargo-home
@@ -31,8 +28,8 @@ spec:
       mountPath: /workspace/.cache/Cypress
       optional: true
   results:
-    - description: Just built and pushed artifacts, it will be a yaml content.
-      name: pushed
+    - description: Trusted artifacts configuration used to generate the build.
+      name: artifacts-revision
   params:
     - name: component
     - name: os
@@ -59,18 +56,7 @@ spec:
         system.
     - name: release-dir
       default: build
-    - name: push
-      type: string
-      default: "false"
     - name: registry
-    - name: git-auth-app
-      description: >-
-        Authenticate git with GitHub App installation tokens minted by the
-        in-cluster token broker, so the build pod needs no PAT for private Go
-        and Cargo dependencies. Set to "false" to use the legacy
-        git-credentials workspace.
-      type: string
-      default: "true"
     - name: git-auth-broker-url
       description: Base URL of the in-cluster token broker.
       type: string
@@ -87,10 +73,6 @@ spec:
       default: "contents=read"
   steps:
     - name: setup-git-auth
-      when:
-        - input: "$(params.git-auth-app)"
-          operator: in
-          values: ["true"]
       ref:
         name: setup-git-auth
       params:
@@ -103,10 +85,10 @@ spec:
 
     - name: generate
       image: ghcr.io/pingcap-qe/cd/utils/release:v2025.10.12-7-gfdd779c
+      args: ["$(results.artifacts-revision.path)"]
       results:
         - name: generated
           type: string
-      args: ["$(results.pushed.path)"]
       env:
         - name: COMPONENT
           value: "$(params.component)"
@@ -126,8 +108,12 @@ spec:
           value: "$(params.registry)"
       script: |
         #!/usr/bin/env sh
-        pushed_result_path="$1"
+        set -eu
         git clone --depth=1 --branch=main https://github.com/PingCAP-QE/artifacts.git /workspace/artifacts
+
+        revision=$(git -C /workspace/artifacts rev-parse HEAD)
+        printf '%s' "$revision" > "$1"
+        mkdir -p "$(workspaces.source.path)/.tibuild-release"
 
         git_ref="${GIT_REF}"
         git_sha="${GIT_SHA}"
@@ -154,7 +140,6 @@ spec:
         else
           echo -n "false" > "$(step.results.generated.path)"
           echo "🤷 no output script generated!"
-          printf '"{}"' > "$pushed_result_path"
         fi
     - name: build
       image: "$(params.builder-image)"
@@ -174,8 +159,6 @@ spec:
         # Go and Cargo resolve private modules through the git credential helper.
         - name: GOPRIVATE
           value: "github.com/tidbcloud/*,github.com/pingcap-inc/*"
-        - name: GIT_AUTH_APP
-          value: "$(params.git-auth-app)"
         - name: GIT_AUTH_HOME
           value: "$(params.git-auth-home)"
         - name: GIT_REF
@@ -194,69 +177,11 @@ spec:
         # - name: CYPRESS_CACHE_FOLDER
         #   value: /workspace/.cache/Cypress
       script: |
-        # With git-auth-app the broker helper replaces the PAT workspace, so the
-        # build pod holds no long-lived GitHub credential. The workspace branch
-        # stays as the rollback path.
-        if [ "${GIT_AUTH_APP}" != "true" ] && [ "$(workspaces.git-credentials.bound)" = "true" ]; then
-          set -eu
-          export GIT_BRANCH="${GIT_REF:-}"
-          export GOPRIVATE=github.com/tidbcloud/*,github.com/pingcap-inc/*
-          export GIT_TERMINAL_PROMPT=0
-          credential_dir="$(workspaces.git-credentials.path)"
-          test -s "$credential_dir/username" && test -s "$credential_dir/password"
-          export SERVERLESS_GIT_CREDENTIAL_DIR="$credential_dir"
-          cat > /workspace/serverless-git-credential <<'HELPER'
-        #!/bin/sh
-        [ "$1" = get ] || exit 0
-        printf 'username=%s\n' "$(cat "$SERVERLESS_GIT_CREDENTIAL_DIR/username")"
-        printf 'password=%s\n' "$(cat "$SERVERLESS_GIT_CREDENTIAL_DIR/password")"
-        HELPER
-          chmod 700 /workspace/serverless-git-credential
-          # Bullseye builders use Git 2.30, before GIT_CONFIG_COUNT support.
-          # The config contains only a helper path; secrets stay in the mount.
-          mkdir -p "$HOME"
-          cat >> "$HOME/.gitconfig" <<'CONFIG'
-        [credential "https://github.com"]
-          helper =
-          helper = /workspace/serverless-git-credential
-        [url "https://github.com/"]
-          insteadOf = git@github.com:
-          insteadOf = ssh://git@github.com/
-        CONFIG
-        fi
+        set -eu
         # The setup step installs the helper in the shared home; this step keeps
         # the HOME of the builder image, so read the fragment by absolute path.
         git_auth_fragment="${GIT_AUTH_HOME}/.git-auth/gitconfig.fragment"
-        if [ -f "${git_auth_fragment}" ]; then
-          mkdir -p "$HOME"
-          cat "${git_auth_fragment}" >> "$HOME/.gitconfig"
-        fi
+        mkdir -p "$HOME"
+        cat "${git_auth_fragment}" >> "$HOME/.gitconfig"
         script="/workspace/build-package-artifacts.sh"
         "$script" -b -a -w "${RELEASE_DIR}"
-    - name: publish
-      image: ghcr.io/pingcap-qe/cd/utils/release:v2025.10.12-7-gfdd779c
-      when:
-        - input: "$(steps.generate.results.generated)"
-          operator: in
-          values: ["true"]
-      workingDir: $(workspaces.source.path)/$(params.component)
-      env:
-        - name: GIT_URL
-          value: "$(params.git-url)"
-        - name: RELEASE_DIR
-          value: "$(params.release-dir)"
-        - name: PUSHED_RESULT
-          value: "$(results.pushed.path)"
-      script: |
-        #!/usr/bin/env sh
-        script="/workspace/build-package-artifacts.sh"
-
-        # Read-only listing of the produced archives. No extraction happens here.
-        find "${RELEASE_DIR}" -name "*.tar.gz" -type f | while IFS= read -r f; do
-          tar -tf "$f"
-        done
-
-        oras version
-        # try 2 times.
-        "$script" -p -w "${RELEASE_DIR}" -o "${PUSHED_RESULT}" || \
-        "$script" -p -w "${RELEASE_DIR}" -o "${PUSHED_RESULT}"

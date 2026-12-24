@@ -14,7 +14,7 @@ spec:
       metadata:
         generateName: auto-compose-multi-arch-image-run-
       spec:
-        serviceAccountName: image-releaser
+        serviceAccountName: oci-writer
         taskRef:
           name: multi-arch-image-collect
         params:

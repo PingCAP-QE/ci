@@ -7,6 +7,7 @@ final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.5/ghpr_mysql_test/pod.yaml"
+final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.5/ghpr_mysql_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
 // TODO(wuhuizuo): tidb-test should delivered by docker image.
@@ -73,7 +74,7 @@ pipeline {
                     kubernetes {
                         namespace K8S_NAMESPACE
                         defaultContainer 'golang'
-                        yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+                        yaml pod_label.withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)
                     }
                 }
                 when {

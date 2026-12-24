@@ -14,22 +14,30 @@ postsubmits:
         - ^release-[0-9]+[.][0-9]+(-beta.[0-9]+)?$
         - ^release-[0-9]+[.][0-9]+(-[0-9]+-v[0-9]+[.][0-9]+[.][0-9]+(-[0-9]+)?)?$
       spec:
+        serviceAccountName: prow-tidb-test-merge
+        automountServiceAccountToken: false
+        volumes:
+          - name: broker
+            projected:
+              sources:
+                - serviceAccountToken:
+                    path: token
+                    expirationSeconds: 3600
         containers:
           - name: main
             image: purelind/python3-requests:3.9.18-slim
+            volumeMounts:
+              - name: broker
+                mountPath: /var/run/prow-broker
+                readOnly: true
             command: [bash, -ce]
             args:
               - |
-                curl -L -O https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@09ea80cc2599b9976590053b4bdef8f4486030cc/scripts/pingcap/tidb/auto-handle-tidb-test-pr.py
+                curl -fsSL --retry 2 -O https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@fd9aadad6c41b788693feca34738b44eb8807f54/scripts/pingcap/tidb/auto-handle-tidb-test-pr.py
                 echo $PULL_BASE_SHA
                 echo $PULL_BASE_REF
                 python3 auto-handle-tidb-test-pr.py
             env:
-              - name: GITHUB_API_TOKEN
-                valueFrom:
-                  secretKeyRef:
-                    key: token
-                    name: github-token
               - name: WEBHOOK_URL
                 valueFrom:
                   secretKeyRef:

@@ -132,7 +132,7 @@ spec:
             - key: custom-params
               expression: >-
                 {
-                  'builder-image': header.canonical('ce-paramBuilderImage'),
+                  'builder-image': (has(body.tibuild) && has(body.tibuild.builderImage)) ? body.tibuild.builderImage : '',
                   'profile': header.canonical('ce-paramProfile') == '' ?
                   'release' : (header.canonical('ce-paramProfile') == 'community' ? 'release' : header.canonical('ce-paramProfile')),
                   'os': header.canonical('ce-paramPlatform').split('/')[0],
@@ -231,18 +231,14 @@ spec:
               - pipelineTaskName: checkout
                 serviceAccountName: github-bot
               - pipelineTaskName: build-binaries
-                serviceAccountName: image-releaser
+                serviceAccountName: build-reader
                 stepSpecs:
                   - name: build
                     computeResources:
                       requests: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
                       limits: { cpu: $(tt.params.builder-resources-cpu), memory: $(tt.params.builder-resources-memory) }
               - pipelineTaskName: build-images
-                serviceAccountName: image-releaser
-              - pipelineTaskName: deliver-images
-                serviceAccountName: image-releaser
-              - pipelineTaskName: deliver-binaries
-                serviceAccountName: tibuild-publisher
+                serviceAccountName: oci-writer
             timeouts:
               pipeline: $(tt.params.timeout)
             workspaces:
