@@ -20,9 +20,6 @@ const buildPackagePipelinePrefix = "pingcap-build-package-";
 
 // The TCMS notification posts to a TiDB Cloud route, so it carries the same
 // requirement.
-const notifyTasks = [
-  "tekton/v1/tasks/delivery/pingcap-notify-to-update-tcms-tidbx.yaml",
-];
 const notifyTriggers = [
   "tekton/v1/triggers/triggers/env-gcp/_/notify/update-tcms-when-tidbx-image-distributed-to-clouds.yaml",
 ];
@@ -52,11 +49,14 @@ type TriggerTemplate = {
 
 // Task and StepAction share the bit the test reads: an inline script.
 type InlineScript = {
-  spec: { steps?: { script?: string }[]; script?: string };
+  spec: {
+    steps?: { script?: string; env?: { name: string; value: string }[] }[];
+    script?: string;
+  };
 };
 
 const tokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
-const bearerHeader = "Authorization: Bearer ${token}";
+const service = "http://v2-tibuild-v2.tibuild.svc";
 
 function templates(): string[] {
   return [
@@ -108,58 +108,41 @@ Deno.test("only build-package delivery tasks run on the publisher account", () =
   assertEquals(checked, 13, "build-package PipelineRuns found");
 });
 
-Deno.test("the delivery tasks send the service account token", () => {
-  const deliverScript = load<InlineScript>(
-    "tekton/v1/tasks/delivery/pingcap-deliver-binaries.yaml",
-  ).spec.steps?.[0]?.script ?? "";
-
-  assert(
-    deliverScript.includes(tokenFile),
-    "pingcap-deliver-binaries must read the pod's service account token",
-  );
-  assert(
-    deliverScript.includes(bearerHeader),
-    "pingcap-deliver-binaries must send the token as a bearer credential",
-  );
-  assert(
-    deliverScript.includes("--fail-with-body"),
-    "pingcap-deliver-binaries must fail the step on a denial instead of printing it",
-  );
-
-  const imageScript = load<InlineScript>(
-    "tekton/v1/step-actions/submit-publish-images.yaml",
-  ).spec.script ?? "";
-
-  assert(
-    imageScript.includes(tokenFile),
-    "read the pod token for image delivery",
-  );
-  assert(imageScript.includes(bearerHeader), "authenticate image submissions");
-  assert(imageScript.includes("curl -f"), "fail on a rejected submission");
-
-  const pollScript = load<InlineScript>(
-    "tekton/v1/step-actions/wait-publish-units.yaml",
-  ).spec.script ?? "";
-  assert(
-    pollScript.includes('[[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]'),
-    "only send the token to the internal TiBuild service",
-  );
-  assert(pollScript.includes(tokenFile), "read the pod token when polling");
-  assert(pollScript.includes(bearerHeader), "authenticate image status reads");
-  assert(pollScript.includes("curl -q -fsS"), "fail on a rejected poll");
-
-  const kernelScript = load<InlineScript>(
-    "tekton/v1/step-actions/request-kernel-image-sync.yaml",
-  ).spec.script ?? "";
-
-  assert(
-    kernelScript.includes(tokenFile),
-    "request-kernel-image-sync must read the pod's service account token",
-  );
-  assert(
-    kernelScript.includes(bearerHeader),
-    "request-kernel-image-sync must send the token as a bearer credential",
-  );
+Deno.test("curl reads the pod token only for in-cluster TiBuild requests", () => {
+  for (
+    const [path, base] of [
+      ["tasks/delivery/pingcap-deliver-binaries", service],
+      ["step-actions/submit-publish-images", service],
+      ["step-actions/wait-publish-units", service],
+      ["step-actions/request-kernel-image-sync", service + "/api/v2"],
+      ["tasks/delivery/pingcap-notify-to-update-tcms-tidbx", null],
+    ] as const
+  ) {
+    const file = `tekton/v1/${path}.yaml`;
+    const { spec } = load<InlineScript>(file);
+    const script = spec.script ?? spec.steps?.[0]?.script ?? "";
+    assert(script.includes(`--variable 'sa@${tokenFile}'`), file);
+    assert(
+      script.includes("--expand-header 'Authorization: Bearer {{sa:trim}}'"),
+      file,
+    );
+    assert(!script.includes(`cat ${tokenFile}`), file);
+    assert(script.includes("curl -q"), file);
+    // Treat a redirect as a failed publication without sending a second request.
+    assert(script.includes("--location --max-redirs 0"), file);
+    assert(/--fail-with-body|-fsS/.test(script), file);
+    if (base) {
+      assert(script.includes(`[[ "$base" == "${base}" ]]`), file);
+      assert(script.includes('"${auth[@]}"'), file);
+    } else {
+      // TCMS uses a fixed environment value instead of a publisher parameter.
+      const env = spec.steps?.[0]?.env ?? [];
+      assertEquals(
+        env.find((v) => v.name === "PUBLISHER_BASE_URL")?.value,
+        service + "/api/v2",
+      );
+    }
+  }
 });
 
 Deno.test("the kernel-image TaskRun runs on the publisher account", () => {
@@ -170,24 +153,6 @@ Deno.test("the kernel-image TaskRun runs on the publisher account", () => {
 
   assert(taskRun, "the notify template must create a TaskRun");
   assertEquals(taskRun.spec.serviceAccountName, publisherAccount);
-});
-
-Deno.test("the notify tasks send the service account token", () => {
-  for (const path of notifyTasks) {
-    const task = load<InlineScript>(path);
-    const script = [
-      task.spec.script ?? "",
-      ...(task.spec.steps ?? []).map((step) => step.script ?? ""),
-    ].join("\n");
-    assert(
-      script.includes(tokenFile),
-      `${path} must read the pod's service account token`,
-    );
-    assert(
-      script.includes(bearerHeader),
-      `${path} must send the token as a bearer credential`,
-    );
-  }
 });
 
 Deno.test("the notify TaskRuns run on the publisher account", () => {

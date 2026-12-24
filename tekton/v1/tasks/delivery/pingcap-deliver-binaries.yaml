@@ -50,16 +50,19 @@ spec:
         #!/usr/bin/env bash
         set -euo pipefail
 
-        # The publisher only accepts a mutation from a principal it lists, and a
-        # Tekton pod proves itself with its own service account token. The
-        # PipelineRun puts this task on the tibuild-publisher account
-        # (`taskRunSpecs` in the trigger templates); without it every request
-        # answers 401.
-        token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+        base="${PUBLISHER_URL%/}"
+        auth=()
+        if [[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]; then
+          auth=(
+            --location --max-redirs 0
+            --variable 'sa@/var/run/secrets/kubernetes.io/serviceaccount/token'
+            --expand-header 'Authorization: Bearer {{sa:trim}}'
+          )
+        fi
 
         targetsInfo="/workspace/delivery-targets.yaml"
         oci_src="${SRC}"
-        publisher_url="${PUBLISHER_URL}/api/v2/publish/tiup/delivery-by-rules"
+        publisher_url="${base}/api/v2/publish/tiup/delivery-by-rules"
 
         deliver() {
           local artifact_url="$1" body_file
@@ -67,9 +70,8 @@ spec:
           body_file="$(mktemp)"
           jq -n --arg artifact_url "$artifact_url" \
             '{artifact_url: $artifact_url}' > "$body_file"
-          response=$(curl -sS --fail-with-body -X POST "$publisher_url" \
+          response=$(curl -q -sS --fail-with-body "${auth[@]}" --url "$publisher_url" \
             -H "Content-Type: application/json" \
-            -H "Authorization: Bearer ${token}" \
             -d "@$body_file")
           rm -f "$body_file"
           echo "Response: $response"
