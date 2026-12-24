@@ -71,15 +71,15 @@ def withGitAskPassFromBroker(Map cfg = [:], Closure body) {
             // Rewrite SSH dependency URLs to HTTPS, which the token can
             // authenticate, and include the repository path in credential
             // prompts so the helper can mint a per-repository token.
-            "GIT_CONFIG_COUNT=${baseConfigCount + 4}",
+            "GIT_CONFIG_COUNT=${baseConfigCount + 3}",
             "GIT_CONFIG_KEY_${baseConfigCount}=url.https://github.com/.insteadOf",
             "GIT_CONFIG_VALUE_${baseConfigCount}=git@github.com:",
             "GIT_CONFIG_KEY_${baseConfigCount + 1}=credential.useHttpPath",
             "GIT_CONFIG_VALUE_${baseConfigCount + 1}=true",
-            "GIT_CONFIG_KEY_${baseConfigCount + 2}=credential.helper",
-            "GIT_CONFIG_VALUE_${baseConfigCount + 2}=",
-            "GIT_CONFIG_KEY_${baseConfigCount + 3}=url.https://github.com/.insteadOf",
-            "GIT_CONFIG_VALUE_${baseConfigCount + 3}=ssh://git@github.com/",
+            "GIT_CONFIG_KEY_${baseConfigCount + 2}=url.https://github.com/.insteadOf",
+            "GIT_CONFIG_VALUE_${baseConfigCount + 2}=ssh://git@github.com/",
+            // Jenkins withEnv unsets KEY=. Keep Git's empty helper reset inside a nonempty value.
+            "GIT_CONFIG_PARAMETERS=" + ((env.GIT_CONFIG_PARAMETERS ?: '') + " 'credential.helper='").trim(),
             'GIT_SSH_COMMAND=false',
         ]) {
             body()

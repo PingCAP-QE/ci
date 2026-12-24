@@ -557,10 +557,9 @@ class TestProw {
                 env.contains('GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf'))
             assertTrue('repository path included in credential prompts',
                 env.contains('GIT_CONFIG_KEY_1=credential.useHttpPath'))
-            assertTrue(env.contains('GIT_CONFIG_KEY_2=credential.helper'))
-            assertTrue(env.contains('GIT_CONFIG_VALUE_2=,'))
-            assertTrue(env.contains('GIT_CONFIG_VALUE_3=ssh://git@github.com/'))
-            assertTrue('git config count set', env.contains('GIT_CONFIG_COUNT=4'))
+            assertTrue(env.contains("GIT_CONFIG_PARAMETERS='credential.helper='"))
+            assertTrue(env.contains('GIT_CONFIG_VALUE_2=ssh://git@github.com/'))
+            assertTrue('git config count set', env.contains('GIT_CONFIG_COUNT=3'))
             assertEquals('body runs inside scope', 'checkout', events[4])
             assertTrue('helper removed',
                 events[5].startsWith("sh:rm -f '/tmp/ws/git-askpass-broker-"))
@@ -629,7 +628,7 @@ class TestProw {
 
             def env = events[0]
             assertTrue('count grows instead of resetting',
-                env.contains('GIT_CONFIG_COUNT=7'))
+                env.contains('GIT_CONFIG_COUNT=6'))
             assertTrue('rewrite appended at the first free slot',
                 env.contains('GIT_CONFIG_KEY_3=url.https://github.com/.insteadOf'))
             assertTrue('useHttpPath appended at the next slot',
