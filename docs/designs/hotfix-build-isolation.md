@@ -66,9 +66,10 @@ the Linux trigger and release-anchor tags (`vX.Y.Z-YYYYMMDD-<sha>`) use
 continues to select `dev`, even when the remaining tag resembles a hotfix ref.
 
 By default, the hotfix registry is a sibling of `OCI_ARTIFACT_HOST`: for
-example, `cr-qcloud.pingcap.net/mirrors/hub` becomes
-`cr-qcloud.pingcap.net/mirrors/hotfix`. Set `OCI_ARTIFACT_HOST_HOTFIX` to override
-that location. A missing hotfix artifact fails the download; it does not fall
+example, `us-docker.pkg.dev/pingcap-testing-account/hub` becomes
+`us-docker.pkg.dev/pingcap-testing-account/hotfix`. Set
+`OCI_ARTIFACT_HOST_HOTFIX` to override that location. A missing hotfix artifact
+fails the download; it does not fall
 back to a potentially stale artifact in `hub`.
 
 Run the routing regression tests with

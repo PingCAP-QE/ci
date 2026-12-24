@@ -70,13 +70,13 @@ class ArtifactRegistryTest(unittest.TestCase):
             "--tikv=release-8.5-20251208-v8.5.4",
             "--tikv-ctl=release-8.5-20251208-v8.5.4",
             "--pd=release-8.5", "--minio=RELEASE.2020-02-27T00-23-05Z",
-            OCI_ARTIFACT_HOST="cr-qcloud.pingcap.net/mirrors/hub",
+            OCI_ARTIFACT_HOST="registry.example.com/mirrors/hub",
             OCI_ARTIFACT_HOST_COMMUNITY="community.example/mirrors/hub",
         )
         self.assertEqual(urls, [
-            "cr-qcloud.pingcap.net/mirrors/hotfix/tikv/tikv/package:release-8.5-20251208-v8.5.4_linux_amd64",
-            "cr-qcloud.pingcap.net/mirrors/hotfix/tikv/tikv/package:release-8.5-20251208-v8.5.4_linux_amd64",
-            "cr-qcloud.pingcap.net/mirrors/hub/tikv/pd/package:release-8.5_linux_amd64",
+            "registry.example.com/mirrors/hotfix/tikv/tikv/package:release-8.5-20251208-v8.5.4_linux_amd64",
+            "registry.example.com/mirrors/hotfix/tikv/tikv/package:release-8.5-20251208-v8.5.4_linux_amd64",
+            "registry.example.com/mirrors/hub/tikv/pd/package:release-8.5_linux_amd64",
             "community.example/mirrors/hub/pingcap/third-party/minio:RELEASE.2020-02-27T00-23-05Z_linux_amd64",
         ])
 
