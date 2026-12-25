@@ -43,6 +43,16 @@ pipeline {
                     script {
                         prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
                     }
+                    dir('tests/integrationtest2') {
+                        // A selected FTS branch may still have the legacy mysql-tester harness.
+                        // Check its TiCI contract before downloading the component binaries.
+                        sh label: 'verify TiCI harness', script: '''
+                            if ! grep -q 'TICI_BIN' run-tests.sh || [ ! -d t/tici ] || [ -z "$(find t/tici -type f -name '*.test' -print -quit)" ]; then
+                                echo 'TiCI integration harness unavailable: expected run-tests.sh with TICI_BIN support and test cases under t/tici. Port the TiCI harness and cases before running this job.' >&2
+                                exit 1
+                            fi
+                        '''
+                    }
                 }
             }
         }
