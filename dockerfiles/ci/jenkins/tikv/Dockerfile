@@ -42,4 +42,30 @@ RUN rustup toolchain install 1.99.1 && rustup default 1.99.1 && \
     cargo install --locked --version 0.9.72 cargo-nextest  && \
     cargo install --locked --version 1.0.9 cargo-sort
 
+# Preinstall the toolchains requested by TiKV master and release-8.5 checkouts.
+# Keep the fixed cargo-nextest build toolchain above as the default outside a
+# checkout; each checkout still selects its own pinned toolchain.
+RUN set -eu; \
+    for toolchain in nightly-2025-02-28 nightly-2026-01-30; do \
+        rustup toolchain install "$toolchain" --profile minimal \
+            --component rustfmt,clippy,rust-src,rust-analyzer; \
+    done
+
+# Exercise the checkout's rust-toolchain.toml contract as the jenkins user,
+# without network access: a missing toolchain or component fails the image build.
+RUN --network=none set -eu; \
+    smoke_dir=$(mktemp -d); \
+    cd "$smoke_dir"; \
+    for toolchain in nightly-2025-02-28 nightly-2026-01-30; do \
+        printf '[toolchain]\nchannel = "%s"\ncomponents = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]\nprofile = "minimal"\n' "$toolchain" > rust-toolchain.toml; \
+        rustc --version; \
+        cargo --version; \
+        cargo fmt --version; \
+        cargo clippy --version; \
+        rust-analyzer --version; \
+        test -d "$(rustc --print sysroot)/lib/rustlib/src/rust/library"; \
+    done; \
+    cd /home/jenkins; \
+    rm -rf "$smoke_dir"
+
 ENV CARGO_INCREMENTAL=0
