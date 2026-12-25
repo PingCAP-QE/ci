@@ -5,6 +5,9 @@ final jobName = 'pull_integration_tici_test'
 final ciGroovyPath = "jenkins/jobs/${fullRepo}/${branchAlias}/${jobName}/Jenkinsfile"
 
 pipelineJob("${fullRepo}/${jobName}") {
+    // TiCI is on hold. Preserve build history while preventing new Jenkins runs.
+    // Removing this DSL would delete the job on the next seed pass.
+    disabled(true)
     logRotator {
         daysToKeep(30)
     }
