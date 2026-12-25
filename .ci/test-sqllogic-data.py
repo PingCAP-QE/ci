@@ -1,0 +1,86 @@
+"""Exercise both SQLLogic matrix data-preparation paths without a registry."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+PIPELINE = ROOT / "jenkins/jobs/pingcap/tidb/latest/merged_sqllogic_test/Jenkinsfile"
+HELPER = ROOT / "scripts/pingcap/tidb/prepare-sqllogic-data.sh"
+SELECTED = ("index/delete/100", "index/delete/1000")
+
+
+class PrepareSQLLogicData(unittest.TestCase):
+    def run_case(self, cached=(), downloaded=(), pull_fails=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            data.mkdir()
+            for path in cached:
+                (data / "sqllogictest/test" / path).mkdir(parents=True)
+            source = root / "archive"
+            source.mkdir()
+            for path in downloaded:
+                (source / "sqllogictest/test" / path).mkdir(parents=True)
+            archive = root / "fixture.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(source, arcname="")
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "timeout").write_text('#!/bin/sh\nshift\nexec "$@"\n')
+            (bin_dir / "oras").write_text(
+                '#!/bin/sh\necho pull >> "$PULL_LOG"\n'
+                '[ "$PULL_FAILS" = 0 ] || exit 17\n'
+                'cp "$FIXTURE_ARCHIVE" sqllogictest_v20241212.tar.gz\n'
+            )
+            for path in bin_dir.iterdir():
+                path.chmod(0o755)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
+                       TEST_PATH_STRING=" ".join(SELECTED), OCI_ARTIFACT_HOST="example.invalid",
+                       PULL_LOG=str(root / "pull.log"), PULL_FAILS=str(int(pull_fails)),
+                       FIXTURE_ARCHIVE=str(archive))
+            if HELPER.exists():
+                self.assertEqual(PIPELINE.read_text().count("scripts/pingcap/tidb/prepare-sqllogic-data.sh"), 2)
+                cmd = ["bash", str(HELPER), str(data)]
+            else:
+                # Characterize the original inline step so RED exercises the original bug.
+                blocks = re.findall(r'sh label: "prepare sqllogictest data", script: """(.*?)"""', PIPELINE.read_text(), re.S)
+                self.assertEqual(len(blocks), 2)
+                self.assertEqual(blocks[0], blocks[1])
+                cmd = ["bash", "-c", blocks[0].replace("/git", str(data))]
+            completed = subprocess.run(cmd, env=env, text=True, capture_output=True)
+            pulls = (root / "pull.log").read_text().count("pull") if (root / "pull.log").exists() else 0
+            return completed, pulls
+
+    def test_failed_download_fails_matrix_preparation(self):
+        result, pulls = self.run_case(pull_fails=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(pulls, 1)
+
+    def test_success_has_no_failure_message(self):
+        result, pulls = self.run_case(downloaded=SELECTED)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("failed to download", result.stdout)
+        self.assertEqual(pulls, 1)
+
+    def test_complete_cached_selection_needs_no_pull(self):
+        result, pulls = self.run_case(cached=SELECTED, pull_fails=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(pulls, 0)
+
+    def test_partial_archive_fails_preparation(self):
+        result, _ = self.run_case(downloaded=(SELECTED[0],))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(SELECTED[1], result.stdout + result.stderr)
+
+    def test_incomplete_existing_data_is_replaced(self):
+        result, pulls = self.run_case(cached=(SELECTED[0],), downloaded=SELECTED)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(pulls, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
