@@ -4,6 +4,8 @@ import {
   filter,
   type Header,
   load,
+  manualEventType,
+  manualPayload,
   overlay,
   payload,
   root,
@@ -154,12 +156,15 @@ Deno.test("a forged devbuild request cannot select an arbitrary repository", () 
     },
   ];
   for (const kind of ["branch-push", "pr", "tag-create"]) {
-    const body = payload("attacker/evil", kind);
+    const body = manualPayload("attacker/evil", kind, "dev");
     if (kind === "tag-create") body.ref = "v1.2.3";
     for (const trigger of routes) {
       for (const header of forgedHeaders) {
         assertEquals(
-          filter(trigger, body, header),
+          filter(trigger, body, {
+            ...header,
+            "ce-type": manualEventType(kind),
+          }),
           false,
           `${trigger.metadata.name} accepted attacker/evil with ${
             JSON.stringify(header)
@@ -178,7 +183,7 @@ Deno.test("a forged devbuild request cannot select an arbitrary repository", () 
     "ce-paramplatform": "linux/amd64",
   };
   for (const repo of ["custom-owner/custom-fork", "custom-owner/tidb"]) {
-    const fork = payload(repo, "branch-push");
+    const fork = manualPayload(repo, "branch-push", "dev");
     assertEquals(
       routes.filter((trigger) => filter(trigger, fork, branchPushHeaders))
         .length,
@@ -187,7 +192,7 @@ Deno.test("a forged devbuild request cannot select an arbitrary repository", () 
     );
   }
   // ...while the allow-listed upstream repositories keep working.
-  const upstream = payload("pingcap/tidb", "branch-push");
+  const upstream = manualPayload("pingcap/tidb", "branch-push", "dev");
   assert(
     routes.some((trigger) => filter(trigger, upstream, branchPushHeaders)),
     "an allow-listed upstream repository must still build",
@@ -232,11 +237,6 @@ Deno.test("devbuild routes derive git-url from the allowlisted full_name", () =>
 // The Serverless routes are the exception: there the product *is* the
 // component, so it must still name the Serverless repository.
 Deno.test("ce-paramProduct cannot select the component or the repository", () => {
-  const eventTypes: Record<string, string> = {
-    "branch-push": "push",
-    pr: "pull_request",
-    "tag-create": "create",
-  };
   const cases: [string, string, string][] = [
     ["pingcap/ticdc", "ticdc-newarch", "ticdc"],
     ["pingcap/ticdc", "ticdc", "ticdc"],
@@ -260,9 +260,9 @@ Deno.test("ce-paramProduct cannot select the component or the repository", () =>
     );
     for (const [repo, product, component] of cases) {
       for (const platform of ["linux/amd64", "darwin/arm64", ""]) {
-        const body = payload(repo, kind);
+        const body = manualPayload(repo, kind, "dev");
         const header: Header = {
-          "ce-type": `net.pingcap.tibuild.devbuild.${eventTypes[kind]}`,
+          "ce-type": manualEventType(kind),
           "ce-paramproduct": product,
         };
         if (platform) header["ce-paramplatform"] = platform;
@@ -293,13 +293,13 @@ Deno.test("a Serverless product still names its own repository", () => {
     "ce-paramplatform": "linux/amd64",
     "ce-paramproduct": "tidb-cse",
   };
-  const cdc = payload("pingcap/ticdc", "branch-push");
+  const cdc = manualPayload("pingcap/ticdc", "branch-push", "dev");
   assertEquals(
     routes.filter((route) => filter(route, cdc, header)).length,
     0,
     "a Serverless product must not route a repository it does not name",
   );
-  const body = payload("tidbcloud/tidb-cse", "branch-push");
+  const body = manualPayload("tidbcloud/tidb-cse", "branch-push", "dev");
   const matched = routes.filter((route) => filter(route, body, header));
   assertEquals(matched.length, 1);
   assertEquals(

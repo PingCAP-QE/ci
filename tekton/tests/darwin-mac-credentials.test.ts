@@ -82,6 +82,7 @@ function assertSecret(
 ) {
   const expression = overlayExpression(trigger, key);
   const body = payload(fullName, kind);
+  if (key === "custom-params") body.tibuild = { scenario: "dev" };
   const value = key === "custom-params"
     ? mapValue(evaluate(expression, body, darwinHeader()), "git-secret-ref")
     : evaluate(expression, body);

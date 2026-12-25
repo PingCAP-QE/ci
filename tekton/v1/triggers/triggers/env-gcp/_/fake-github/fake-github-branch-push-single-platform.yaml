@@ -6,25 +6,7 @@ metadata:
     type: fake-github-branch-push
 spec:
   interceptors:
-    # el-tibuild verifies HMAC over the body before selecting these triggers.
-    # Tibuild sends only a scene; destinations belong to CI deployment configuration.
-    - name: validate scenario metadata
-      ref: { name: cel }
-      params:
-        - name: filter
-          value: >-
-            (!has(body.tibuild) &&
-             (header.canonical('ce-type').startsWith('net.pingcap.tibuild.devbuild.') ||
-              header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.'))) ||
-            (has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) &&
-            body.tibuild.scenario in ['dev', 'hotfix'])
-        - name: overlays
-          value:
-            - key: scenario
-              # Legacy event types are consulted only when the body has no metadata.
-              expression: >-
-                has(body.tibuild) ? body.tibuild.scenario :
-                (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')
+    # el-tibuild selects Dev and Hotfix and supplies the signed scenario.
     - name: resolve product
       ref: { name: cel }
       params:
@@ -159,7 +141,7 @@ spec:
             - key: custom-params
               expression: >-
                 {
-                  'builder-image': (has(body.tibuild) && has(body.tibuild.builderImage)) ? body.tibuild.builderImage : '',
+                  'builder-image': has(body.tibuild.builderImage) ? body.tibuild.builderImage : '',
                   'profile': extensions.build.serverless ? 'release' : header.canonical('ce-paramProfile') == '' ?
                   'release' : (header.canonical('ce-paramProfile') == 'community' ? 'release' : header.canonical('ce-paramProfile')),
                   'os': header.canonical('ce-paramPlatform').split('/')[0],

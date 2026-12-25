@@ -6,19 +6,17 @@ metadata:
     type: fake-github-gsa
 spec:
   interceptors:
-    # The existing tibuild EventListener verifies the body HMAC first.
+    # el-tibuild verifies the body signature and selects only GSA PRs.
     # Registration and credential authorization stay in the token brokers.
     - name: validate private source event
       ref: { name: cel }
       params:
         - name: filter
           value: >-
-            has(body.tibuild) && body.tibuild.scenario == 'gsa' && !has(body.tibuild.registry) &&
             body.repository.full_name.matches('^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+-ghsa(-[a-z0-9]{4}){3}$') &&
             body.repository.name == body.repository.full_name.split('/')[1] &&
             header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64'] &&
             '${TIBUILD_REGISTRY_GSA}'.matches('^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
-            header.canonical('ce-type') in ['net.pingcap.tibuild.devbuild.pull_request', 'net.pingcap.tibuild.hotfix.pull_request', 'net.pingcap.tibuild.gsa.pull_request'] &&
             body.pull_request.number > 0 && body.pull_request.head.sha.matches('^[0-9a-f]{40}$')
         - name: overlays
           value:
@@ -132,7 +130,7 @@ spec:
             - key: custom-params
               expression: >-
                 {
-                  'builder-image': (has(body.tibuild) && has(body.tibuild.builderImage)) ? body.tibuild.builderImage : '',
+                  'builder-image': has(body.tibuild.builderImage) ? body.tibuild.builderImage : '',
                   'profile': header.canonical('ce-paramProfile') == '' ?
                   'release' : (header.canonical('ce-paramProfile') == 'community' ? 'release' : header.canonical('ce-paramProfile')),
                   'os': header.canonical('ce-paramPlatform').split('/')[0],

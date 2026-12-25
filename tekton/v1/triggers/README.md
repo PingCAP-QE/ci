@@ -237,3 +237,44 @@ go install github.com/tektoncd/triggers/cmd/cel-eval@v0.20.2
 - [Tekton Triggers Documentation](https://tekton.dev/docs/triggers/)
 - [Tekton CEL expression extensions](https://tekton.dev/docs/triggers/cel_expressions/)
 - [CEL Specification](https://github.com/google/cel-spec)
+
+## TiBuild listener dependency
+
+Deploy the GCP `ee-cd/tibuild` EventListener from ee-ops #3347 and verify
+all five groups and the signed scenario overlay before syncing these
+Triggers. The listener selects ordinary PR, GSA PR, ordinary push, tag
+creation or Refresh. Restore Trigger-level checks before rolling the
+listener back to a shared PR selector.
+
+Offline tests run the listener CEL before Trigger filters. Compare the
+fixture with the matching ee-ops checkout from the CI repository root.
+
+```sh
+deno run --frozen --lock=tekton/tests/deno.lock --allow-read tekton/tests/tibuild-listener.ts ../ee-ops/apps/gcp/tekton/configs/triggers/event-listeners/el-tibuild.yaml
+```
+
+For an intentional listener change, add `--allow-write` before the script
+path and append `--write` after the YAML path. Review the fixture diff and
+rerun the Trigger tests.
+
+## Refresh builds
+
+Dev, Hotfix and Refresh share `net.pingcap.tibuild.devbuild.push`. The GCP
+TiBuild listener verifies the body signature before routing
+`body.tibuild.scenario == 'refresh'` exclusively to `type: tibuild-refresh`.
+Each signed
+push specifies one product, edition and OS/architecture in `body.tibuild`.
+The branch decides eligibility and `body.after` supplies the checkout SHA,
+including on reruns. A product alias such as `br` runs the official component
+build (`tidb`), which can publish multiple related artifacts.
+
+The generator copies branch filters, overlays and publishing bindings from
+selected GitHub push triggers. It uses the existing single-platform Linux
+and MacBuild templates to create one PipelineRun per matching event. Update
+the explicit route and product allowlists when adding support for a source.
+After editing any selected trigger, regenerate and verify from the repo root.
+
+```sh
+deno run --frozen --lock=tekton/tests/deno.lock --allow-read --allow-write tekton/generate-refresh.ts
+deno test --frozen --lock=tekton/tests/deno.lock --allow-read tekton/tests/refresh-build.test.ts
+```
