@@ -118,6 +118,32 @@ pipeline {
                                             }
                                         }
 
+                                        # Older pip can exit on a wheel's streaming read timeout even
+                                        # after its HTTP request retries. Retry only this observed error.
+                                        install_sqlalchemy_deps() {
+                                            local log_file
+                                            local -a statuses
+                                            log_file=$(mktemp)
+                                            if pip3 install 'sqlalchemy>=1.4,<2' alembic 2>&1 | tee "$log_file"; then
+                                                rm -f "$log_file"
+                                                return 0
+                                            else
+                                                statuses=("${PIPESTATUS[@]}")
+                                            fi
+                                            if (( statuses[1] != 0 )); then
+                                                rm -f "$log_file"
+                                                return "${statuses[1]}"
+                                            fi
+                                            if grep -Fq 'pip._vendor.urllib3.exceptions.ReadTimeoutError:' "$log_file"; then
+                                                rm -f "$log_file"
+                                                echo "SQLAlchemy dependency download timed out; retrying once."
+                                                pip3 install 'sqlalchemy>=1.4,<2' alembic
+                                            else
+                                                rm -f "$log_file"
+                                                return "${statuses[0]}"
+                                            fi
+                                        }
+
                                         if ! command -v pytest >/dev/null 2>&1; then
                                             pip3 install pytest
                                         fi
@@ -127,7 +153,7 @@ pipeline {
                                         fi
 
                                         if [[ "${TEST_PARAMS}" == sqlalchemy_test/* ]]; then
-                                            pip3 install 'sqlalchemy>=1.4,<2' alembic
+                                            install_sqlalchemy_deps
                                             if ! python3 -c 'import MySQLdb' >/dev/null 2>&1; then
                                                 pip3 install mysqlclient || {
                                                     if command -v apt-get >/dev/null 2>&1; then
