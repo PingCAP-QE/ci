@@ -237,3 +237,23 @@ go install github.com/tektoncd/triggers/cmd/cel-eval@v0.20.2
 - [Tekton Triggers Documentation](https://tekton.dev/docs/triggers/)
 - [Tekton CEL expression extensions](https://tekton.dev/docs/triggers/cel_expressions/)
 - [CEL Specification](https://github.com/google/cel-spec)
+
+## Refresh builds
+
+The GCP Tibuild listener verifies the body signature and selects only
+`type: tibuild-refresh` for `net.pingcap.tibuild.refresh.push`. Each signed
+push specifies one product, edition and OS/architecture in `body.tibuild`.
+The branch decides eligibility and `body.after` supplies the checkout SHA,
+including on reruns. A product alias such as `br` runs the official component
+build (`tidb`), which can publish multiple related artifacts.
+
+The generator copies branch filters, overlays and publishing bindings from
+selected GitHub push triggers. It uses the existing single-platform Linux
+and MacBuild templates to create one PipelineRun per matching event. Update
+the explicit route and product allowlists when adding support for a source.
+After editing any selected trigger, regenerate and verify from the repo root.
+
+```sh
+deno run --frozen --lock=tekton/tests/deno.lock --allow-read --allow-write tekton/generate-refresh.ts
+deno test --frozen --lock=tekton/tests/deno.lock --allow-read tekton/tests/refresh-build.test.ts
+```
