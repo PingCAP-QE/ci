@@ -17,7 +17,7 @@ const kinds = {
   pr: "pull_request",
   "tag-create": "create",
 };
-Deno.test("ordinary build scenes come from the body across unified and legacy event types", async (t) => {
+Deno.test("ordinary routes require matching unified event types and signed scenarios", async (t) => {
   for (const [kind, action] of Object.entries(kinds)) {
     for (
       const [suffix, platform] of [["", ""], [
@@ -28,50 +28,58 @@ Deno.test("ordinary build scenes come from the body across unified and legacy ev
       const route = load<Trigger>(
         `${directory}fake-github-${kind}${suffix}.yaml`,
       );
-      for (
-        const prefix of [
-          "devbuild",
-          "hotfix",
-          ...(kind === "pr" ? ["gsa"] : []),
-        ]
-      ) {
-        for (const scenario of ["dev", "hotfix"]) {
-          await t.step(`${kind}${suffix}/${prefix}/${scenario}`, () => {
-            const body = payload("pingcap/tidb", kind);
-            body.tibuild = { scenario };
-            const headers = {
-              "ce-type": `net.pingcap.tibuild.${prefix}.${action}`,
-              "ce-paramplatform": platform,
-              "ce-paramscenario": scenario === "dev" ? "hotfix" : "dev",
-              "ce-paramishotfix": String(scenario === "dev"),
-            };
-            assert(filter(route, body, headers));
-            assertEquals(
-              precedingExtensions(route, body, headers).scenario,
-              scenario,
+      for (const scenario of ["dev", "hotfix"]) {
+        await t.step(`${kind}${suffix}/${scenario}`, () => {
+          const body = payload("pingcap/tidb", kind);
+          body.tibuild = { scenario };
+          const headers = {
+            "ce-type": `net.pingcap.tibuild.devbuild.${action}`,
+            "ce-paramplatform": platform,
+            "ce-paramscenario": scenario === "dev" ? "hotfix" : "dev",
+            "ce-paramishotfix": String(scenario === "dev"),
+          };
+          assert(filter(route, body, headers));
+          assertEquals(
+            precedingExtensions(route, body, headers).scenario,
+            scenario,
+          );
+          assertEquals(
+            overlay(route, "registry", body, headers),
+            registryConfig[`TIBUILD_REGISTRY_${scenario.toUpperCase()}`],
+          );
+          for (
+            const invalidType of [
+              `hotfix.${action}`,
+              "gsa.pull_request",
+              "refresh.push",
+              ...Object.values(kinds).filter((other) => other !== action).map((
+                other,
+              ) => "devbuild." + other),
+              "devbuild." + action + ".extra",
+            ]
+          ) {
+            assertFalse(
+              filter(route, body, {
+                ...headers,
+                "ce-type": "net.pingcap.tibuild." + invalidType,
+              }),
+              invalidType,
             );
-            assertEquals(
-              overlay(route, "registry", body, headers),
-              registryConfig[`TIBUILD_REGISTRY_${scenario.toUpperCase()}`],
+          }
+          assertFalse(filter(route, body, { ...headers, "ce-type": "" }));
+          assertFalse(filter(route, payload("pingcap/tidb", kind), headers));
+          for (
+            const invalid of [{ scenario: "refresh" }, {}, { scenario: "" }, {
+              scenario: "unknown",
+            }, {
+              scenario: "gsa",
+            }, { scenario, registry: "attacker/override" }] as Body[]
+          ) {
+            assertFalse(
+              filter(route, { ...body, tibuild: invalid }, headers),
             );
-            if (prefix === "gsa") {
-              const noMetadata = payload("pingcap/tidb", kind);
-              assertFalse(
-                filter(route, noMetadata, headers),
-                "legacy GSA types never imply a default dev scene",
-              );
-            }
-            for (
-              const invalid of [{}, { scenario: "" }, { scenario: "unknown" }, {
-                scenario: "gsa",
-              }, { scenario, registry: "attacker/override" }] as Body[]
-            ) {
-              assertFalse(
-                filter(route, { ...body, tibuild: invalid }, headers),
-              );
-            }
-          });
-        }
+          }
+        });
       }
     }
   }
@@ -84,25 +92,32 @@ Deno.test("unified GSA PR events select only the private receiver", () => {
   );
   const body = payload("pingcap/tidb-ghsa-aaaa-bbbb-cccc", "pr");
   body.tibuild = { scenario: "gsa" };
-  for (const prefix of ["devbuild", "hotfix", "gsa"]) {
-    const headers = {
-      "ce-type": `net.pingcap.tibuild.${prefix}.pull_request`,
-      "ce-paramplatform": "linux/amd64",
-    };
-    assert(filter(gsa, body, headers));
-    assertFalse(filter(ordinary, body, headers));
-    assertEquals(
-      overlay(gsa, "registry", body, headers),
-      registryConfig.TIBUILD_REGISTRY_GSA,
-    );
-    const missing = { ...body };
-    delete missing.tibuild;
-    assertFalse(filter(gsa, missing, headers));
-  }
-  for (const action of ["push", "create"]) {
+  const headers = {
+    "ce-type": "net.pingcap.tibuild.devbuild.pull_request",
+    "ce-paramplatform": "linux/amd64",
+  };
+  assert(filter(gsa, body, headers));
+  assertFalse(filter(ordinary, body, headers));
+  assertEquals(
+    overlay(gsa, "registry", body, headers),
+    registryConfig.TIBUILD_REGISTRY_GSA,
+  );
+  const missing = { ...body };
+  delete missing.tibuild;
+  assertFalse(filter(gsa, missing, headers));
+  assertFalse(filter(gsa, { ...body, tibuild: {} }, headers));
+  for (
+    const action of [
+      "devbuild.push",
+      "devbuild.create",
+      "gsa.pull_request",
+      "hotfix.pull_request",
+      "devbuild.pull_request.extra",
+    ]
+  ) {
     assertFalse(
       filter(gsa, body, {
-        "ce-type": "net.pingcap.tibuild.devbuild." + action,
+        "ce-type": "net.pingcap.tibuild." + action,
         "ce-paramplatform": "linux/amd64",
       }),
     );

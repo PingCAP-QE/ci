@@ -13,18 +13,14 @@ spec:
       params:
         - name: filter
           value: >-
-            (!has(body.tibuild) &&
-             (header.canonical('ce-type').startsWith('net.pingcap.tibuild.devbuild.') ||
-              header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.'))) ||
-            (has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) &&
-            body.tibuild.scenario in ['dev', 'hotfix'])
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.pull_request' &&
+            has(body.tibuild) && has(body.tibuild.scenario) &&
+            body.tibuild.scenario in ['dev', 'hotfix'] && !has(body.tibuild.registry)
         - name: overlays
           value:
             - key: scenario
-              # Legacy event types are consulted only when the body has no metadata.
-              expression: >-
-                has(body.tibuild) ? body.tibuild.scenario :
-                (header.canonical('ce-type').startsWith('net.pingcap.tibuild.hotfix.') ? 'hotfix' : 'dev')
+              expression: body.tibuild.scenario
+
     - name: resolve product
       ref: { name: cel }
       params:

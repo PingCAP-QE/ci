@@ -3,6 +3,7 @@ import {
   type Body,
   filter,
   load,
+  manualEventType,
   overlay,
   payload,
   registryConfig,
@@ -24,23 +25,17 @@ Deno.test("manual build routes resolve CI configured destinations and reject cal
         await t.step(`${kind}${suffix}/${scenario}`, () => {
           const body = payload("pingcap/tidb", kind);
           const header = {
-            "ce-type": `net.pingcap.tibuild.${
-              scenario === "dev" ? "devbuild" : "hotfix"
-            }.${
-              {
-                "branch-push": "push",
-                pr: "pull_request",
-                "tag-create": "create",
-              }[kind]
-            }`,
+            "ce-type": manualEventType(kind),
             "ce-paramplatform": platform,
             "ce-parambuilderimage": "ignored.example/build:v1",
             "ce-paramregistry": "us-docker.pkg.dev/attacker/override",
           };
-          assert(
+          assertFalse(
             filter(trigger, body, header),
-            "legacy sender remains compatible",
+            "a signed scenario is mandatory",
           );
+          body.tibuild = { scenario };
+          assert(filter(trigger, body, header));
           assertEquals(
             overlay(trigger, "registry", body, header),
             `us-docker.pkg.dev/pingcap-testing-account/${scenario}`,
@@ -49,8 +44,6 @@ Deno.test("manual build routes resolve CI configured destinations and reject cal
             `europe-docker.pkg.dev/build-project/${scenario}-configured`;
           const builder = () =>
             overlay(trigger, "custom-params", body, header, "builder-image");
-          assertEquals(builder(), "");
-          body.tibuild = { scenario };
           assertEquals(builder(), "");
           const builderImage = "ghcr.io/pingcap-qe/cd/builders/tidb:v1";
           body.tibuild = { scenario, builderImage };

@@ -179,3 +179,23 @@ export function payload(repo: string, kind: string): Body {
   }
   return body;
 }
+
+// Manual requests must carry explicit scenario metadata. Keep payload() bare
+// for native GitHub events and missing-metadata rejection tests.
+export function manualPayload(
+  repo: string,
+  kind: string,
+  scenario: string,
+): Body {
+  return { ...payload(repo, kind), tibuild: { scenario } };
+}
+
+export function manualEventType(kind: string): string {
+  const action: Record<string, string> = {
+    "branch-push": "push",
+    pr: "pull_request",
+    "tag-create": "create",
+  };
+  if (!action[kind]) throw new Error("Unknown build kind: " + kind);
+  return "net.pingcap.tibuild.devbuild." + action[kind];
+}
