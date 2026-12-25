@@ -9,7 +9,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PIPELINE = ROOT / "jenkins/jobs/pingcap/tidb/latest/merged_sqllogic_test/Jenkinsfile"
-HELPER = ROOT / "scripts/pingcap/tidb/prepare-sqllogic-data.sh"
 SELECTED = ("index/delete/100", "index/delete/1000")
 
 
@@ -42,9 +41,12 @@ class PrepareSQLLogicData(unittest.TestCase):
                        TEST_PATH_STRING=" ".join(SELECTED), OCI_ARTIFACT_HOST="example.invalid",
                        PULL_LOG=str(root / "pull.log"), PULL_FAILS=str(int(pull_fails)),
                        FIXTURE_ARCHIVE=str(archive))
-            if HELPER.exists():
-                self.assertEqual(PIPELINE.read_text().count("scripts/pingcap/tidb/prepare-sqllogic-data.sh"), 2)
-                cmd = ["bash", str(HELPER), str(data)]
+            pipeline = PIPELINE.read_text()
+            if "final PREPARE_SQLLOGIC_DATA" in pipeline:
+                self.assertEqual(pipeline.count("script: PREPARE_SQLLOGIC_DATA"), 2)
+                self.assertNotIn("missing sqllogictest data, skip this matrix branch", pipeline)
+                script = pipeline.split("final PREPARE_SQLLOGIC_DATA = " + "'" * 3, 1)[1].split("'" * 3, 1)[0]
+                cmd = ["bash", "-c", script.replace("/git", str(data))]
             else:
                 # Characterize the original inline step so RED exercises the original bug.
                 blocks = re.findall(r'sh label: "prepare sqllogictest data", script: """(.*?)"""', PIPELINE.read_text(), re.S)
