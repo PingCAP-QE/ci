@@ -97,13 +97,10 @@ function derive(source: Source, os: string, split: boolean) {
       })`;
     });
   if (!products.length) throw Error(metadata.name);
-  filter.value =
-    `header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-!has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
-body.tibuild.edition == '${edition}' &&
+  // el-tibuild admits only signed Refresh branch pushes without overrides.
+  filter.value = `body.tibuild.edition == '${edition}' &&
 body.tibuild.platform in ${JSON.stringify(targets)} &&
-body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+body.after.matches('^[0-9a-f]{40}$') &&
 (
 ${products.join(" ||\n")}
 ) &&

@@ -3,6 +3,7 @@ import {
   type Body,
   filter,
   load,
+  matchingBuildGroups,
   overlay,
   payload,
   precedingExtensions,
@@ -17,6 +18,33 @@ const kinds = {
   pr: "pull_request",
   "tag-create": "create",
 };
+Deno.test("listener selects exactly one build group for each supported event", () => {
+  for (const [kind, action] of Object.entries(kinds)) {
+    const body = payload("pingcap/tidb", kind);
+    const header = {
+      "ce-type": "net.pingcap.tibuild.devbuild." + action,
+      "ce-paramscenario": "gsa",
+    };
+    const expected: Record<string, string[]> = {
+      dev: ["fake-github-" + kind],
+      hotfix: ["fake-github-" + kind],
+      gsa: kind === "pr" ? ["fake-github-gsa"] : [],
+      refresh: kind === "branch-push" ? ["tibuild-refresh"] : [],
+      unknown: [],
+    };
+    for (const [scenario, groups] of Object.entries(expected)) {
+      body.tibuild = { scenario };
+      assertEquals(
+        matchingBuildGroups(body, header),
+        groups,
+        kind + "/" + scenario,
+      );
+      body.tibuild = { scenario, registry: "override" };
+      assertEquals(matchingBuildGroups(body, header), []);
+    }
+  }
+});
+
 Deno.test("ordinary routes require matching unified event types and signed scenarios", async (t) => {
   for (const [kind, action] of Object.entries(kinds)) {
     for (

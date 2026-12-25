@@ -14,12 +14,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"]) ||
               (body.repository.full_name == 'pingcap/ticdc' && body.tibuild.product in ["ticdc","ticdc-newarch"]) ||
@@ -131,12 +128,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"]) ||
               (body.repository.full_name == 'pingcap/ticdc' && body.tibuild.product in ["ticdc","ticdc-newarch"]) ||
@@ -213,12 +207,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"]) ||
               (body.repository.full_name == 'pingcap/tiflash' && body.tibuild.product in ["tiflash"]) ||
@@ -271,12 +262,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'enterprise' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"]) ||
               (body.repository.full_name == 'pingcap/tiflash' && body.tibuild.product in ["tiflash"]) ||
@@ -358,12 +346,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'failpoint' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"]) ||
               (body.repository.full_name == 'pingcap/tiflash' && body.tibuild.product in ["tiflash"]) ||
@@ -421,12 +406,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'nextgen' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"]) ||
               (body.repository.full_name == 'pingcap/ticdc' && body.tibuild.product in ["ticdc","ticdc-newarch"]) ||
@@ -552,12 +534,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'enterprise-without-plugins' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"])
             ) &&
@@ -606,12 +585,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb-binlog' && body.tibuild.product in ["tidb-binlog","drainer","pump"])
             ) &&
@@ -658,12 +634,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb-binlog' && body.tibuild.product in ["tidb-binlog","drainer","pump"])
             ) &&
@@ -710,12 +683,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb-tools' && body.tibuild.product in ["tidb-tools"])
             ) &&
@@ -762,12 +732,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb-tools' && body.tibuild.product in ["tidb-tools"])
             ) &&
@@ -814,12 +781,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tidb-operator' && body.tibuild.product in ["tidb-operator"])
             ) &&
@@ -868,12 +832,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap/tiproxy' && body.tibuild.product in ["tiproxy"])
             ) &&
@@ -920,12 +881,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap-inc/tici' && body.tibuild.product in ["tici"])
             ) &&
@@ -972,12 +930,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap-inc/tici' && body.tibuild.product in ["tici"])
             ) &&
@@ -1018,12 +973,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap-inc/tici' && body.tibuild.product in ["tici"])
             ) &&
@@ -1064,12 +1016,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap-inc/tidb' && body.tibuild.product in ["tidb","br","dumpling","tidb-lightning"])
             ) &&
@@ -1116,12 +1065,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'pingcap-inc/ticdc' && body.tibuild.product in ["ticdc","ticdc-newarch"])
             ) &&
@@ -1167,12 +1113,9 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
-            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
-            !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
-            body.after.matches('^[0-9a-f]{40}$') && body.ref.startsWith('refs/heads/') &&
+            body.after.matches('^[0-9a-f]{40}$') &&
             (
               (body.repository.full_name == 'tidbcloud/tidb-cse' && body.tibuild.product in ["tidb-cse"]) ||
               (body.repository.full_name == 'tidbcloud/pd-cse' && body.tibuild.product in ["pd-cse"]) ||

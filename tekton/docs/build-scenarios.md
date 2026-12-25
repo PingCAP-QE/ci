@@ -1,8 +1,11 @@
 # Manual build scenarios
 
-TiBuild sends `tibuild.scenario` in the HMAC-protected body. Each manual
-Trigger requires the exact event type and an explicit scenario. Neither
-a CloudEvent header nor a missing field can supply a default scenario.
+The GCP TiBuild EventListener verifies the body HMAC, checks the exact
+CloudEvent type and routes by the signed `body.tibuild.scenario`. It passes
+the value as `extensions.scenario`. Missing or unknown scenarios are rejected
+even when a scenario header is present. Ordinary PRs and GSA use separate
+selectors, as do ordinary pushes and Refresh. Triggers retain repository,
+branch, platform and publishing rules.
 
 | Event type | Ordinary triggers | Dedicated trigger |
 | --- | --- | --- |

@@ -1,0 +1,22 @@
+{
+  "fake-github-pr": {
+    "filter": "header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.pull_request' && has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) && body.tibuild.scenario in ['dev', 'hotfix'] && body.action in ['opened', 'synchronize', 'reopened']",
+    "scenario": "body.tibuild.scenario"
+  },
+  "fake-github-gsa": {
+    "filter": "header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.pull_request' && has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) && body.tibuild.scenario == 'gsa' && body.action in ['opened', 'synchronize', 'reopened']",
+    "scenario": "body.tibuild.scenario"
+  },
+  "fake-github-branch-push": {
+    "filter": "header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' && has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) && body.tibuild.scenario in ['dev', 'hotfix']",
+    "scenario": "body.tibuild.scenario"
+  },
+  "fake-github-tag-create": {
+    "filter": "header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.create' && has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) && body.tibuild.scenario in ['dev', 'hotfix'] && body.ref_type == 'tag'",
+    "scenario": "body.tibuild.scenario"
+  },
+  "tibuild-refresh": {
+    "filter": "header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' && has(body.tibuild) && has(body.tibuild.scenario) && !has(body.tibuild.registry) && body.tibuild.scenario == 'refresh' && !has(body.tibuild.builderImage) && body.ref.startsWith('refs/heads/')",
+    "scenario": "body.tibuild.scenario"
+  }
+}
