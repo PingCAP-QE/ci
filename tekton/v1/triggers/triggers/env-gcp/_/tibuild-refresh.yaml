@@ -14,8 +14,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -131,8 +131,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
@@ -213,8 +213,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
@@ -271,8 +271,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'enterprise' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -358,8 +358,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'failpoint' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -421,8 +421,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'nextgen' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -552,8 +552,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'enterprise-without-plugins' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -606,8 +606,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -658,8 +658,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
@@ -710,8 +710,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -762,8 +762,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64","darwin/arm64"] &&
@@ -814,8 +814,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -868,8 +868,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -920,8 +920,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -972,8 +972,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/amd64"] &&
@@ -1018,8 +1018,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["darwin/arm64"] &&
@@ -1064,8 +1064,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -1116,8 +1116,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&
@@ -1167,8 +1167,8 @@ spec:
       params:
         - name: filter
           value: |-
-            header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-            has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+            header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+            has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
             !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
             body.tibuild.edition == 'community' &&
             body.tibuild.platform in ["linux/amd64","linux/arm64"] &&

@@ -2,6 +2,7 @@ import { assert, assertEquals } from "jsr:@std/assert@1.0.11";
 import { parseAll } from "jsr:@std/yaml@1.0.9";
 import { output, render } from "../generate-refresh.ts";
 import {
+  type Body,
   filter,
   load,
   overlay,
@@ -13,7 +14,7 @@ const manifest = Deno.readTextFileSync(output);
 const routes = parseAll(
   manifest,
 ) as (Trigger & { metadata: { name: string; labels: { type: string } } })[];
-const headers = { "ce-type": "net.pingcap.tibuild.refresh.push" };
+const headers = { "ce-type": "net.pingcap.tibuild.devbuild.push" };
 
 function event(
   repo = "pingcap/tidb",
@@ -166,13 +167,51 @@ Deno.test("each refresh request selects one official route and one architecture"
   assertEquals(covered.size, routes.length);
 });
 
+Deno.test("shared push type selects exactly one receiver based on the signed scenario", () => {
+  const ordinary = ["", "-single-platform", "-darwin"].map((suffix) =>
+    load<Trigger>(
+      `tekton/v1/triggers/triggers/env-gcp/_/fake-github/fake-github-branch-push${suffix}.yaml`,
+    )
+  );
+  const push = event();
+  const h = {
+    ...headers,
+    "ce-paramplatform": "linux/amd64",
+    "ce-paramproduct": "tidb",
+  };
+  for (const scenario of ["dev", "hotfix", "refresh"]) {
+    const body = { ...push, tibuild: { ...push.tibuild, scenario } };
+    // Header metadata cannot redirect a signed request.
+    const conflicting = {
+      ...h,
+      "ce-paramscenario": scenario === "refresh" ? "dev" : "refresh",
+    };
+    assertEquals(
+      ordinary.filter((t) => filter(t, body, conflicting)).length,
+      scenario === "refresh" ? 0 : 1,
+    );
+    assertEquals(
+      routes.filter((t) => filter(t, body, conflicting)).length,
+      scenario === "refresh" ? 1 : 0,
+    );
+  }
+  const invalid: Body[] = [
+    { ...push, tibuild: {} },
+    { ...push, tibuild: { ...push.tibuild, scenario: "gsa" } },
+    { repository: push.repository, ref: push.ref, after: push.after },
+  ];
+  for (const body of invalid) {
+    assert(!routes.some((t) => filter(t, body, h)));
+  }
+});
+
 Deno.test("dev, hotfix, mismatched and unsupported refresh events cannot publish", () => {
   const body = event();
-  for (const scenario of ["dev", "hotfix"]) {
+  for (const type of ["devbuild.create", "hotfix.push", "refresh.push"]) {
     assert(
       !routes.some((t) =>
         filter(t, body, {
-          "ce-type": "net.pingcap.tibuild." + scenario + ".push",
+          "ce-type": "net.pingcap.tibuild." + type,
         })
       ),
     );

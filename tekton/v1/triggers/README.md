@@ -240,8 +240,10 @@ go install github.com/tektoncd/triggers/cmd/cel-eval@v0.20.2
 
 ## Refresh builds
 
-The GCP Tibuild listener verifies the body signature and selects only
-`type: tibuild-refresh` for `net.pingcap.tibuild.refresh.push`. Each signed
+Dev, Hotfix and Refresh share `net.pingcap.tibuild.devbuild.push`. The GCP
+TiBuild listener verifies the body signature before routing
+`body.tibuild.scenario == 'refresh'` exclusively to `type: tibuild-refresh`.
+The ordinary fake GitHub push triggers exclude Refresh. Each signed
 push specifies one product, edition and OS/architecture in `body.tibuild`.
 The branch decides eligibility and `body.after` supplies the checkout SHA,
 including on reruns. A product alias such as `br` runs the official component

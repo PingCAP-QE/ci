@@ -98,8 +98,8 @@ function derive(source: Source, os: string, split: boolean) {
     });
   if (!products.length) throw Error(metadata.name);
   filter.value =
-    `header.canonical('ce-type') == 'net.pingcap.tibuild.refresh.push' &&
-has(body.tibuild) && body.tibuild.scenario == 'refresh' &&
+    `header.canonical('ce-type') == 'net.pingcap.tibuild.devbuild.push' &&
+has(body.tibuild) && has(body.tibuild.scenario) && body.tibuild.scenario == 'refresh' &&
 !has(body.tibuild.registry) && !has(body.tibuild.builderImage) &&
 body.tibuild.edition == '${edition}' &&
 body.tibuild.platform in ${JSON.stringify(targets)} &&
