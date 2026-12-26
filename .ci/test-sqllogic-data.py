@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -13,7 +14,7 @@ SELECTED = ("index/delete/100", "index/delete/1000")
 
 
 class PrepareSQLLogicData(unittest.TestCase):
-    def run_case(self, cached=(), downloaded=(), pull_fails=False):
+    def run_case(self, cached=(), downloaded=(), pull_fails=False, tar_fails_once=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data = root / "data"
@@ -23,7 +24,9 @@ class PrepareSQLLogicData(unittest.TestCase):
             source = root / "archive"
             source.mkdir()
             for path in downloaded:
-                (source / "sqllogictest/test" / path).mkdir(parents=True)
+                case_dir = source / "sqllogictest/test" / path
+                case_dir.mkdir(parents=True)
+                (case_dir / "fixture.test").write_text("fixture content\n")
             archive = root / "fixture.tar.gz"
             with tarfile.open(archive, "w:gz") as tar:
                 tar.add(source, arcname="")
@@ -35,12 +38,23 @@ class PrepareSQLLogicData(unittest.TestCase):
                 '[ "$PULL_FAILS" = 0 ] || exit 17\n'
                 'cp "$FIXTURE_ARCHIVE" sqllogictest_v20241212.tar.gz\n'
             )
+            if tar_fails_once:
+                (bin_dir / "tar").write_text(
+                    '#!/bin/sh\n'
+                    'if [ ! -e "$TAR_LOG" ]; then\n'
+                    '  touch "$TAR_LOG"\n'
+                    '  for path in $TEST_PATH_STRING; do mkdir -p "sqllogictest/test/$path"; done\n'
+                    '  exit 17\n'
+                    'fi\n'
+                    'exec "$REAL_TAR" "$@"\n'
+                )
             for path in bin_dir.iterdir():
                 path.chmod(0o755)
             env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
                        TEST_PATH_STRING=" ".join(SELECTED), OCI_ARTIFACT_HOST="example.invalid",
                        PULL_LOG=str(root / "pull.log"), PULL_FAILS=str(int(pull_fails)),
-                       FIXTURE_ARCHIVE=str(archive))
+                       FIXTURE_ARCHIVE=str(archive), TAR_LOG=str(root / "tar.log"),
+                       REAL_TAR=shutil.which("tar"))
             pipeline = PIPELINE.read_text()
             if "final PREPARE_SQLLOGIC_DATA" in pipeline:
                 self.assertEqual(pipeline.count("script: PREPARE_SQLLOGIC_DATA"), 2)
@@ -54,6 +68,14 @@ class PrepareSQLLogicData(unittest.TestCase):
                 self.assertEqual(blocks[0], blocks[1])
                 cmd = ["bash", "-c", blocks[0].replace("/git", str(data))]
             completed = subprocess.run(cmd, env=env, text=True, capture_output=True)
+            if tar_fails_once:
+                self.assertEqual(completed.returncode, 17, completed.stderr)
+                completed = subprocess.run(cmd, env=env, text=True, capture_output=True)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                for path in SELECTED:
+                    fixture = data / "sqllogictest/test" / path / "fixture.test"
+                    self.assertTrue(fixture.is_file(), f"Retry reused incomplete extraction: {path}")
+                    self.assertEqual(fixture.read_text(), "fixture content\n")
             pulls = (root / "pull.log").read_text().count("pull") if (root / "pull.log").exists() else 0
             return completed, pulls
 
@@ -72,6 +94,11 @@ class PrepareSQLLogicData(unittest.TestCase):
         result, pulls = self.run_case(cached=SELECTED, pull_fails=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(pulls, 0)
+
+    def test_retry_does_not_reuse_partial_extraction(self):
+        result, pulls = self.run_case(downloaded=SELECTED, tar_fails_once=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(pulls, 2)
 
     def test_partial_archive_fails_preparation(self):
         result, _ = self.run_case(downloaded=(SELECTED[0],))
