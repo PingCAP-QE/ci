@@ -9,6 +9,37 @@ final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_sqllogic_test
 final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_sqllogic_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
+// Keep the script in the Jenkinsfile so Replay does not need a new SCM checkout.
+final PREPARE_SQLLOGIC_DATA = '''#!/usr/bin/env bash
+# Prepare the selected SQLLogic corpus paths or fail the matrix cell.
+set -euo pipefail
+
+cd /git
+read -r -a paths <<< "${TEST_PATH_STRING:?TEST_PATH_STRING is required}"
+
+have_all_paths() {
+    local path
+    for path in "${paths[@]}"; do
+        if [[ ! -d "sqllogictest/test/${path}" ]]; then
+            echo "Missing SQLLogic dataset path: ${path}" >&2
+            return 1
+        fi
+    done
+}
+
+# A leftover archive means the previous pull/extraction did not finish.
+# Do not accept directories possibly created by an interrupted tar.
+if [[ ! -e sqllogictest_v20241212.tar.gz ]] && have_all_paths; then
+    exit 0
+fi
+
+rm -rf -- sqllogictest sqllogictest_v20241212.tar.gz
+timeout 60 oras pull "${OCI_ARTIFACT_HOST:?OCI_ARTIFACT_HOST is required}/pingcap/case-data/sqllogic:v20241212"
+tar xzf sqllogictest_v20241212.tar.gz
+have_all_paths
+rm -f sqllogictest_v20241212.tar.gz
+'''
+
 pipeline {
     agent {
         kubernetes {
@@ -104,28 +135,13 @@ pipeline {
                                     ls -alh sqllogic_test/
                                 """
                                 container("utils") {
-                                    sh label: "prepare sqllogictest data", script: """#!/usr/bin/env bash
-                                        set -euxo pipefail
-                                        if [ -d /git/sqllogictest/test/random/aggregates_n1 ]; then
-                                            exit 0
-                                        fi
-                                        cd /git
-                                        rm -rf sqllogictest sqllogictest_v20241212.tar.gz
-                                        timeout 60 oras pull "${OCI_ARTIFACT_HOST}/pingcap/case-data/sqllogic:v20241212" || true
-                                        if [ -f sqllogictest_v20241212.tar.gz ]; then
-                                            tar xzf sqllogictest_v20241212.tar.gz
-                                            rm -f sqllogictest_v20241212.tar.gz
-                                        fi
-                                        echo "Temporary hotfix: failed to download sqllogictest data after retries"
-                                    """
+                                    retry(2) {
+                                        sh label: "prepare sqllogictest data", script: PREPARE_SQLLOGIC_DATA
+                                    }
                                 }
                                 container("golang") {
                                     sh label: "test_path: ${TEST_PATH_STRING}, cache_enabled:${CACHE_ENABLED}", script: """
                                         #!/usr/bin/env bash
-                                        if [ ! -d /git/sqllogictest/test/random/aggregates_n1 ]; then
-                                            echo "Temporary hotfix: missing sqllogictest data, skip this matrix branch"
-                                            exit 0
-                                        fi
                                         cd sqllogic_test/
                                         env
                                         ulimit -n
@@ -191,28 +207,13 @@ pipeline {
                                     ls -alh sqllogic_test/
                                 """
                                 container("utils") {
-                                    sh label: "prepare sqllogictest data", script: """#!/usr/bin/env bash
-                                        set -euxo pipefail
-                                        if [ -d /git/sqllogictest/test/random/aggregates_n1 ]; then
-                                            exit 0
-                                        fi
-                                        cd /git
-                                        rm -rf sqllogictest sqllogictest_v20241212.tar.gz
-                                        timeout 60 oras pull "${OCI_ARTIFACT_HOST}/pingcap/case-data/sqllogic:v20241212" || true
-                                        if [ -f sqllogictest_v20241212.tar.gz ]; then
-                                            tar xzf sqllogictest_v20241212.tar.gz
-                                            rm -f sqllogictest_v20241212.tar.gz
-                                        fi
-                                        echo "Temporary hotfix: failed to download sqllogictest data after retries"
-                                    """
+                                    retry(2) {
+                                        sh label: "prepare sqllogictest data", script: PREPARE_SQLLOGIC_DATA
+                                    }
                                 }
                                 container("golang") {
                                     sh label: "test_path: ${TEST_PATH_STRING}, cache_enabled:${CACHE_ENABLED}", script: """
                                         #!/usr/bin/env bash
-                                        if [ ! -d /git/sqllogictest/test/random/aggregates_n1 ]; then
-                                            echo "Temporary hotfix: missing sqllogictest data, skip this matrix branch"
-                                            exit 0
-                                        fi
                                         cd sqllogic_test/
                                         env
                                         ulimit -n
