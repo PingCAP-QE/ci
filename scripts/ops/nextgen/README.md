@@ -59,7 +59,7 @@ The script prints the results for all covered repositories and branches.
   - Repo: `gcr.io/pingcap-public/dbaas/tiproxy` for trunk lookup
   - Repo: `us.gcr.io/pingcap-public/tidbx/tiproxy` for release lookup
   - Tags checked: `main`, `release-nextgen-202603`
-- tidbcloud/cloud-storage-engine (TiKV)
+- pingcap/ticse (TiKV)
   - Repo: `us.gcr.io/pingcap-public/tidbx/tikv`
   - Tags checked: `cloud-engine-next-gen`, `release-nextgen-202603`
 - tikv/pd (PD)
