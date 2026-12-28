@@ -219,6 +219,20 @@ Notes:
 - At the end, the script prints summary counts, for example:
   - `replay summary: submitted=3, skipped=2, failed=0`
 
+#### Large Replay batches
+
+Up to `--max-replays` (20 by default), the runner processes every distinct job.
+Above the limit, it checks all candidate Pod templates against the reviewed
+base policy before selecting jobs. Approved production `github-reader` jobs
+are excluded. Invalid templates and other policy violations still fail the run.
+Every selected job also passes the normal Replay checks before submission.
+
+Required shared-library samples take the first slots. Remaining slots go to
+one job per repository per round, preferring `latest`, then higher release
+versions and stable path order. The log lists selected and excluded paths.
+An oversized batch fails if no eligible sample exists or every sample skips.
+A dry-run reports the selection without querying Jenkins build history.
+
 #### Replaying a shared-library change
 
 A change under `libraries/` carries no pipeline script, and a replay replaces the
