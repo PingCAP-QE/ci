@@ -90,6 +90,9 @@ spec:
           value: "$(params.git-ref)"
         - name: GIT_SHA
           value: "$(params.git-sha)"
+        # Trusted workspace path for source-capability routing in artifacts.
+        - name: ARTIFACTS_SOURCE_DIR
+          value: "$(workspaces.source.path)/$(params.component)"
         - name: REGISTRY
           value: "$(params.registry)"
       script: |
@@ -164,7 +167,15 @@ spec:
           "${git_sha}" \
           /workspace/artifacts/packages/packages.yaml.tmpl \
           "${out_script}" \
-          "${REGISTRY}" || true
+          "${REGISTRY}" || {
+            # A failed source-capability check must not be mistaken for an
+            # intentionally empty image route on the TiCDC consumer lane.
+            if [ "$COMPONENT" = "ticdc" ] && [ "$OS" = "linux" ] && \
+              [ "$ARCH" = "amd64" ] && [ "$PROFILE" = "release" ] && [ "$GIT_REF" = "master" ]; then
+              echo "TiCDC image configuration generation failed" >&2
+              exit 1
+            fi
+          }
 
         if [ -f "$out_script" ]; then
           echo -n "true" > "$(step.results.generated.path)"
