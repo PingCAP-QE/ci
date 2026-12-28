@@ -4,7 +4,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tiproxy/latest/pull_sqllogic_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
@@ -46,7 +45,7 @@ pipeline {
                             script {
                                 component.checkoutV2(
                                     'git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test',
-                                    'master', REFS.pulls[0].title, GIT_CREDENTIALS_ID)
+                                    'master', REFS.pulls[0].title)
                             }
                         }
                     }

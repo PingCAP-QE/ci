@@ -5,7 +5,6 @@
 
 final K8S_NAMESPACE = 'jenkins-tiflow'
 final GIT_FULL_REPO_NAME = 'pingcap/ticdc'
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/ticdc/release-9.0-beta/pull_cdc_storage_integration_heavy/pod-test.yaml"
 final POD_TEMPLATE_FILE_BUILD = "jenkins/jobs/pingcap/ticdc/release-9.0-beta/pull_cdc_storage_integration_heavy/pod-build.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
@@ -35,7 +34,7 @@ pipeline {
                     cache(path: './', includes: '**/*', key: prow.getCacheKey('git', REFS), restoreKeys: prow.getRestoreKeys('git', REFS)) {
                         retry(2) {
                             script {
-                                prow.checkoutRefs(REFS, credentialsId = GIT_CREDENTIALS_ID)
+                                prow.checkoutRefs(REFS)
                             }
                         }
                     }

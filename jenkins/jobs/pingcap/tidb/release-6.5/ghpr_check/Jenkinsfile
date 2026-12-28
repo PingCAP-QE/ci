@@ -6,7 +6,6 @@ final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-6.5/ghpr_check/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -31,7 +30,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID, withSubmodule = true)
+                        prow.checkoutRefsWithCacheLock(REFS, 5, true)
                     }
                 }
             }

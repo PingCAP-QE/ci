@@ -3,7 +3,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-pd"
-final GIT_CREDENTIALS_ID = ''
 final GIT_FULL_REPO_NAME = 'tikv/pd'
 final POD_TEMPLATE_FILE = "jenkins/jobs/tikv/pd/latest/pull_integration_copr_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
@@ -33,7 +32,7 @@ pipeline {
             steps {
                 dir("pd") {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, 5, GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
                 dir("tidb") {
@@ -42,7 +41,7 @@ pipeline {
                             script {
                                 component.checkout(
                                     'https://github.com/pingcap/tidb.git', 'tidb',
-                                    REFS.base_ref, REFS.pulls[0].title, '')
+                                    REFS.base_ref, REFS.pulls[0].title)
                             }
                         }
                     }
@@ -53,7 +52,7 @@ pipeline {
                             script {
                                 component.checkout(
                                     'https://github.com/tikv/copr-test.git', 'tikv-copr-test',
-                                    REFS.base_ref, REFS.pulls[0].title, '')
+                                    REFS.base_ref, REFS.pulls[0].title)
                             }
                         }
                     }

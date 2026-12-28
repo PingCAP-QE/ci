@@ -5,7 +5,6 @@
 
 final K8S_NAMESPACE = "jenkins-tiflash"
 final GIT_FULL_REPO_NAME = 'pingcap/tiflash'
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tiflash/release-7.5/pull_unit_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final PARALLELISM = 12
@@ -45,7 +44,7 @@ pipeline {
                             git status
                         """
                         retry(2) {
-                            prow.checkoutRefs(REFS, credentialsId = '', timeout = 5, withSubmodule = true, gitBaseUrl = 'https://github.com')
+                            prow.checkoutRefs(REFS, 5, true)
                             sh """
                             chown 1000:1000 -R ./
                             """

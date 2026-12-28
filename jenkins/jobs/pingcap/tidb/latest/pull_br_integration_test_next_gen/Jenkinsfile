@@ -3,7 +3,6 @@
 @Library('tipipeline') _
 
 final BRANCH_ALIAS = 'latest'
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final K8S_NAMESPACE = "jenkins-tidb"
 final SELF_DIR = "jenkins/jobs/${GIT_FULL_REPO_NAME}/${BRANCH_ALIAS}/${JOB_BASE_NAME}"
@@ -38,7 +37,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }
