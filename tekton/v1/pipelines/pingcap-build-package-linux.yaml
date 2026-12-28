@@ -93,6 +93,7 @@ spec:
       optional: true
   tasks:
     - name: checkout
+      timeout: 10m
       retries: 2
       taskRef:
         name: pingcap-git-clone
