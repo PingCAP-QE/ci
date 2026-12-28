@@ -136,3 +136,4 @@ serviceAccount	^jenkins/jobs/pingcap-inc/enterprise-extensions/latest/pr_verify/
 serviceAccount	^jenkins/jobs/pingcap-inc/tiflash-scripts/latest/(pull_regression_test|pull_schrodinger_test)/pod\.yaml$	github-reader	2027-05-31	Private main checkout in checkout
 serviceAccount	^jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod(-utils)?\.yaml$	github-reader	2027-05-31	Private tidb-test checkout in golang only
 serviceAccount	^jenkins/jobs/pingcap/tiproxy/latest/pull_mysql_connector_test/pod\.yaml$	github-reader	2027-05-31	Read PingCAP-QE/tidb-test in checkout only
+serviceAccount	^jenkins/jobs/pingcap/tiproxy/common/checkout/pod\.yaml$	github-reader	2027-05-31	Read PingCAP-QE/tidb-test in checkout only, matrix Pods use the default identity
