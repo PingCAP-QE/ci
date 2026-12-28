@@ -61,5 +61,6 @@ crane export "$IMG" - | tar -tvf - | grep cdc_consumer
 
 - [PingCAP-QE/ci#5641](https://github.com/PingCAP-QE/ci/pull/5641) — dynamic `consumer:` routing in the integration cache
 - [PingCAP-QE/ci#5652](https://github.com/PingCAP-QE/ci/pull/5652) — reuse the master test image on legacy branches
+- The independent `test-tools` build profile publishes the same consumer image on TiCDC master pushes, separately from product release builds. The existing image path and tag are unchanged.
 - [PingCAP-QE/artifacts#1247](https://github.com/PingCAP-QE/artifacts/pull/1247) — build `test-images/consumer` on `master` only
 - [pingcap/ticdc#7012](https://github.com/pingcap/ticdc/pull/7012) and [#6466](https://github.com/pingcap/ticdc/pull/6466) — add the unified consumer, remove the legacy ones
