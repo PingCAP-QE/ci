@@ -87,6 +87,7 @@ spec:
       workspaces:
         - { name: s3-secrets, workspace: s3-secrets }
       params:
+        - { name: oci-repo, value: "$(params.oci-registry)/pingcap/offline-package" }
         - { name: version, value: "$(params.version)" }
         - { name: edition, value: community }
         - { name: os, value: linux }
@@ -108,6 +109,7 @@ spec:
       taskRef:
         name: pingcap-upload-offline-package
       params:
+        - { name: oci-repo, value: "$(params.oci-registry)/pingcap/offline-package" }
         - { name: version, value: "$(params.version)" }
         - { name: edition, value: enterprise }
         - { name: os, value: linux }
@@ -133,6 +135,7 @@ spec:
       workspaces:
         - { name: s3-secrets, workspace: s3-secrets }
       params:
+        - { name: oci-repo, value: "$(params.oci-registry)/pingcap/offline-package" }
         - { name: version, value: "$(params.version)" }
         - { name: edition, value: dm }
         - { name: os, value: linux }
@@ -156,6 +159,7 @@ spec:
       workspaces:
         - { name: s3-secrets, workspace: s3-secrets }
       params:
+        - { name: oci-repo, value: "$(params.oci-registry)/pingcap/offline-package" }
         - { name: version, value: "$(params.version)" }
         - { name: edition, value: community }
         - { name: os, value: linux }
@@ -179,6 +183,7 @@ spec:
       workspaces:
         - { name: s3-secrets, workspace: s3-secrets }
       params:
+        - { name: oci-repo, value: "$(params.oci-registry)/pingcap/offline-package" }
         - { name: version, value: "$(params.version)" }
         - { name: edition, value: enterprise }
         - { name: os, value: linux }
@@ -202,6 +207,7 @@ spec:
       workspaces:
         - { name: s3-secrets, workspace: s3-secrets }
       params:
+        - { name: oci-repo, value: "$(params.oci-registry)/pingcap/offline-package" }
         - { name: version, value: "$(params.version)" }
         - { name: edition, value: dm }
         - { name: os, value: linux }
