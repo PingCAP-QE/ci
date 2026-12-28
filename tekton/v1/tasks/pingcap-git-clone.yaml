@@ -150,6 +150,13 @@ spec:
       description: >-
         Credential source used by the checkout: app (installation token), gsa
         (delegated source credential), or unused (no authentication was requested).
+  stepTemplate:
+    env:
+      # Fail slow HTTP transfers below 100 KiB/s for two minutes so checkout can retry.
+      - name: GIT_HTTP_LOW_SPEED_LIMIT
+        value: "102400"
+      - name: GIT_HTTP_LOW_SPEED_TIME
+        value: "120"
   steps:
     - name: setup-git-auth
       ref:
