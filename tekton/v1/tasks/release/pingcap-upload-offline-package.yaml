@@ -3,7 +3,7 @@ kind: Task
 metadata:
   name: pingcap-upload-offline-package
   labels:
-    app.kubernetes.io/version: "0.3"
+    app.kubernetes.io/version: "0.4"
   annotations:
     tekton.dev/pipelines.minVersion: "0.17.0"
     tekton.dev/categories: CLI
@@ -12,9 +12,8 @@ metadata:
     tekton.dev/platforms: "linux/amd64,linux/arm64"
 spec:
   description: >-
-    This task performs upload for pingcap's offline packages. Request-derived
-    parameters are passed to the script as environment variables and every
-    expansion is quoted.
+    Fetch offline packages from GAR by OCI layer digest, verify the checksums
+    and upload the original archives and checksum files to S3.
   params:
     - name: version
       type: string
@@ -53,9 +52,7 @@ spec:
           value: "$(workspaces.s3-secrets.path)"
       script: |
         #!/usr/bin/env bash
-        set -e
-
-        apk add curl
+        set -euo pipefail
 
         if [ ! -f "${SECRETS_DIR}/credentials" ]; then
           echo "Error: s3-secrets workspace is not bound."
@@ -65,29 +62,54 @@ spec:
         mkdir -p ~/.aws
         cat "${SECRETS_DIR}/credentials" > ~/.aws/credentials
         cat "${SECRETS_DIR}/config" > ~/.aws/config
-        plugins_path="$(find /usr/lib -name site-packages -type d | head -1)"
+        plugins_path="$(find /usr/lib -name site-packages -type d | sed -n '1p')"
         aws configure set plugins.cli_legacy_plugin_path "${plugins_path}"
         aws configure set plugins.endpoint awscli_plugin_endpoint
 
         bucket_name=$(cat "${SECRETS_DIR}/bucket_name")
 
-        repo="${OCI_REPO}"
-        dl_svr_url="http://dl.dl.svc"
-
         tag="${VERSION}-${EDITION}_${OS}_${ARCH}"
-        echo "🚀 uploading for ${tag} ..."
+        # Resolve the tag once. Download only named blobs, without extracting archives.
+        if [[ ! "$OCI_REPO" =~ ^us-docker\.pkg\.dev/pingcap-testing-account/[a-z0-9-]+/pingcap/offline-package$ ]]; then
+          echo "Unexpected offline package repository" >&2
+          exit 1
+        fi
+        workdir="$(mktemp -d "$PWD/offline.XXXXXXXX")"
+        trap 'rm -r -- "$workdir"' EXIT
+        cd "$workdir"
+        oras manifest fetch "${OCI_REPO}:${tag}" -o manifest.json
+        jq -er '.layers[] | [.annotations["org.opencontainers.image.title"], .digest] | @tsv' \
+          manifest.json > layers.tsv
 
-        # download the files.
-        while IFS= read -r f; do
-          [ -n "$f" ] || continue
-          # TODO: skip it if it is uploaded remotely.
+        while IFS=$'\t' read -r f digest; do
+          if [[ ! "$f" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*\.tar\.gz(\.sha256)?$ ||
+                ! "$digest" =~ ^sha256:[a-f0-9]{64}$ || -e "$f" ]]; then
+            echo "Invalid or duplicate offline package layer" >&2
+            exit 1
+          fi
+          oras blob fetch --output "$f" "${OCI_REPO}@${digest}"
+        done < layers.tsv
 
-          # download from oci artifact.
-          echo "🚀 Downloading $f from ${repo}:${tag} ..."
-          wget -q -O "$f" "${dl_svr_url}/oci-file/${repo}?tag=${tag}&file=$f"
-          echo "✅ Downloaded $f from ${repo}:${tag} ."
+        # Check every pair before publishing anything, including the dry-run prefix.
+        for f in *.tar.gz; do
+          if [[ ! -s "$f" || ! -s "$f.sha256" ]]; then
+            echo "Missing archive or checksum: $f" >&2
+            exit 1
+          fi
+          actual="$(sha256sum "$f")"
+          if [[ "${actual%% *}" != "$(cat "$f.sha256")" ]]; then
+            echo "Checksum mismatch: $f" >&2
+            exit 1
+          fi
+        done
+        for f in *.tar.gz.sha256; do
+          if [[ ! -s "${f%.sha256}" ]]; then
+            echo "Missing archive: $f" >&2
+            exit 1
+          fi
+        done
 
-          # upload it.
+        for f in *.tar.gz *.tar.gz.sha256; do
           target_f="$(printf '%s' "$f" | sed 's/-pre//')"
           echo "🚀 Uploading $f ..."
           if [ "${DRY_RUN}" = "true" ]; then
@@ -97,5 +119,5 @@ spec:
             aws s3 cp "$f" "s3://${bucket_name}/${target_f}" --acl public-read
           fi
           echo "✅ Uploaded $f ."
-        done < <(curl "${dl_svr_url}/oci-files/${repo}?tag=${tag}" | jq -r '.[]')
+        done
         echo "✅ Uploaded for ${tag} ."
