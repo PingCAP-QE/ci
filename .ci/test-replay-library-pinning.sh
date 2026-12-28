@@ -130,6 +130,11 @@ else
     pass "a library change without a job list fails closed"
 fi
 
+printf '# no jobs\n' > empty.txt
+if run_replay --library-jobs-file empty.txt >empty.log 2>&1 || ! grep -q 'no replay jobs' empty.log; then
+    fail "a comment-only list must fail closed"
+fi
+
 # 4. A listed job that does not load the pinned library is fatal.
 printf 'pipeline { agent any; stages { stage(%s) { steps { sh %s } } } }\n' "'noop'" "'true'" \
     > "$job_dir/Jenkinsfile"
