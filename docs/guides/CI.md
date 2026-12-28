@@ -210,10 +210,10 @@ version (`main`) and pass while running code the pull request never touched.
 1. It reads the changed libraries from the diff and pins each one to the head
    commit, rewriting `@Library('tipipeline')` to
    `@Library('tipipeline@<head>')` in the replayed script.
-2. It replays the jobs listed in `.ci/replay-library-jobs.txt` (those that load
-   the library and hold real credentials), in addition to any changed
-   Jenkinsfiles. A library change with no such list fails instead of replaying
-   nothing.
+2. It also replays the public checkout in `.ci/replay-library-jobs.txt`.
+   Keep at least one successful job that loads the library without
+   `github-reader`. Replay excludes that production grant. Cover private
+   checkout routing in library tests and verify issuance after deployment.
 3. After a successful replay it reads `consoleText` back and requires
    `Loading library tipipeline@<head>`, so a pin that silently did not take
    effect fails the check. `--library-version` therefore requires `--wait`.

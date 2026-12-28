@@ -749,6 +749,7 @@ collect_library_jobs() {
         [[ -f "$script_file" ]] || fatal "job listed in ${LIBRARY_JOBS_FILE} not found: ${script_file}"
         LIBRARY_JOBS+=("$script_file")
     done < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$LIBRARY_JOBS_FILE" | awk 'NF')
+    (( ${#LIBRARY_JOBS[@]} > 0 )) || fatal "no replay jobs in ${LIBRARY_JOBS_FILE}"
 }
 
 # Rewrite the library annotations of a replay script to the pinned revisions.
