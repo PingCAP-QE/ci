@@ -89,6 +89,8 @@ spec:
                     'memory': '56Gi',
                   },
                 }[body.repository.full_name]
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -106,6 +108,8 @@ spec:
       value: $(extensions.resource-config.cpu)
     - name: builder-resources-memory
       value: $(extensions.resource-config.memory)
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -170,6 +174,8 @@ spec:
               expression: 'body.repository.full_name == ''pingcap/tiflash'' ? ''github-ssh-secret'' : '''''
             - key: timeout
               expression: '{ ''pingcap/monitoring'': ''30m'', ''pingcap/ng-monitoring'': ''30m'', ''pingcap/ticdc'': ''20m'', ''pingcap/tidb'': ''1h'', ''pingcap/tidb-dashboard'': ''40m'', ''pingcap/tiflash'': ''3h'', ''pingcap/tiflow'': ''40m'', ''pingcap/tiproxy'': ''30m'', ''tikv/pd'': ''40m'', ''tikv/tikv'': ''2h30m'', }[body.repository.full_name]'
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -185,6 +191,8 @@ spec:
       value: $(extensions.submodules)
     - name: git-secret-ref
       value: $(extensions.git-secret-ref)
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -225,6 +233,8 @@ spec:
               expression: 'body.repository.full_name == ''pingcap/tiflash'' ? ''github-ssh-secret'' : '''''
             - key: timeout
               expression: '{ ''pingcap/tidb'': ''1h'', ''pingcap/tiflash'': ''3h'', ''tikv/tikv'': ''3h'', }[body.repository.full_name]'
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -240,6 +250,8 @@ spec:
       value: $(extensions.submodules)
     - name: git-secret-ref
       value: $(extensions.git-secret-ref)
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -305,6 +317,8 @@ spec:
                 }[body.repository.full_name]
             - key: fetch-external
               expression: 'body.repository.name == ''tidb'' ? ''true'' : ''false'''
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -324,6 +338,8 @@ spec:
       value: $(extensions.resource-config.timeout)
     - name: source-ws-size
       value: $(extensions.resource-config.sourceWsSize)
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -367,6 +383,8 @@ spec:
               expression: '{ ''pingcap/tidb'': ''6'', ''pingcap/tiflash'': ''12'', ''tikv/pd'': ''6'', ''tikv/tikv'': ''12'', }[body.repository.full_name]'
             - key: builder-resources-memory
               expression: '{ ''pingcap/tidb'': ''24Gi'', ''pingcap/tiflash'': ''48Gi'', ''tikv/pd'': ''24Gi'', ''tikv/tikv'': ''56Gi'', }[body.repository.full_name]'
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -384,6 +402,8 @@ spec:
       value: $(extensions.builder-resources-cpu)
     - name: builder-resources-memory
       value: $(extensions.builder-resources-memory)
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -501,6 +521,8 @@ spec:
               expression: 'body.repository.full_name in [''tidbcloud/cloud-storage-engine'', ''pingcap/ticse''] ? ''tikv'' : body.repository.name'
             - key: profile
               expression: 'body.repository.full_name == ''pingcap/tiproxy'' ? ''release'' : ''nextgen'''
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -512,6 +534,8 @@ spec:
       value: $(extensions.profile)
     - name: os
       value: linux
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -544,6 +568,8 @@ spec:
             (body.repository.full_name == 'pingcap/tidb' && body.ref.matches('^refs/heads/(feature/release-[7-9]+[.][0-9]+-.*)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -563,6 +589,8 @@ spec:
       value: 24Gi
     - name: builder-resources-cpu
       value: '6'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -595,6 +623,8 @@ spec:
             (body.repository.full_name == 'pingcap/tidb-binlog' && body.ref.matches('^refs/heads/release-(6[.]5|7[.][15]|8[.]1)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -612,6 +642,8 @@ spec:
       value: 32Gi
     - name: builder-resources-cpu
       value: '8'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -644,6 +676,8 @@ spec:
             (body.repository.full_name == 'pingcap/tidb-binlog' && body.ref.matches('^refs/heads/release-(6[.]5|7[.][15]|8[.]1)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -661,6 +695,8 @@ spec:
       value: 32Gi
     - name: builder-resources-cpu
       value: '8'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -693,6 +729,8 @@ spec:
             (body.repository.full_name == 'pingcap/tidb-tools' && body.ref.matches('^refs/heads/(main|master|release-[6-9][.][0-9]+)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -710,6 +748,8 @@ spec:
       value: 16Gi
     - name: builder-resources-cpu
       value: '4'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -742,6 +782,8 @@ spec:
             (body.repository.full_name == 'pingcap/tidb-tools' && body.ref.matches('^refs/heads/(main|master|release-[6-9][.][0-9]+)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -759,6 +801,8 @@ spec:
       value: 16Gi
     - name: builder-resources-cpu
       value: '4'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -791,6 +835,8 @@ spec:
             (body.repository.full_name == 'pingcap/tidb-operator' && body.ref.matches('^refs/heads/(main|release-.*)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -810,6 +856,8 @@ spec:
       value: 20Gi
     - name: timeout
       value: 30m
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -842,6 +890,8 @@ spec:
             (body.repository.full_name == 'pingcap/tiproxy' && body.ref.matches('^refs/heads/(main|master|release-[0-9]+[.][0-9]+)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -859,6 +909,8 @@ spec:
       value: 12Gi
     - name: builder-resources-cpu
       value: '3'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -891,6 +943,8 @@ spec:
             (body.repository.full_name == 'pingcap-inc/tici' && body.ref.matches('^refs/heads/(master|release-fts-[0-9]+)$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -908,6 +962,8 @@ spec:
       value: 50Gi
     - name: timeout
       value: 2h
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -938,6 +994,10 @@ spec:
             ) &&
             body.repository.name == body.repository.full_name.split('/')[1] &&
             (body.repository.full_name == 'pingcap-inc/tici' && body.ref.matches('^refs/heads/master$'))
+        - name: overlays
+          value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
   bindings:
     - ref: github-branch-push
     - ref: gcp-classic-build-params
@@ -953,6 +1013,8 @@ spec:
       value: github-pat-secret
     - name: timeout
       value: 2h
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: ce-context
       value: $(extensions.ce-context)
   template:
@@ -981,6 +1043,10 @@ spec:
             ) &&
             body.repository.name == body.repository.full_name.split('/')[1] &&
             (body.repository.full_name == 'pingcap-inc/tici' && body.ref.matches('^refs/heads/master$'))
+        - name: overlays
+          value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
   bindings:
     - ref: github-branch-push
     - ref: gcp-classic-build-params
@@ -996,6 +1062,8 @@ spec:
       value: github-pat-secret
     - name: timeout
       value: 2h
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: ce-context
       value: $(extensions.ce-context)
   template:
@@ -1026,6 +1094,8 @@ spec:
             (body.repository.full_name == 'pingcap-inc/tidb' && body.ref.matches('^refs/heads/feature/release-8[.]5[.]5-active-active$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -1043,6 +1113,8 @@ spec:
       value: 20Gi
     - name: builder-resources-cpu
       value: '8'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -1075,6 +1147,8 @@ spec:
             (body.repository.full_name == 'pingcap-inc/ticdc' && body.ref.matches('^refs/heads/feature/release-8[.]5[.]5-active-active$'))
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -1092,6 +1166,8 @@ spec:
       value: 16Gi
     - name: builder-resources-cpu
       value: '4'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context
@@ -1132,6 +1208,8 @@ spec:
           value:
             - key: resource-config
               expression: '{''tidb-cse'': {''timeout'': ''90m'', ''sourceWsSize'': ''80Gi'', ''cpu'': ''8'', ''memory'': ''32Gi''}, ''pd-cse'': {''timeout'': ''90m'', ''sourceWsSize'': ''30Gi'', ''cpu'': ''4'', ''memory'': ''16Gi''}, ''tidb-operator-cse'': {''timeout'': ''90m'', ''sourceWsSize'': ''30Gi'', ''cpu'': ''4'', ''memory'': ''16Gi''}, ''cassandra-on-mysql'': {''timeout'': ''90m'', ''sourceWsSize'': ''30Gi'', ''cpu'': ''4'', ''memory'': ''16Gi''}, ''qdrant-on-tidb'': {''timeout'': ''3h'', ''sourceWsSize'': ''80Gi'', ''cpu'': ''8'', ''memory'': ''32Gi''}}[body.repository.name]'
+            - key: tibuildBuildId
+              expression: 'has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches(''^[1-9][0-9]{0,18}$'') ? body.tibuild.buildId : '''''
             - key: refreshArch
               expression: 'body.tibuild.platform.split(''/'')[1]'
   bindings:
@@ -1152,6 +1230,8 @@ spec:
       value: 'http://v2-tibuild-v2.tibuild.svc'
     - name: git-auth-broker-url
       value: 'https://github-token-broker-gcp.pingcap.net'
+    - name: tibuild-build-id
+      value: $(extensions.tibuildBuildId)
     - name: arch
       value: $(extensions.refreshArch)
     - name: ce-context

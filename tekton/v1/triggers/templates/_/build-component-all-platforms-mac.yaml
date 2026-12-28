@@ -28,6 +28,8 @@ spec:
       default: 16Gi
     - name: builder-resources-cpu
       default: "4"
+    - name: tibuild-build-id
+      default: ""
     - name: ce-context
       description: cloud event context.
       default: "{}"
@@ -63,6 +65,8 @@ spec:
       kind: PipelineRun
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-linux-amd64-
+        labels:
+          tibuild.pingcap.net/build-id: $(tt.params.tibuild-build-id)
         annotations:
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
@@ -151,6 +155,8 @@ spec:
       kind: PipelineRun
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-linux-arm64-
+        labels:
+          tibuild.pingcap.net/build-id: $(tt.params.tibuild-build-id)
         annotations:
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
@@ -239,6 +245,8 @@ spec:
       kind: PipelineRun
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-darwin-amd64-
+        labels:
+          tibuild.pingcap.net/build-id: $(tt.params.tibuild-build-id)
         annotations:
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)
@@ -286,6 +294,8 @@ spec:
       kind: PipelineRun
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-darwin-arm64-
+        labels:
+          tibuild.pingcap.net/build-id: $(tt.params.tibuild-build-id)
         annotations:
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)

@@ -33,6 +33,9 @@ spec:
             extensions.upstream.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tidbcloud/cloud-storage-engine', 'tidbcloud/tiflash-cse', 'tikv/pd', 'tikv/tikv']
         - name: overlays
           value:
+            - key: tibuildBuildId
+              expression: >-
+                has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches('^[1-9][0-9]{0,18}$') ? body.tibuild.buildId : ''
             - key: resource-config
               expression: >-
                 {
@@ -159,6 +162,7 @@ spec:
                   'refspec': '+' + body.pull_request.head.sha + ':pull/' + string(body.pull_request.number)
                 }
   bindings:
+    - { name: tibuild-build-id, value: $(extensions.tibuildBuildId) }
     - { name: git-url, value: 'https://github.com/$(body.repository.full_name).git' }
     - { name: git-ref, value: $(extensions.source.ref) }
     - { name: git-revision, value: $(extensions.source.revision) }
@@ -175,6 +179,8 @@ spec:
         - name: git-ref
         - name: git-revision
         - name: git-refspec
+        - name: tibuild-build-id
+          default: ""
         - name: ce-context
         - name: registry
         - name: git-auth-broker-url
@@ -194,6 +200,8 @@ spec:
           kind: PipelineRun
           metadata:
             generateName: bp-$(tt.params.component)-$(tt.params.profile)-linux-$(tt.params.arch)-
+            labels:
+              tibuild.pingcap.net/build-id: $(tt.params.tibuild-build-id)
             annotations:
               tibuild.pingcap.net/scenario: gsa
               tekton.dev/ce-context: $(tt.params.ce-context)

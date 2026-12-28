@@ -109,15 +109,22 @@ body.repository.name == body.repository.full_name.split('/')[1] &&
   spec.template.ref = os === "darwin"
     ? "build-component-darwin-mac"
     : "build-component-single-platform";
+  let overlays = spec.interceptors[0].params.find((p) => p.name === "overlays");
+  if (!overlays) {
+    overlays = { name: "overlays", value: [] };
+    spec.interceptors[0].params.push(overlays);
+  }
+  if (!Array.isArray(overlays.value)) throw Error(metadata.name);
+  overlays.value.push({
+    key: "tibuildBuildId",
+    expression:
+      "has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches('^[1-9][0-9]{0,18}$') ? body.tibuild.buildId : ''",
+  });
+  spec.bindings.push({
+    name: "tibuild-build-id",
+    value: "$(extensions.tibuildBuildId)",
+  });
   if (!pinned) {
-    let overlays = spec.interceptors[0].params.find((p) =>
-      p.name === "overlays"
-    );
-    if (!overlays) {
-      overlays = { name: "overlays", value: [] };
-      spec.interceptors[0].params.push(overlays);
-    }
-    if (!Array.isArray(overlays.value)) throw Error(metadata.name);
     overlays.value.push({
       key: "refreshArch",
       expression: "body.tibuild.platform.split('/')[1]",

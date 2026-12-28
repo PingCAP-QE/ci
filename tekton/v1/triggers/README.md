@@ -118,6 +118,16 @@ same secret. Compensating controls on top: the strict allow-listed
 `body.repository.full_name` (item 1), the derived clone URL (item 2), and the
 fact that the EventListener is a ClusterIP service.
 
+### TiBuild PipelineRun correlation
+
+TiBuild sends the decimal build ID as a string in the signed
+`body.tibuild.buildId` field. Each TiBuild Trigger binds it to the
+`tibuild.pingcap.net/build-id` label on every resulting PipelineRun, including
+all architectures of a single event. The unsigned `ce-subject` header cannot
+select a build. Shared templates default the label to an empty string for
+ordinary GitHub triggers and older senders. TiBuild can still find historical
+runs through their Tekton event IDs.
+
 ### Tibuild scene and event type migration
 
 New tibuild senders use only `net.pingcap.tibuild.devbuild.push`,
