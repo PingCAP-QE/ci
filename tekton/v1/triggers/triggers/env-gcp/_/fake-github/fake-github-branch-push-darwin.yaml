@@ -20,9 +20,6 @@ spec:
             )
         - name: overlays
           value:
-            - key: tibuildBuildId
-              expression: >-
-                has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches('^[1-9][0-9]{0,18}$') ? body.tibuild.buildId : ''
             - key: resource-config
               expression: >-
                 {
@@ -146,9 +143,9 @@ spec:
                 }[extensions.scenario]
 
   bindings:
-    - { name: tibuild-build-id, value: $(extensions.tibuildBuildId) }
     - ref: github-branch-push
     - ref: gcp-dev-build-params
+    - { name: ce-context, value: $(extensions.ce-context) }
     - { name: os, value: $(extensions.custom-params.os) }
     - { name: arch, value: $(extensions.custom-params.arch) }
     - { name: git-secret-ref, value: $(extensions.custom-params.git-secret-ref) }

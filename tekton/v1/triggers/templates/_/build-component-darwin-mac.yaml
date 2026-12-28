@@ -27,8 +27,6 @@ spec:
         macOS workers are scarce and builds queue, so the pipeline timeout is
         fixed to 6h below regardless of this value.
       default: 2h
-    - name: tibuild-build-id
-      default: ""
     - name: ce-context
       description: cloud event context.
       default: "{}"
@@ -52,8 +50,6 @@ spec:
       kind: PipelineRun
       metadata:
         generateName: bp-$(tt.params.component)-$(tt.params.profile)-$(tt.params.os)-$(tt.params.arch)-
-        labels:
-          tibuild.pingcap.net/build-id: $(tt.params.tibuild-build-id)
         annotations:
           "tekton.dev/ce-context": $(tt.params.ce-context)
           "tibuild.pingcap.net/git-repo": $(tt.params.git-url)

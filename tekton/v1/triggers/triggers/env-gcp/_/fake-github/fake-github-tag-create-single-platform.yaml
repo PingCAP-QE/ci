@@ -39,9 +39,6 @@ spec:
             )
         - name: overlays
           value:
-            - key: tibuildBuildId
-              expression: >-
-                has(body.tibuild) && has(body.tibuild.buildId) && body.tibuild.buildId.matches('^[1-9][0-9]{0,18}$') ? body.tibuild.buildId : ''
             - key: resource-config
               expression: >-
                 {
@@ -178,7 +175,6 @@ spec:
                 }
 
   bindings:
-    - { name: tibuild-build-id, value: $(extensions.tibuildBuildId) }
     - { name: git-url, value: "https://github.com/$(body.repository.full_name).git" }
     - { name: git-ref, value: $(extensions.source.ref) }
     - { name: git-revision, value: $(extensions.source.revision) }
