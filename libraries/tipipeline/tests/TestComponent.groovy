@@ -479,15 +479,15 @@ class TestComponent {
         }
 
         @Test
-        void shouldKeepTheSshCredentialWhenCdnIsDisabled() {
+        void shouldUseAnonymousHttpsWhenCdnIsDisabled() {
             def events = []
             def env = checkoutEnv([:], events, 'git@github.com:PingCAP-QE/tidb-test.git')
 
-            assertTrue("the SSH key must be loaded: ${events}",
+            assertFalse("must skip SSH: ${events}",
                 events.contains('sshagent:[github-sre-bot-ssh]'))
-            assertTrue("GitHub's published host keys must be seeded: ${events}",
+            assertFalse("must skip host key setup: ${events}",
                 events.contains('sh:Seed SSH host keys for github.com'))
-            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@github.com:PingCAP-QE/tidb-test.git'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.com/PingCAP-QE/tidb-test.git'))
         }
 
         @Test
@@ -502,12 +502,8 @@ class TestComponent {
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@gitlab.example.com:foo/bar.git'))
         }
 
-        /**
-         * Organizations that are not brokered keep the git-cdn askpass helper
-         * and the SSH agent, so pinned-PR checkouts there must not change.
-         */
         @Test
-        void shouldKeepOnlyExplicitSshForPinnedPr() {
+        void shouldUseAnonymousHttpsForPinnedPr() {
             def events = []
             def script = loadWithTransports(
                 [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
@@ -517,7 +513,7 @@ class TestComponent {
 
             assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
-            assertTrue("the SSH key must be loaded: ${events}",
+            assertFalse("must skip SSH: ${events}",
                 events.contains('sshagent:[github-bot-ssh]'))
             assertTrue("the checkout must run: ${events}",
                 events.contains('sh:Checkout and merge pull request(s) to target if exist'))

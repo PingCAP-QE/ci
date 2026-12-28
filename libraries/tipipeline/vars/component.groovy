@@ -355,8 +355,7 @@ def checkout(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunk
         componentBranch = "origin/${componentBranch}/head"
     }
 
-    // prow.checkoutPeer owns the transport: git-cdn rewrite, the git-cdn HTTP
-    // credential, and the App installation token for brokered repositories.
+    // The shared checkout path handles CDN routing and GitHub authentication.
     return prow.checkoutPeer([
         url          : gitUrl,
         branch       : componentBranch,

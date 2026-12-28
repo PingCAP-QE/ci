@@ -346,9 +346,9 @@ class TestProw {
 
                 script.checkoutRefs(requested, 'github-bot-ssh', 5)
 
-                assertTrue("${c}: retain the explicit credential", events.contains(['github-bot-ssh']))
+                assertFalse("${c}: ignore the legacy credential", events.contains(['github-bot-ssh']))
                 assertTrue("${c}: checkout the requested repository", events.contains(
-                    "TIPIPELINE_CHECKOUT_REMOTE=git@github.com:${c.org}/${c.repo}.git".toString()))
+                    "TIPIPELINE_CHECKOUT_REMOTE=https://github.com/${c.org}/${c.repo}.git".toString()))
                 assertTrue("${c}: retain the base SHA", events.contains('TIPIPELINE_CHECKOUT_SHA=abcdef1234567890'))
                 assertTrue("${c}: retain the pull SHA", events.contains('TIPIPELINE_CHECKOUT_MERGE_SHAS=1234567890abcdef'))
                 assertTrue("${c}: reach the checkout step", events.contains('Checkout and merge pull request(s) to target if exist'))
@@ -479,9 +479,9 @@ class TestProw {
             script.checkoutPrivateRefs(
                 refs(), 'github-sre-bot-ssh', 7, false, 'github.com')
 
-            assertEquals('sshagent:[github-sre-bot-ssh]', events[0])
+            assertTrue(events.contains('GIT_ASKPASS=/bin/false'))
             assertTrue(checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:pingcap/tidb.git'))
+                'TIPIPELINE_CHECKOUT_REMOTE=https://github.com/pingcap/tidb.git'))
             assertFalse('no host key scan on the cdn path',
                 events.any { it.contains('Seed SSH host keys') })
         }
@@ -495,7 +495,7 @@ class TestProw {
                 sh: { Map args -> events << (args.script ?: '').toString() },
             )
 
-            script.checkoutPrivateRefs(refs(), 'github-bot-ssh', 7, false, 'github.com')
+            script.seedSshHostKeys('github.com')
 
             def seed = events.find { it.contains('api.github.com/meta') }
             assertNotNull('host keys must come from the published list', seed)
@@ -686,7 +686,7 @@ class TestProw {
         }
 
         @Test
-        void shouldKeepSshUrlForCdnInstances() {
+        void shouldUseHttpsForCdnInstances() {
             def events = []
             def script = loadWithBroker([GIT_BROKER_ORGS: 'tidbcloud', GIT_CDN_ENABLED: 'true'], events,
                 'tidbcloud/cloud-storage-engine/cloud-engine/pull_integration_test')
@@ -696,11 +696,11 @@ class TestProw {
                                  pulls: []], 'github-bot-ssh', 7)
 
             assertTrue('cdn rewrite stays available', checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:tidbcloud/cloud-storage-engine.git'))
+                'TIPIPELINE_CHECKOUT_REMOTE=https://github.com/tidbcloud/cloud-storage-engine.git'))
         }
 
         @Test
-        void shouldHonorExplicitSshForOtherOrgs() {
+        void shouldIgnoreLegacySshForOtherOrgs() {
             def events = []
             def script = loadWithBroker([GIT_BROKER_ORGS: 'tidbcloud'], events)
 
@@ -708,10 +708,12 @@ class TestProw {
                                  base_sha: 'abcdef1234567890', pulls: []],
                 'github-bot-ssh', 7)
 
-            assertTrue('ssh agent still used for non-allowlisted orgs',
+            assertTrue(events.contains('GIT_TERMINAL_PROMPT=0'))
+            assertTrue(events.contains("GIT_CONFIG_PARAMETERS='credential.helper='"))
+            assertFalse('no legacy agent',
                 events.any { it == 'sshagent:[github-bot-ssh]' })
-            assertTrue('ssh remote kept', checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:pingcap/tidb.git'))
+            assertTrue('anonymous HTTPS', checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=https://github.com/pingcap/tidb.git'))
         }
 
         @Test
@@ -1095,9 +1097,9 @@ class TestProw {
 
             script.checkoutPeer(spec())
 
-            assertTrue(events.contains('sshagent:[github-sre-bot-ssh]'))
+            assertFalse(events.contains('sshagent:[github-sre-bot-ssh]'))
             final env = checkoutEnvs(events)
-            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@github.com:PingCAP-QE/tidb-test.git'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.com/PingCAP-QE/tidb-test.git'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_TIMEOUT=7'))
