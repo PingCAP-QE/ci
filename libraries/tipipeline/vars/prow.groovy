@@ -7,6 +7,11 @@ import groovy.transform.Field
 @Field private static final String GITHUB_URL_PATTERN =
     /^(?:git@github\.com:|https:\/\/github\.com\/|ssh:\/\/git@github\.com\/)([^\/\s]+)\/([^\/\s]+?)(\.git)?$/
 
+// Keep positional callers working while Jenkinsfiles drop the credential slot.
+def checkoutRefsWithCacheLock(refs, int timeout, boolean withSubmodule) {
+    checkoutRefsWithCacheLock(refs, timeout, '', withSubmodule)
+}
+
 def checkoutRefsWithCacheLock(refs, timeout = 5, credentialsId = '', withSubmodule = false, gitBaseUrl = 'https://github.com') {
     final lockResource = getCacheKey('git', refs)
     lock(lockResource) {
@@ -22,6 +27,10 @@ def checkoutRefsWithCache(refs, timeout = 5, credentialsId = '', withSubmodule =
             checkoutRefs(refs, credentialsId, timeout, withSubmodule, gitBaseUrl)
         }
     }
+}
+
+def checkoutRefs(refs, int timeout, boolean withSubmodule = false) {
+    checkoutRefs(refs, '', timeout, withSubmodule)
 }
 
 def checkoutRefs(refs, credentialsId = '', timeout = 5, withSubmodule = false, gitBaseUrl = 'https://github.com') {
