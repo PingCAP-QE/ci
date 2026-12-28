@@ -10,7 +10,6 @@ configMapGenerator:
       - pingcap-inc_enterprise-extensions_presubmits.yaml=pingcap-inc/enterprise-extensions/presubmits.yaml
       - pingcap-inc_enterprise-plugin_presubmits.yaml=pingcap-inc/enterprise-plugin/presubmits.yaml
       - pingcap-inc_ticdc_release-presubmits.yaml=pingcap-inc/ticdc/release-presubmits.yaml
-      - pingcap-inc_tici_presubmits.yaml=pingcap-inc/tici/presubmits.yaml
       - pingcap-inc_tidb_release-presubmits.yaml=pingcap-inc/tidb/release-presubmits.yaml
       - pingcap-inc_tiflash-scripts_presubmits.yaml=pingcap-inc/tiflash-scripts/presubmits.yaml
       - pingcap-inc_tiflow_release-presubmits.yaml=pingcap-inc/tiflow/release-presubmits.yaml
