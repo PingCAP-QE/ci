@@ -284,6 +284,13 @@ unprivileged_pod > "$(job_dir example/repo labels)/pod.yaml"
 } > "$(job_dir example/repo labels)/Jenkinsfile"
 expect_allowed "the withCiLabels form is resolved and allowed" "$(job_dir example/repo labels)/Jenkinsfile"
 
+# Exercise the actual samples with the same Pod checks and library pin as CI.
+cd "$repo_root"
+while IFS= read -r job; do
+    "$replay" --script-file "$job" --dry-run --library-version "tipipeline=$(git rev-parse HEAD)" \
+        --job-url https://jenkins.example/job/sample
+done < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' .ci/replay-library-jobs.txt | awk 'NF')
+
 if [ "$failures" -ne 0 ]; then
     echo "replay pod fence tests failed: $failures" >&2
     exit 1
