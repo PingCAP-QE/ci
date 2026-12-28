@@ -801,7 +801,7 @@ verify_library_pinned() {
         name="${pin%%=*}"
         ref="${pin#*=}"
         loaded="$(awk -v prefix="Loading library ${name}@" 'index($0, prefix) == 1 {
-            sub(/:[^[:space:]]*$/, ""); sub(/\r$/, ""); print; exit
+            sub(/\r$/, ""); sub(/:[^[:space:]]*$/, ""); print; exit
         }' "$log_file")"
         if [[ -z "$loaded" ]]; then
             rm -f "$log_file"

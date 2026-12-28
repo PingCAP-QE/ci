@@ -19,7 +19,7 @@ api_get() {
             [[ -e "$fixture/ready" ]] || { touch "$fixture/ready"; return 0; }
             touch "$fixture/loaded"
             [[ "$revision" != unavailable ]] || return 1
-            printf 'Loading library tipipeline@%s:libraries/tipipeline/\\n' "$revision" ;;
+            printf 'Loading library tipipeline@%s:libraries/tipipeline/\r\n' "$revision" ;;
         *) exit 1 ;;
     esac
 }
