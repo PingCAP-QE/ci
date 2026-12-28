@@ -1,9 +1,4 @@
 global_definitions:
-  ftsbrancher: &ftsbrancher
-    branches:
-      - ^feature/fts$
-      - ^release-fts-[0-9]+$
-      - ^feature/release-8[.]5-fts$
   brancher: &brancher
     branches:
       - ^master$
@@ -92,18 +87,6 @@ presubmits:
       context: pull-integration-mysql-test
       trigger: "(?m)^/test (?:.*? )?pull-integration-mysql-test(?: .*?)?$"
       rerun_command: "/test pull-integration-mysql-test"
-
-    - <<: *ftsbrancher
-      name: pingcap/tidb/pull_integration_tici_test
-      agent: jenkins
-      labels:
-        master: "0"
-      decorate: false # need add this.
-      skip_if_only_changed: *skip_if_only_changed
-      context: pull-integration-tici-test
-      trigger: "(?m)^/test (?:.*? )?pull-integration-tici-test(?: .*?)?$"
-      optional: true
-      rerun_command: "/test pull-integration-tici-test"
 
     - <<: *brancher
       name: pingcap/tidb/pull_integration_copr_test

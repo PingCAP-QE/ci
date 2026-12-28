@@ -787,30 +787,33 @@ pin_library_versions() {
     (( applied > 0 )) || fatal "no library pin was applied to ${script_file}"
 }
 
-# A pinned replay only means something if the run really loaded that version, so
-# read the console back instead of trusting the submission.
+# Jenkins logs @Library resolution at startup. Poll the prefix while it
+# is small, then stop fetching logs once every requested revision is seen.
 verify_library_pinned() {
-    local build_url="$1"
+    local build_url="$1" log_file pin name ref loaded
     shift
-
-    local log_file
-    log_file="$(mktemp)"
-    if ! api_get "${build_url}/consoleText" >"$log_file" 2>/dev/null; then
+    log_file="$(mktemp)" || fatal "cannot create replay log file"
+    if ! api_get "${build_url}/logText/progressiveText?start=0" >"$log_file"; then
         rm -f "$log_file"
-        fatal "cannot read ${build_url}/consoleText to confirm the library version"
+        return 1
     fi
-
-    local pin name ref
     for pin in "$@"; do
         name="${pin%%=*}"
         ref="${pin#*=}"
-        if ! grep -q "Loading library ${name}@${ref}" "$log_file"; then
+        loaded="$(awk -v prefix="Loading library ${name}@" 'index($0, prefix) == 1 {
+            sub(/:[^[:space:]]*$/, ""); sub(/\r$/, ""); print; exit
+        }' "$log_file")"
+        if [[ -z "$loaded" ]]; then
             rm -f "$log_file"
-            fatal "the replay did not load ${name}@${ref}: it ran some other revision of the library (see ${build_url}/consoleText). A pull request from a fork cannot be pinned by commit — push the branch to PingCAP-QE/ci."
+            return 1
         fi
-        log "confirmed library ${name}@${ref} in the replay"
+        if [[ "$loaded" != "Loading library ${name}@${ref}" ]]; then
+            rm -f "$log_file"
+            fatal "the replay did not load ${name}@${ref}"
+        fi
     done
     rm -f "$log_file"
+    log "confirmed library pins in the replay: $*"
 }
 
 setup_auth_and_crumb() {
@@ -910,6 +913,7 @@ wait_build_result() {
     local timeout_sec="$2"
     local poll_sec="$3"
 
+    local pins_confirmed=false
     local started
     started="$(date +%s)"
 
@@ -927,6 +931,14 @@ wait_build_result() {
         building="$(jq -r '.building // false' <<<"$build_json")"
         local result
         result="$(jq -r '.result // empty' <<<"$build_json")"
+
+        if (( ${#LIBRARY_PINS[@]} )) && [[ "$pins_confirmed" == false ]]; then
+            if verify_library_pinned "$build_url" "${LIBRARY_PINS[@]}"; then
+                pins_confirmed=true
+            elif [[ "$result" == SUCCESS ]]; then
+                fatal "cannot confirm library pins for ${build_url}"
+            fi
+        fi
 
         if [[ "$building" == "true" || -z "$result" || "$result" == "null" ]]; then
             sleep "$poll_sec"
@@ -1117,10 +1129,6 @@ replay_one() {
             return 1
         fi
         printf '🎉 replay success: %s\n' "$replay_build_url"
-        # The library version is a claim about what ran; read it back.
-        if (( ${#LIBRARY_PINS[@]} > 0 )); then
-            verify_library_pinned "$replay_build_url" "${LIBRARY_PINS[@]}"
-        fi
     fi
     REPLAY_LAST_RESULT="submitted"
 }
@@ -1560,4 +1568,6 @@ main() {
     run_main_flow
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

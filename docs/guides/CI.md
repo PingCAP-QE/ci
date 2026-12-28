@@ -225,9 +225,9 @@ version (`main`) and pass while running code the pull request never touched.
    Keep at least one successful job that loads the library without
    `github-reader`. Replay excludes that production grant. Cover private
    checkout routing in library tests and verify issuance after deployment.
-3. After a successful replay it reads `consoleText` back and requires
-   `Loading library tipipeline@<head>`, so a pin that silently did not take
-   effect fails the check. `--library-version` therefore requires `--wait`.
+3. While polling the build it reads the progressive log until it confirms
+   `Loading library tipipeline@<head>`. Both a matching revision and a
+   successful build are required. `--library-version` therefore requires `--wait`.
 
 ```bash
 .ci/replay-jenkins-build.sh \
