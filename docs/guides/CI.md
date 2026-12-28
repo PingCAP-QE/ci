@@ -61,6 +61,18 @@ flowchart TD
    - Include links to your successful test jobs in the PR comments
    - After review and approval, your changes will be merged to production
 
+## Jenkins GitHub checkout
+
+Use the shared library for primary and peer repositories. Pass an empty
+credential ID where a positional argument is required. GitHub SSH URLs are
+normalized to HTTPS. Public repositories use anonymous Git, including through
+the configured CDN. Legacy SSH IDs are ignored for GitHub.
+
+For private checkout, configure the existing broker route and grant the
+job's reader ServiceAccount read access to the repository. Run checkout in
+the container with the projected token. Authentication failures never retry
+with a static key or PAT.
+
 ## Submodules
 
 A job fetches submodules when its `Jenkinsfile` calls
@@ -70,8 +82,7 @@ A job fetches submodules when its `Jenkinsfile` calls
   Jenkins instance today): every SSH submodule URL is rewritten to HTTPS and the
   broker mints a token per repository. `.gitmodules` is not parsed, and the
   pipeline keeps no allowlist of its own.
-- **Without a broker**: the update keeps the inherited SSH credential, seeds
-  GitHub's published host keys, and logs that it is the legacy path.
+- **Without a broker**: recursive checkout fails closed.
 
 Which repositories a pull request may fetch is therefore decided by the broker
 policy for the job's caller namespace (`jenkins-tidb`, `jenkins-tiflow`, …) —

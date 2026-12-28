@@ -140,12 +140,19 @@ echo "fake git: submodule update"
             GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'https://broker.example',
             GIT_CONFIG_COUNT: '3',
         ])
-        final scope = rendered.envScopes.find { it.any { it.startsWith('GIT_ASKPASS=') } }
+        final scope = rendered.envScopes.find { it.any { it.startsWith('TIPIPELINE_BROKER_URL=') } }
+        final anonymous = rendered.envScopes.find { it.contains('GIT_ASKPASS=/bin/false') }
+        assertTrue('the primary fetch must remain anonymous', anonymous != null)
+        assertTrue(!anonymous.any { it.startsWith('TIPIPELINE_BROKER_URL=') })
         final controller = [
             'GIT_CONFIG_KEY_0=credential.helper', 'GIT_CONFIG_VALUE_0=store',
             'GIT_CONFIG_KEY_1=url.https://cdn.example/.insteadOf', 'GIT_CONFIG_VALUE_1=https://github.com/',
             'GIT_CONFIG_KEY_2=credential.useHttpPath', 'GIT_CONFIG_VALUE_2=false',
         ]
+        final reset = ws.run("""PATH=\${PATH#*:}
+            GIT_CONFIG_NOSYSTEM=1 git config --get-all credential.helper
+        """, controller + ['GIT_CONFIG_COUNT=3'] + anonymous)
+        assertEquals("store\n\n", reset)
         final output = ws.run('''
             set -e
             PATH=${PATH#*:} # bypass the stub for offline config parsing
@@ -163,7 +170,7 @@ echo "fake git: submodule update"
         final ws = new Workspace()
         final rendered = renderSubmoduleStep(ws, [GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'https://broker.example'])
 
-        final output = ws.run(rendered.script, rendered.envScopes.find { it.any { it.startsWith('GIT_ASKPASS=') } })
+        final output = ws.run(rendered.script, rendered.envScopes.find { it.any { it.startsWith('TIPIPELINE_BROKER_URL=') } })
 
         assertEquals("the step failed:\n${output}", 0, ws.lastExitCode)
         assertTrue("the step announced itself and fetched:\n${output}",
@@ -187,7 +194,7 @@ echo "fake git: submodule update"
         assertTrue('the broker path must still run the recursive update',
             rendered.script.contains('git submodule update --init --recursive'))
 
-        final scope = rendered.envScopes.find { envs -> envs.any { it.startsWith('GIT_ASKPASS=') } }
+        final scope = rendered.envScopes.find { envs -> envs.any { it.startsWith('TIPIPELINE_BROKER_URL=') } }
         if (scope == null) {
             fail("no credential helper was installed for the update:\n${rendered.envScopes}")
         }
