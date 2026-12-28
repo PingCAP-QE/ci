@@ -63,8 +63,17 @@ flowchart TD
 
 ## Jenkins GitHub checkout
 
-Use the shared library for primary and peer repositories. Pass an empty
-credential ID where a positional argument is required. GitHub SSH URLs are
+Use the shared library for primary and peer repositories. New jobs can omit
+the credential ID. Existing positional calls remain valid. Deploy these
+overloads and refresh the controller library caches before migrating callers.
+
+```groovy
+prow.checkoutRefs(REFS, 10) // timeout in minutes
+prow.checkoutRefsWithCacheLock(REFS, 5, true) // include submodules
+component.checkoutSupportBatch('https://github.com/PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
+```
+
+GitHub SSH URLs are
 normalized to HTTPS. Public repositories use anonymous Git, including through
 the configured CDN. Legacy SSH IDs are ignored for GitHub.
 
@@ -75,8 +84,7 @@ with a static key or PAT.
 
 ## Submodules
 
-A job fetches submodules when its `Jenkinsfile` calls
-`prow.checkoutRefsWithCacheLock(..., withSubmodule = true)`.
+Set the boolean after the timeout to `true` to fetch submodules.
 
 - **With the Git token broker** (`GIT_BROKER_ENABLED=true` — the case on every
   Jenkins instance today): every SSH submodule URL is rewritten to HTTPS and the

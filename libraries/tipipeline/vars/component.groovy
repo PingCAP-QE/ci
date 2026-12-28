@@ -401,6 +401,10 @@ def checkoutV2(gitUrl, component, prTargetBranch, prTitle, credentialsId="", tru
 }
 
 
+def checkoutSupportBatch(gitUrl, component, Map refs) {
+    checkoutSupportBatch(gitUrl, component, refs.base_ref, '', refs)
+}
+
 // default fetch targetBranch
 // if title contains | tidb-test=pr/xxx，fetch tidb-test from pr/xxx (with merge base branch)
 // for single PR: support pr title specify tidb-test=release-x.y or tidb-test=commit-hash or tidb-test=pr/xxx

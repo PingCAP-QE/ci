@@ -423,6 +423,33 @@ class TestProw {
         }
 
         @Test
+        void shouldPreserveTimeoutAndSubmodulesAcrossCheckoutSignatures() {
+            def events = []
+            def script = loadProw(
+                env: [WORKSPACE: '/tmp/ws', GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'https://broker.example'],
+                lock: { String key, Closure body -> body() },
+                cache: { Map args, Closure body -> body() },
+                retry: { int attempts, Closure body -> body() },
+                writeFile: { Map args -> },
+                withEnv: { List vars, Closure body -> events.addAll(vars*.toString()); body() },
+                sh: { Map args -> events << args.label })
+            [
+                [10, false, { script.checkoutRefs(refs(), 10) }],
+                [10, false, { script.checkoutRefs(refs(), '', 10) }],
+                [30, true,  { script.checkoutRefs(refs(), 30, true) }],
+                [30, true,  { script.checkoutRefs(refs(), 'legacy', 30, true) }],
+                [5, true,   { script.checkoutRefsWithCacheLock(refs(), 5, true) }],
+                [5, true,   { script.checkoutRefsWithCacheLock(refs(), 5, 'legacy', true) }],
+                [5, false,  { script.checkoutRefsWithCacheLock(refs(), 5, 'legacy') }],
+            ].each { timeout, recursive, run ->
+                events.clear()
+                run()
+                assertTrue(events.contains("TIPIPELINE_CHECKOUT_TIMEOUT=${timeout}".toString()))
+                assertEquals(recursive, events.contains('Update submodules'))
+            }
+        }
+
+        @Test
         void shouldFetchSubmodulesThroughTheBrokerWhenItIsEnabled() {
             final events = renderUpdate([GIT_BROKER_ENABLED: 'true',
                                          GIT_BROKER_URL   : 'http://broker.example'])

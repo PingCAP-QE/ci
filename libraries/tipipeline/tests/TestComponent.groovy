@@ -675,6 +675,22 @@ class TestComponent {
         }
 
         @Test
+        void shouldRouteBothBatchSignaturesThroughTheBroker() {
+            def refs = [base_ref: 'release-8.5', pulls: [[title: 'fix'], [title: 'test']]]
+            def url = 'https://github.com/PingCAP-QE/tidb-test.git'
+            def events = []
+            def script = loadWithTransports(brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events)
+            script.binding.setVariable('echo', { String message -> })
+            script.checkoutSupportBatch(url, 'tidb-test', refs.base_ref, 'fix', refs, 'legacy')
+            def original = checkoutEnvs(events)
+            assertTrue(original.contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
+            events.clear()
+            script.checkoutSupportBatch(url, 'tidb-test', refs)
+            assertEquals(original, checkoutEnvs(events))
+            assertTrue(minted(events))
+        }
+
+        @Test
         void shouldMintForComponentCheckoutToo() {
             def events = []
             def script = loadWithTransports(brokerEnv(), events)
