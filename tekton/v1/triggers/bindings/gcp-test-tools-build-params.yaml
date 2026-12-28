@@ -1,0 +1,13 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: gcp-test-tools-build-params
+spec:
+  params:
+    # Test tools are consumed directly from the hub, not TiBuild/TiUP delivery.
+    - name: registry
+      value: us-docker.pkg.dev/pingcap-testing-account/hub
+    - name: publisher-url
+      value: "false"
+    - name: git-auth-broker-url
+      value: "https://github-token-broker-gcp.pingcap.net"

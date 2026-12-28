@@ -63,19 +63,19 @@ flowchart TD
 
 ## Jenkins GitHub checkout
 
-The shared library selects anonymous HTTPS or the broker from the GitHub
-repository. Omit credential IDs and empty placeholders. Existing GitHub SSH
-URLs are normalized to HTTPS before fetching.
+Use the shared library for primary and peer repositories. New jobs can omit
+the credential ID. Existing positional calls remain valid. Deploy these
+overloads and refresh the controller library caches before migrating callers.
 
 ```groovy
-prow.checkoutRefsWithCacheLock(REFS)
+prow.checkoutRefs(REFS, 10) // timeout in minutes
+prow.checkoutRefsWithCacheLock(REFS, 5, true) // include submodules
 component.checkoutSupportBatch('https://github.com/PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
 ```
 
-`checkoutRefs` and its cache wrappers take positional arguments in the order
-`refs, timeout, withSubmodule, gitBaseUrl`. For example, `prow.checkoutRefs(REFS, 30, true)`
-uses a 30-minute timeout and updates submodules. Batch checkout reads the
-target branch and all pull request titles from `REFS`.
+GitHub SSH URLs are
+normalized to HTTPS. Public repositories use anonymous Git, including through
+the configured CDN. Legacy SSH IDs are ignored for GitHub.
 
 For private checkout, configure the existing broker route and grant the
 job's reader ServiceAccount read access to the repository. Run checkout in
@@ -84,7 +84,7 @@ with a static key or PAT.
 
 ## Submodules
 
-For cached checkout with submodules, use `prow.checkoutRefsWithCacheLock(REFS, 5, true)`.
+Set the boolean after the timeout to `true` to fetch submodules.
 
 - **With the Git token broker** (`GIT_BROKER_ENABLED=true` — the case on every
   Jenkins instance today): every SSH submodule URL is rewritten to HTTPS and the
@@ -218,6 +218,20 @@ Notes:
 - If `${job}/lastSuccessfulBuild` returns `404`, the script logs `skip replay (no historical build)` and continues with the next job.
 - At the end, the script prints summary counts, for example:
   - `replay summary: submitted=3, skipped=2, failed=0`
+
+#### Large Replay batches
+
+Up to `--max-replays` (20 by default), the runner processes every distinct job.
+Above the limit, it checks all candidate Pod templates against the reviewed
+base policy before selecting jobs. Approved production `github-reader` jobs
+are excluded. Invalid templates and other policy violations still fail the run.
+Every selected job also passes the normal Replay checks before submission.
+
+Required shared-library samples take the first slots. Remaining slots go to
+one job per repository per round, preferring `latest`, then higher release
+versions and stable path order. The log lists selected and excluded paths.
+An oversized batch fails if no eligible sample exists or every sample skips.
+A dry-run reports the selection without querying Jenkins build history.
 
 #### Replaying a shared-library change
 

@@ -346,7 +346,7 @@ private String resolveBranchToken(String value, String prTargetBranch, String re
 // Checkout
 // ============================================================
 // checkout component src from git repo.
-def checkout(gitUrl, component, prTargetBranch, prTitle, trunkBranch="master", timeout=5) {
+def checkout(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunkBranch="master", timeout=5) {
     def componentBranch = computeBranchFromPR(component, prTargetBranch, prTitle,  trunkBranch)
     def pluginSpec = "+refs/heads/*:refs/remotes/origin/*"
     // transfer plugin branch from pr/28 to origin/pr/28/head
@@ -360,11 +360,12 @@ def checkout(gitUrl, component, prTargetBranch, prTitle, trunkBranch="master", t
         url          : gitUrl,
         branch       : componentBranch,
         refspec      : pluginSpec,
+        credentialsId: credentialsId,
         timeout      : timeout,
     ])
 }
 
-def checkoutV2(gitUrl, component, prTargetBranch, prTitle, trunkBranch="master", timeout=5) {
+def checkoutV2(gitUrl, component, prTargetBranch, prTitle, credentialsId="", trunkBranch="master", timeout=5) {
     def componentBranch = computeBranchFromPR(component, prTargetBranch, prTitle,  trunkBranch)
     // Fetch what is actually checked out. Fetching only the target branch was
     // not enough: the PR title can pin another branch (or a tag, or a commit),
@@ -394,17 +395,21 @@ def checkoutV2(gitUrl, component, prTargetBranch, prTitle, trunkBranch="master",
         url          : gitUrl,
         fetch        : fetch,
         branch       : componentBranch,
+        credentialsId: credentialsId,
         timeout      : timeout,
     ])
 }
 
 
+def checkoutSupportBatch(gitUrl, component, Map refs) {
+    checkoutSupportBatch(gitUrl, component, refs.base_ref, '', refs)
+}
+
 // default fetch targetBranch
 // if title contains | tidb-test=pr/xxx，fetch tidb-test from pr/xxx (with merge base branch)
 // for single PR: support pr title specify tidb-test=release-x.y or tidb-test=commit-hash or tidb-test=pr/xxx
 // for multi PR: support pr title specify tidb-test=pr/xxx or not specify tidb-test
-def checkoutSupportBatch(gitUrl, component, refs, trunkBranch="master") {
-    final prTargetBranch = refs.base_ref
+def checkoutSupportBatch(gitUrl, component, prTargetBranch, prTitle, refs, credentialsId="", trunkBranch="master", timeout=5) {
     def tidbTestRefs = [] // List of tidb-test refs PR:123, PR:456
     boolean branchOrCommitSpecified = false // Flag to check if a branch or commit is specified in any PR title
 
@@ -430,29 +435,29 @@ def checkoutSupportBatch(gitUrl, component, refs, trunkBranch="master") {
     } else {
         if (filteredRefs.isEmpty()) {
             echo "No tidb-test refs specified in PR title, checkout the default branch ${componentBranch} of ${component}."
-            checkoutSingle(gitUrl, componentBranch)
+            checkoutSingle(gitUrl, componentBranch, componentBranch, credentialsId)
         } else if (filteredRefs.size() == 1 && filteredRefs[0].startsWith("Branch:")) {
             // 1. feature branch or hotfix branch
             // 2. Single PR with branch or commit sha specified
             def branch = filteredRefs[0].split(":")[1]
             println("Checkout the branch: ${branch} of ${component}")
-            checkoutSingle(gitUrl, branch)
+            checkoutSingle(gitUrl, prTargetBranch, branch, credentialsId)
         } else if (filteredRefs.size() == 1 && filteredRefs[0].startsWith("PR:")) {
             // 1. single PR with PR specified
             // 2. multi PR with the same PR of tidb-test specified
             def componentPr = filteredRefs[0].split(":")[1]
             println("Checkout the PR: ${componentPr} of ${component}")
             println("Note: When specifying tidb-test=pr/xxx in the PR title, the base branch of tidb-test pr must be the same as the base branch of tidb pr.If not, please specify tidb-test=<branch> or tidb-test=<commit-hash>.")
-            checkoutPRWithPreMerge(gitUrl, prTargetBranch, filteredRefs)
+            checkoutPRWithPreMerge(gitUrl, prTargetBranch, filteredRefs, credentialsId)
         } else {
             // multi PR specified component PR (notice: for batch merge with specific branch is not supported)
             println("Note: When specifying tidb-test=pr/xxx in the PR title, the base branch of tidb-test pr must be the same as the base branch of tidb pr.If not, please specify tidb-test=<branch> or tidb-test=<commit-hash>.")
-            checkoutPRWithPreMerge(gitUrl, prTargetBranch, filteredRefs.collect { it.split(":")[1] } as List)
+            checkoutPRWithPreMerge(gitUrl, prTargetBranch, filteredRefs.collect { it.split(":")[1] } as List, credentialsId)
         }
     }
 }
 
-def checkoutSingle(gitUrl, branchOrCommit, timeout=5) {
+def checkoutSingle(gitUrl, prTargetBranch, branchOrCommit, credentialsId, timeout=5) {
     def refSpec = "+refs/heads/*:refs/remotes/origin/*"
     // if branchOrCommit is sha1, then use it as refSpec
     if (branchOrCommit.length() == 40) {
@@ -463,11 +468,12 @@ def checkoutSingle(gitUrl, branchOrCommit, timeout=5) {
         url          : gitUrl,
         branch       : branchOrCommit,
         refspec      : refSpec,
+        credentialsId: credentialsId,
         timeout      : timeout,
     ])
 }
 
-def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList) {
+def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList, credentialsId) {
     // The target branch is a refspec and a checkout target in the shared shell,
     // so apply the same grammar check the checkout uses.
     validateBranchToken('prTargetBranch', prTargetBranch)
@@ -487,13 +493,14 @@ def checkoutPRWithPreMerge(gitUrl, prTargetBranch, tidbTestRefsList) {
         fetch        : ["+refs/heads/${prTargetBranch}:refs/remotes/origin/${prTargetBranch}".toString()],
         checkout     : "origin/${prTargetBranch}".toString(),
         merges       : merges,
+        credentialsId: credentialsId,
     ]))
 }
 
 
 // default fetch targetBranch
 // if title contains | tidb=pr/xxx，fetch tidb from pr/xxx (with merge base branch)
-def checkoutWithMergeBase(gitUrl, component, prTargetBranch, prTitle, trunkBranch="master", timeout=5) {
+def checkoutWithMergeBase(gitUrl, component, prTargetBranch, prTitle, trunkBranch="master", timeout=5, credentialsId="") {
     // `prTargetBranch` is a refspec and a checkout target in the shared shell,
     // so apply the same grammar check the checkout uses.
     validateBranchToken(component, prTargetBranch)
@@ -517,6 +524,7 @@ def checkoutWithMergeBase(gitUrl, component, prTargetBranch, prTitle, trunkBranc
         // Check out the pull request and merge the latest target branch into it;
         // the target branch came in with the fetch above.
         merges   : isPullRequest ? [[ref: "origin/${prTargetBranch}".toString()]] : [],
+        credentialsId: credentialsId,
         timeout  : timeout,
     ]))
 }

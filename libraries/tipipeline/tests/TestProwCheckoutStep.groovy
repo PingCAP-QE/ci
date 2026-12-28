@@ -124,7 +124,7 @@ echo "fake git: submodule update"
         script.checkoutRefs([org: 'pingcap', repo: 'tidb', base_ref: 'release-8.5',
                              base_sha: 'abcdef1234567890',
                              pulls: [[number: 12, sha: '1234567890abcdef']]],
-            7, true)
+            'github-bot-ssh', 7, true)
 
         final update = events.find { it.contains('git submodule update') }
         if (update == null) {
