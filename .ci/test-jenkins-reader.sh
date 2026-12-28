@@ -89,3 +89,10 @@ for pipeline in "$repo"/*/*/Jenkinsfile; do
   fi
   [[ "$agents" == "$expected" ]] || { echo "Invalid checkout/test split in $pipeline" >&2; exit 1; }
 done
+
+# TiProxy builds PR code in golang. Only the private dependency checkout needs a token.
+connector=jenkins/jobs/pingcap/tiproxy/latest/pull_mysql_connector_test
+yq -e '.spec.serviceAccountName == "github-reader" and
+  .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$connector/pod.yaml" >/dev/null
+grep -Fq "defaultContainer 'golang'" "$connector/Jenkinsfile"
+grep -F -A1 "container('checkout')" "$connector/Jenkinsfile" | grep -Fq "component.checkoutV2('git@github.com:PingCAP-QE/tidb-test.git'"
