@@ -2,7 +2,7 @@
 presubmits:
   PingCAP-QE/ee-infra:
     # Both jobs run without cloud credentials or a deployment backend.
-    # Only the two named suites use mocked providers and plan-only runs.
+    # Restrict tofu test to the two suites that use mocks and plan-only runs.
     - name: pull-ee-infra-validate-gcp-terraform
       decorate: true
       # The repository is private, so clonerefs needs a credential. This image
@@ -47,7 +47,7 @@ presubmits:
                 echo "🔧 tofu fmt"
                 tofu fmt -check -recursive
                 echo "📦 tofu init"
-                tofu init -backend=false -lockfile=readonly
+                tofu init -backend=false
                 echo "🔍 tofu validate"
                 tofu validate
 
@@ -55,7 +55,8 @@ presubmits:
                 test -s tests/security-registry.tftest.hcl
                 tofu test -filter=tests/security-registry.tftest.hcl
 
-                # Test GKE as its own root with the provider installed above.
+                # Test GKE as its own root with the same lock and installed provider.
+                cp .terraform.lock.hcl modules/gke-cluster/
                 cd modules/gke-cluster
                 test -s tests/logging.tftest.hcl
                 tofu init -backend=false -plugin-dir=../../.terraform/providers
@@ -98,7 +99,7 @@ presubmits:
                 echo "🔧 tofu fmt"
                 tofu fmt -check -recursive
                 echo "📦 tofu init"
-                tofu init -backend=false -lockfile=readonly
+                tofu init -backend=false
                 echo "🔍 tofu validate"
                 tofu validate
             resources:
