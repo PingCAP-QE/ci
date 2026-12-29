@@ -193,7 +193,7 @@ presubmits:
       labels: *labels
       decorate: true
       max_concurrency: 1
-      run_if_changed: '^(prow-jobs/.*\.ya?ml|\.ci/(verify-prow-job-credentials|test-verify-prow-job-credentials)\.sh|\.ci/prow-job-credential-allowlist\.txt)$'
+      run_if_changed: '^(prow-jobs/.*\.ya?ml|\.ci/(verify-prow-job-credentials|test-verify-prow-job-credentials|test-prow-clonerefs-token-isolation)\.sh|\.ci/prow-job-credential-allowlist\.txt)$'
       timeout: 10m
       branches:
         - ^main$
@@ -204,8 +204,9 @@ presubmits:
             command: [sh, -ce]
             args:
               - |
-                apk add --no-cache bash git ripgrep
+                apk add --no-cache bash git jq ripgrep yq-go
                 bash .ci/test-verify-prow-job-credentials.sh
+                bash .ci/test-prow-clonerefs-token-isolation.sh
                 bash .ci/verify-prow-job-credentials.sh
             resources:
               limits:
