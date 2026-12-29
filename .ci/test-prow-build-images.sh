@@ -15,9 +15,12 @@ yq -o=json 'explode(.) | .presubmits."ti-community-infra/prow"' \
              (.securityContext.capabilities.drop | index("ALL") == null))
          or any(.volumes[]?; .emptyDir == null)
       then error("expected unprivileged containers and only Pod-local scratch volumes") else . end
+    | if (.initContainers | length) != 1 or
+         any(.initContainers[]?; .restartPolicy != "Always" or .startupProbe.exec == null)
+      then error("Prow requires a native sidecar with a startup check for the Node tools") else . end
     | if any(.containers[].volumeMounts[]?; .mountPath == "/tools")
       then error("/tools is reserved for the Prow entrypoint") else . end
-    | if (.containers | length) != 1 then error("unexpected sidecar") else .containers[0] end
+    | if (.containers | length) != 1 then error("expected a single build container") else .containers[0] end
     | if any(.env[]?; .name == "NO_DOCKER" and .value == "true")
       then .args[0] else error("Deck must build without Docker") end
     | if contains("make build-tarball") and contains("--platform=all") and

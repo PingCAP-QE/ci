@@ -32,11 +32,25 @@ presubmits:
         initContainers:
           - name: node-tools
             image: docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e # 22-bookworm-slim
+            # Prow accepts native sidecars only. Wait for both tools before building.
+            restartPolicy: Always
+            startupProbe:
+              exec:
+                command: [test, -f, /opt/node-tools/.ready]
+              periodSeconds: 1
+              failureThreshold: 60
             command: [sh, -ec]
             args:
               - |
-                cp /usr/local/bin/node /opt/node-tools/
-                cp -R "/opt/yarn-v$YARN_VERSION" /opt/node-tools/yarn
+                if [ ! -f /opt/node-tools/.ready ]; then
+                  cp /usr/local/bin/node /opt/node-tools/
+                  cp -R "/opt/yarn-v$YARN_VERSION/." /opt/node-tools/yarn
+                  touch /opt/node-tools/.ready
+                fi
+                sleep infinity &
+                child=$!
+                trap 'kill "$child" 2>/dev/null || true; exit 0' TERM
+                wait "$child"
             volumeMounts:
               - name: node-tools
                 mountPath: /opt/node-tools
