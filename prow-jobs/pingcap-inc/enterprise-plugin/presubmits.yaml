@@ -21,10 +21,18 @@ presubmits:
       name: pull-build
       skip_if_only_changed: *skip_if_only_changed
       spec:
-        # The broker needs the Pod's projected ServiceAccount token.
+        # Prow's clonerefs needs the Pod token. Kubernetes skips injection
+        # into the PR container when its default mount path is already taken.
         automountServiceAccountToken: true
+        volumes:
+          - name: no-api-access
+            emptyDir: {}
         containers:
           - name: build
+            volumeMounts:
+              - name: no-api-access
+                mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                readOnly: true
             image: ghcr.io/pingcap-qe/cd/builders/tidb:v2025.8.10-8-g63921ca-centos7-go1.23
             command: [/bin/bash, -c]
             args:
