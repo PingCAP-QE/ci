@@ -68,13 +68,24 @@ git commit -qm reader
 run 2 >out
 grep -q "exclude production reader: $reader/" out
 grep -q 'dry-run=2' out
-# A reader-only change must not produce a green empty sample.
+run 20 >out
+grep -q 'skipped=1, failed=0, dry-run=5' out
+echo "$reader/Jenkinsfile" >required
+if run 20 --library-jobs-file required >out; then exit 1; fi
+grep -q 'ineligible library sample' out
+run 20 --base-sha HEAD~1 >out
+grep -q 'submitted=0, skipped=1, failed=0' out
+# Reader-only changes skip even when the raw count exceeds the budget.
 job pingcap/tidb/latest/other
 cp "$reader/pod.yaml" jenkins/jobs/pingcap/tidb/latest/other/
 git add jenkins
 git commit -qm another-reader
-if run 1 --base-sha HEAD~2 >out; then exit 1; fi
-grep -q 'no eligible replay samples' out
+run 1 --base-sha HEAD~2 >out
+grep -q 'submitted=0, skipped=2, failed=0' out
+cp "$reader/pod.yaml" jenkins/jobs/org/c/latest/x/
+if run 20 >out; then exit 1; fi
+grep -q 'serviceAccount.*github-reader' out
+rm jenkins/jobs/org/c/latest/x/pod.yaml
 sed -i.bak '/^spec:$/a\
   hostPID: true' "$reader/pod.yaml"
 if run 2 >out; then exit 1; fi

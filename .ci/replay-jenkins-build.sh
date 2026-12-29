@@ -432,7 +432,7 @@ enforce_pod_policy() {
         "${policy_dir}/pod-privilege-policy-allowlist.txt" > "${policy_dir}/replay-allowlist.txt" ||
         fatal "cannot prepare replay policy"
     local policy_rc=0 allowlist="${policy_dir}/replay-allowlist.txt"
-    # Only the sampling preflight may classify an approved production reader.
+    # Only the automatic preflight may classify an approved production reader.
     # Validate its entire template against the base policy, then exclude it.
     if [[ "${2:-}" == preflight ]]; then
         local accounts
@@ -1465,18 +1465,24 @@ print_summary() {
 
 # Order fixed library jobs first, then take one job per repository per
 # round. Prefer latest and newer release branches within each repository.
-sample_replays() {
+select_replays() {
     local script ranked
     local -a eligible=()
     for script in "${changed_scripts[@]}"; do
         enforce_pod_policy "$script" preflight
         if [[ "$REPLAY_READER" == true ]]; then
+            [[ " ${LIBRARY_JOBS[*]} " != *" $script "* ]] || fatal "ineligible library sample: $script"
+            record_summary skipped
             log "exclude production reader: $script"
         else
             eligible+=("$script")
         fi
     done
-    (( ${#eligible[@]} )) || fatal "no eligible replay samples"
+    if (( ${#eligible[@]} <= MAX_REPLAYS )); then
+        changed_scripts=("${eligible[@]}")
+        return 0
+    fi
+    sampled=true
     (( ${#LIBRARY_JOBS[@]} <= MAX_REPLAYS )) || fatal "library samples exceed --max-replays"
     ranked="$(printf '%s\n' "${eligible[@]}" | jq -Rrs --args '
         $ARGS.positional as $fixed |
@@ -1580,9 +1586,10 @@ run_main_flow() {
         for script in "${changed_scripts[@]}"; do
             vlog "changed pipeline file: ${script}"
         done
-        if (( ${#changed_scripts[@]} > MAX_REPLAYS )); then
-            sampled=true
-            sample_replays
+        select_replays
+        if (( ${#changed_scripts[@]} == 0 )); then
+            print_summary
+            return 0
         fi
 
         if (( PARALLEL > 1 )); then
