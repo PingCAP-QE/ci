@@ -36,8 +36,9 @@ for dir in "$private"/tiflash-scripts/latest/pull_{regression,schrodinger}_test;
       .securityContext.runAsGroup == 1000 and any(.env[]; .name == "HOME" and .value == "/tmp"))' >/dev/null
 done
 
-for job in merged_build merged_build_next_gen merged_unit_test; do
-  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tiflash/latest/$job/pod.yaml" >/dev/null
+for pod in latest/{merged_build,merged_build_next_gen,merged_unit_test}/pod.yaml \
+           release-9.0-beta/{pull_unit_test/pod.yaml,pull_integration_test/pod-build.yaml}; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tiflash/$pod" >/dev/null
 done
 
 # MySQL matrix agents consume stashes and must not reuse the checkout identity.

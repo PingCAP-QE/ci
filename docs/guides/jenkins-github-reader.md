@@ -13,7 +13,9 @@ spec:
 
 TiDB uses `golang` for checkout. TiFlash uses `runner` for private ticse submodules in `merged_build`,
 `merged_build_next_gen` and `merged_unit_test`, as well as in integration
-`pod-build.yaml` and unit `pod.yaml`. Leave `pod-test.yaml`, `jnlp`, and
+`pod-build.yaml` and unit `pod.yaml`. This includes both
+`release-9.0-beta` checkout Pods. Jenkins redirects the legacy SSH submodule
+URL to `pingcap/ticse` before Broker authentication. Leave `pod-test.yaml`, `jnlp`, and
 `utils` without a reader token. Check all stages referencing a template
 before opting in to avoid granting the same identity to later test Pods.
 
