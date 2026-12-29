@@ -95,8 +95,6 @@ secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	20
 serviceAccount	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	prow-pusher	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/tikv/client\-go/latest\-presubmits\-nextgen\.yaml$	tidbx-puller	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-inc/ticdc/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
-secret	^prow\-jobs/pingcap\-inc/tiflow/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay	2027-05-31	Kyverno restricts this unprivileged identity to the controller-created Jenkins replay presubmit
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	pod-yaml-reader	2027-05-31	pod-yaml presubmit resolves images with crane as a reader of exactly four Artifact Registry repositories; standing identity grant, not debt
 serviceAccount	^prow\-jobs/pingcap/tidb\-operator/latest\-presubmits\.yaml$	ti-operator-ready-for-review	2027-05-31	`gh pr ready` mints one pingcap/tidb-operator pull_requests:write token from the broker; no RBAC is bound to this SA
@@ -135,3 +133,4 @@ serviceAccount	^jenkins/jobs/pingcap-inc/enterprise-extensions/latest/pr_verify/
 serviceAccount	^jenkins/jobs/pingcap-inc/tiflash-scripts/latest/(pull_regression_test|pull_schrodinger_test)/pod\.yaml$	github-reader	2027-05-31	Private main checkout in checkout
 serviceAccount	^jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod(-utils)?\.yaml$	github-reader	2027-05-31	Private tidb-test checkout in golang only
 serviceAccount	^jenkins/jobs/pingcap/tiproxy/latest/pull_mysql_connector_test/pod\.yaml$	github-reader	2027-05-31	Read PingCAP-QE/tidb-test in checkout only
+serviceAccount	^jenkins/jobs/pingcap/tiproxy/common/checkout/pod\.yaml$	github-reader	2027-05-31	Read PingCAP-QE/tidb-test in checkout only, matrix Pods use the default identity

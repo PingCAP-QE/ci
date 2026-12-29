@@ -145,6 +145,7 @@ spec:
   bindings:
     - ref: github-branch-push
     - ref: gcp-dev-build-params
+    - { name: ce-context, value: $(extensions.ce-context) }
     - { name: os, value: $(extensions.custom-params.os) }
     - { name: arch, value: $(extensions.custom-params.arch) }
     - { name: git-secret-ref, value: $(extensions.custom-params.git-secret-ref) }

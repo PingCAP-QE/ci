@@ -1,6 +1,8 @@
 // REF: https://<your-jenkins-server>/plugin/job-dsl/api-viewer/index.html
 final ciGroovyPath = "jenkins/jobs/pingcap-inc/tiflow/release-8.5/pull_cdc_integration_storage_test/Jenkinsfile"
 pipelineJob('pingcap-inc/tiflow/release-8.5/pull_cdc_integration_storage_test') {
+    // The repository is archived. Keep the job and its build history.
+    disabled(true)
     logRotator {
         daysToKeep(30)
     }

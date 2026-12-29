@@ -96,3 +96,26 @@ yq -e '.spec.serviceAccountName == "github-reader" and
   .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$connector/pod.yaml" >/dev/null
 grep -Fq "defaultContainer 'golang'" "$connector/Jenkinsfile"
 grep -F -A1 "container('checkout')" "$connector/Jenkinsfile" | grep -Fq "component.checkoutV2('git@github.com:PingCAP-QE/tidb-test.git'"
+
+# TiProxy matrix jobs build Go on the main agent and run each test on its own ordinary Pod.
+tiproxy=jenkins/jobs/pingcap/tiproxy
+checkout="$tiproxy/common/checkout/pod.yaml"
+for pipeline in "$tiproxy"/latest/*/Jenkinsfile; do
+  grep -Eq 'matrix *\{' "$pipeline" || continue
+  grep -Fq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+  dir=${pipeline%/*}
+  grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
+  grep -Fxq "final POD_TEMPLATE_FILE = \"$dir/pod.yaml\"" "$pipeline"
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
+    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod.yaml" >/dev/null
+  awk -v build="defaultContainer 'golang'" '
+    !matrices && index($0, build) { goBuild++ }
+    /matrix *\{/ { matrices++ }
+    /withCiLabels\(CHECKOUT_POD_TEMPLATE_FILE,/ { if (matrices) exit 1; main++ }
+    /withCiLabels\(POD_TEMPLATE_FILE,/ { if (!matrices) exit 1; tests++ }
+    END { if (main != 1 || goBuild != 1 || tests != matrices) exit 1 }
+  ' "$pipeline" || { echo "Invalid TiProxy agent split in $pipeline" >&2; exit 1; }
+  grep -F -A1 "container('checkout')" "$pipeline" | grep -Fq 'component.checkoutV2('
+done
+yq -e '.spec.serviceAccountName == "github-reader" and
+  .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$checkout" >/dev/null

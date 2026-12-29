@@ -2,6 +2,8 @@
 // For trunk and latest release branches.
 final ciGroovyPath = "jenkins/jobs/pingcap-inc/ticdc/latest/pull_cdc_mysql_integration_heavy/Jenkinsfile"
 pipelineJob('pingcap-inc/ticdc/pull_cdc_mysql_integration_heavy') {
+    // The repository is archived. Keep the job and its build history.
+    disabled(true)
     logRotator {
         daysToKeep(30)
     }
