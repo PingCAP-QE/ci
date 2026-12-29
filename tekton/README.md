@@ -65,6 +65,13 @@ An empty or `"false"` URL skips delivery in build pipelines. Current DevBuild,
 hotfix candidate and private GSA builds use an empty URL. GA releases require
 a working publisher.
 
+For in-cluster delivery, project a one-hour service account token with
+audience `tibuild` into `/var/run/secrets/tibuild`. Mount the directory only
+on the calling steps so curl sees rotated tokens on subsequent polls.
+StepActions receive the volume name via `tibuild-token-volume`. Inline steps
+mount it directly. Keep other destinations free of this credential.
+A projected token does not grant publisher rights to a different account.
+
 ### Build Profiles
 - `release` - Standard release build, now always for community release build.
 - `enterprise` - Enterprise version build

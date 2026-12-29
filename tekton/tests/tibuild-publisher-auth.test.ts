@@ -152,7 +152,7 @@ Deno.test("curl reads the pod token only for in-cluster TiBuild requests", () =>
 
 Deno.test("only TiBuild steps mount the rotating publisher token", () => {
   const mount = { name: "tibuild-token", mountPath: tokenDir, readOnly: true };
-  const tasks = {
+  const tasks: Record<string, string[]> = {
     "delivery/pingcap-deliver-binaries": ["notify-tiup-publisher"],
     "delivery/pingcap-deliver-images": [
       "submit-to-publisher",
@@ -173,15 +173,52 @@ Deno.test("only TiBuild steps mount the rotating publisher token", () => {
     params?: { name: string; value: string }[];
     volumeMounts?: { name: string }[];
   };
-  for (const [path, callers] of Object.entries(tasks)) {
-    const { spec } = load<{
-      spec: {
-        volumes: { name: string; projected?: unknown }[];
-        steps: Step[];
-        stepTemplate?: Step;
-      };
-    }>(`tekton/v1/tasks/${path}.yaml`);
-    assertEquals(spec.volumes.find((v) => v.name === mount.name), {
+  type Source = {
+    serviceAccountToken?: {
+      audience: string;
+      expirationSeconds: number;
+      path: string;
+    };
+  };
+  type Volume = { name: string; projected?: { sources: Source[] } };
+  type Task = {
+    spec: { volumes?: Volume[]; steps: Step[]; stepTemplate?: Step };
+  };
+
+  function mountsToken(step: Step): boolean {
+    if (!step.ref) {
+      const volume = step.volumeMounts?.find((v) => v.name === mount.name);
+      if (!volume) return false;
+      assertEquals(volume, mount);
+      return true;
+    }
+    // Tekton requires StepAction volume names to be parameter references.
+    const binding = step.params?.find((p) => p.value === mount.name);
+    if (!binding) return false;
+    const action = load<{ spec: Step }>(
+      `tekton/v1/step-actions/${step.ref.name}.yaml`,
+    );
+    assertEquals(action.spec.volumeMounts, [{
+      ...mount,
+      name: `$(params.${binding.name})`,
+    }]);
+    return true;
+  }
+
+  // A new consumer needs an explicit review of its identity and token scope.
+  const found: Record<string, string[]> = {};
+  const taskRoot = new URL("tekton/v1/tasks/", root).pathname;
+  for (const entry of expandGlobSync("**/*.yaml", { root: taskRoot })) {
+    if (entry.name === "kustomization.yaml") continue;
+    const { spec } = load<Task>(entry.path);
+    const tokens = spec.volumes?.filter((v) =>
+      v.projected?.sources.some(
+        (s) => s.serviceAccountToken?.audience === "tibuild",
+      )
+    );
+    if (!tokens?.length) continue;
+    const path = entry.path.slice(taskRoot.length).replace(/\.yaml$/, "");
+    assertEquals(tokens, [{
       name: mount.name,
       projected: {
         sources: [{
@@ -192,37 +229,13 @@ Deno.test("only TiBuild steps mount the rotating publisher token", () => {
           },
         }],
       },
-    }, path);
+    }], path);
     assert(
       !spec.stepTemplate?.volumeMounts?.some((v) => v.name === mount.name),
     );
-    const mounted = [];
-    for (const step of spec.steps) {
-      if (step.ref && callers.includes(step.name)) {
-        // Tekton requires StepAction volume names to be parameter references.
-        const param = "tibuild-token-volume";
-        const action = load<{ spec: Step }>(
-          `tekton/v1/step-actions/${step.ref.name}.yaml`,
-        );
-        assertEquals(
-          step.params?.find((p) => p.name === param)?.value,
-          mount.name,
-        );
-        assertEquals(action.spec.volumeMounts, [{
-          ...mount,
-          name: `$(params.${param})`,
-        }]);
-        mounted.push(step.name);
-      } else {
-        const volume = step.volumeMounts?.find((v) => v.name === mount.name);
-        if (volume) {
-          assertEquals(volume, mount);
-          mounted.push(step.name);
-        }
-      }
-    }
-    assertEquals(mounted, callers, path);
+    found[path] = spec.steps.filter(mountsToken).map((step) => step.name);
   }
+  assertEquals(found, tasks);
 });
 
 Deno.test("the kernel-image TaskRun runs on the publisher account", () => {
