@@ -63,9 +63,11 @@ flowchart TD
 
 ## Jenkins GitHub checkout
 
-Use the shared library for primary and peer repositories. New jobs can omit
-the credential ID. Existing positional calls remain valid. Deploy these
-overloads and refresh the controller library caches before migrating callers.
+Pass the job refs to the shared library. For primary repositories the
+optional arguments are timeout (minutes), submodules and Git base URL,
+in that order. Use the same arguments with or without the cache lock.
+For batch dependencies the library reads the base branch and pull titles
+from `REFS`. Remove credential IDs and empty placeholders from old examples.
 
 ```groovy
 prow.checkoutRefs(REFS, 10) // timeout in minutes
@@ -73,9 +75,10 @@ prow.checkoutRefsWithCacheLock(REFS, 5, true) // include submodules
 component.checkoutSupportBatch('https://github.com/PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
 ```
 
-GitHub SSH URLs are
-normalized to HTTPS. Public repositories use anonymous Git, including through
-the configured CDN. Legacy SSH IDs are ignored for GitHub.
+GitHub SSH URLs are normalized to HTTPS. Public repositories use anonymous
+Git, including through the configured CDN. Use `checkoutRefs` for both
+public and private repositories. The library selects authentication before
+rewriting the URL.
 
 For private checkout, configure the existing broker route and grant the
 job's reader ServiceAccount read access to the repository. Run checkout in

@@ -366,7 +366,7 @@ class TestComponent {
 
             try {
                 script.checkoutWithMergeBase('https://github.com/pingcap/tidb.git', 'tidb',
-                    'main$(id)', 'title', 'master', 5, '')
+                    'main$(id)', 'title', 'master', 5)
                 fail('expected the target branch to be refused')
             } catch (IllegalArgumentException expected) {
                 assertTrue(expected.message.contains('refusing unsafe branch value'))
@@ -384,7 +384,7 @@ class TestComponent {
 
             try {
                 script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git',
-                    'main; rm -rf /', [], 'github-bot-ssh')
+                    'main; rm -rf /', [])
                 fail('expected the target branch to be refused')
             } catch (IllegalArgumentException expected) {
                 assertTrue(expected.message.contains('refusing unsafe branch value'))
@@ -429,10 +429,9 @@ class TestComponent {
     // Git CDN aware component checkouts
     // ============================================================
     static class GitCdnCheckout {
-        private static List<String> checkoutEnv(Map env, List events, String gitUrl,
-                                              String credentialsId = 'github-sre-bot-ssh') {
+        private static List<String> checkoutEnv(Map env, List events, String gitUrl) {
             def script = loadWithTransports(env, events)
-            script.checkoutSingle(gitUrl, 'master', 'master', credentialsId)
+            script.checkoutSingle(gitUrl, 'master')
             return checkoutEnvs(events)
         }
 
@@ -484,7 +483,7 @@ class TestComponent {
             def env = checkoutEnv([:], events, 'git@github.com:PingCAP-QE/tidb-test.git')
 
             assertFalse("must skip SSH: ${events}",
-                events.contains('sshagent:[github-sre-bot-ssh]'))
+                events.any { it.startsWith('sshagent:') })
             assertFalse("must skip host key setup: ${events}",
                 events.contains('sh:Seed SSH host keys for github.com'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.com/PingCAP-QE/tidb-test.git'))
@@ -493,9 +492,10 @@ class TestComponent {
         @Test
         void shouldNotRewriteNonGithubUrlEvenWhenCdnEnabled() {
             def events = []
-            def env = checkoutEnv(
-                [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
-                events, 'git@gitlab.example.com:foo/bar.git', 'some-ssh-cred')
+            def script = loadWithTransports([GIT_CDN_ENABLED: 'true'], events)
+            script.prow.checkoutPeer(url: 'git@gitlab.example.com:foo/bar.git', branch: 'master',
+                refspec: '+refs/heads/*:refs/remotes/origin/*', credentialsId: 'some-ssh-cred')
+            def env = checkoutEnvs(events)
 
             assertTrue("the given credential must be kept: ${events}",
                 events.contains('sshagent:[some-ssh-cred]'))
@@ -509,12 +509,12 @@ class TestComponent {
                 [GIT_CDN_ENABLED: 'true', GIT_HTTP_CREDENTIALS_ID: 'github-bot-https', WORKSPACE: '/ws'],
                 events)
 
-            script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git', 'master', ['PR:1'], 'github-bot-ssh')
+            script.checkoutPRWithPreMerge('https://github.com/pingcap/tidb.git', 'master', ['PR:1'])
 
             assertFalse("must not load a PAT: ${events}",
                 events.contains('credentials:github-bot-https'))
             assertFalse("must skip SSH: ${events}",
-                events.contains('sshagent:[github-bot-ssh]'))
+                events.any { it.startsWith('sshagent:') })
             assertTrue("the checkout must run: ${events}",
                 events.contains('sh:Checkout and merge pull request(s) to target if exist'))
         }
@@ -528,7 +528,7 @@ class TestComponent {
             def events = []
             def script = loadWithTransports([:], events)
             script.checkoutV2('https://github.com/PingCAP-QE/tidb-test.git', 'tidb-test',
-                'master', prTitle, 'github-bot-ssh')
+                'master', prTitle)
             return checkoutEnvs(events)
         }
 
@@ -597,7 +597,7 @@ class TestComponent {
             def script = loadWithTransports(brokerEnv(), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/enterprise-plugin.git',
-                    'release-8.5', 'release-8.5', 'github-bot-ssh')
+                    'release-8.5')
 
             assertTrue("the broker helper must be installed: ${events}", minted(events))
             def env = checkoutEnvs(events)
@@ -612,7 +612,7 @@ class TestComponent {
             def script = loadWithTransports(brokerEnv([GIT_BROKER_REPOS: '']), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/enterprise-plugin.git',
-                    'release-8.5', 'release-8.5', 'github-bot-ssh')
+                    'release-8.5')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
             assertFalse("must not load a PAT: ${events}",
@@ -626,7 +626,7 @@ class TestComponent {
 
             // Same organization, but another repository: anonymous on the CDN.
             script.checkoutSingle('git@github.com:pingcap-inc/tidb.git',
-                    'release-8.5', 'release-8.5', 'github-bot-ssh')
+                    'release-8.5')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
             assertFalse("must not load a PAT: ${events}",
@@ -639,7 +639,7 @@ class TestComponent {
             def script = loadWithTransports(brokerEnv([GIT_BROKER_REPOS: 'pingcap-inc/*']), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/tiflow.git',
-                    'release-8.5', 'release-8.5', 'github-bot-ssh')
+                    'release-8.5')
 
             assertTrue("the broker helper must be installed: ${events}", minted(events))
             assertTrue(checkoutEnvs(events).contains(
@@ -652,7 +652,7 @@ class TestComponent {
             def script = loadWithTransports(brokerEnv([GIT_BROKER_ENABLED: 'false']), events)
 
             script.checkoutSingle('git@github.com:pingcap-inc/enterprise-plugin.git',
-                    'release-8.5', 'release-8.5', 'github-bot-ssh')
+                    'release-8.5')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
             assertFalse("must not load a PAT: ${events}",
@@ -664,8 +664,8 @@ class TestComponent {
             def events = []
             def script = loadWithTransports(brokerEnv(), events)
 
-            script.checkoutSingle('git@gitlab.example.com:pingcap-inc/enterprise-plugin.git',
-                    'release-8.5', 'release-8.5', 'some-ssh-cred')
+            script.prow.checkoutPeer(url: 'git@gitlab.example.com:pingcap-inc/enterprise-plugin.git',
+                branch: 'release-8.5', refspec: '+refs/heads/*:refs/remotes/origin/*', credentialsId: 'some-ssh-cred')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
             assertTrue("the given credential must stay: ${events}",
@@ -675,18 +675,24 @@ class TestComponent {
         }
 
         @Test
-        void shouldRouteBothBatchSignaturesThroughTheBroker() {
+        void shouldRejectCredentialSlotsInComponentCheckout() {
+            def script = loadScript()
+            def url = 'https://github.com/PingCAP-QE/tidb-test.git'
+            for (method in ['checkout', 'checkoutV2']) {
+                assertTrue(script.respondsTo(method, url, 'tidb-test', 'main', 'fix', 'old-id').isEmpty())
+            }
+            assertTrue(script.respondsTo('checkoutSupportBatch', url, 'tidb-test', 'main', 'fix', [:]).isEmpty())
+        }
+
+        @Test
+        void shouldUseBatchBaseRefWithTheBroker() {
             def refs = [base_ref: 'release-8.5', pulls: [[title: 'fix'], [title: 'test']]]
             def url = 'https://github.com/PingCAP-QE/tidb-test.git'
             def events = []
             def script = loadWithTransports(brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events)
             script.binding.setVariable('echo', { String message -> })
-            script.checkoutSupportBatch(url, 'tidb-test', refs.base_ref, 'fix', refs, 'legacy')
-            def original = checkoutEnvs(events)
-            assertTrue(original.contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
-            events.clear()
             script.checkoutSupportBatch(url, 'tidb-test', refs)
-            assertEquals(original, checkoutEnvs(events))
+            assertTrue(checkoutEnvs(events).contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
             assertTrue(minted(events))
         }
 
@@ -696,7 +702,7 @@ class TestComponent {
             def script = loadWithTransports(brokerEnv(), events)
 
             script.checkout('git@github.com:pingcap-inc/enterprise-plugin.git', 'plugin',
-                    'release-8.5', 'build: bump Go | plugin=pr/259', 'github-bot-ssh')
+                    'release-8.5', 'build: bump Go | plugin=pr/259')
 
             assertTrue("the broker helper must be installed: ${events}", minted(events))
             def env = checkoutEnvs(events)
@@ -711,7 +717,7 @@ class TestComponent {
                     brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events)
 
             script.checkoutPRWithPreMerge('git@github.com:PingCAP-QE/tidb-test.git',
-                    'master', ['PR:2829'], 'github-sre-bot-ssh')
+                    'master', ['PR:2829'])
 
             assertTrue("the broker helper must be installed: ${events}", minted(events))
             def env = checkoutEnvs(events)
@@ -732,8 +738,8 @@ class TestComponent {
             def script = loadWithTransports(
                     brokerEnv([GIT_BROKER_REPOS: 'PingCAP-QE/tidb-test']), events)
 
-            script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git', 'master',
-                    '4b492c4e16f1a647742f2e0e2ad7033246f8df10', 'github-sre-bot-ssh')
+            script.checkoutSingle('git@github.com:PingCAP-QE/tidb-test.git',
+                    '4b492c4e16f1a647742f2e0e2ad7033246f8df10')
 
             assertTrue(checkoutEnvs(events).contains(
                 "TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*\n" +

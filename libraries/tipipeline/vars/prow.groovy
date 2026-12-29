@@ -7,34 +7,25 @@ import groovy.transform.Field
 @Field private static final String GITHUB_URL_PATTERN =
     /^(?:git@github\.com:|https:\/\/github\.com\/|ssh:\/\/git@github\.com\/)([^\/\s]+)\/([^\/\s]+?)(\.git)?$/
 
-// Keep positional callers working while Jenkinsfiles drop the credential slot.
-def checkoutRefsWithCacheLock(refs, int timeout, boolean withSubmodule) {
-    checkoutRefsWithCacheLock(refs, timeout, '', withSubmodule)
-}
-
-def checkoutRefsWithCacheLock(refs, timeout = 5, credentialsId = '', withSubmodule = false, gitBaseUrl = 'https://github.com') {
+def checkoutRefsWithCacheLock(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
     final lockResource = getCacheKey('git', refs)
     lock(lockResource) {
-        checkoutRefsWithCache(refs, timeout, credentialsId, withSubmodule, gitBaseUrl)
+        checkoutRefsWithCache(refs, timeout, withSubmodule, gitBaseUrl)
     }
 }
 
-def checkoutRefsWithCache(refs, timeout = 5, credentialsId = '', withSubmodule = false, gitBaseUrl = 'https://github.com') {
+def checkoutRefsWithCache(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
     final cacheKey = getCacheKey('git', refs)
     final restoreKeys = getRestoreKeys('git', refs)
     cache(path: "./", includes: '**/*', key: cacheKey, restoreKeys: restoreKeys) {
         retry(2) {
-            checkoutRefs(refs, credentialsId, timeout, withSubmodule, gitBaseUrl)
+            checkoutRefs(refs, timeout, withSubmodule, gitBaseUrl)
         }
     }
 }
 
-def checkoutRefs(refs, int timeout, boolean withSubmodule = false) {
-    checkoutRefs(refs, '', timeout, withSubmodule)
-}
-
-def checkoutRefs(refs, credentialsId = '', timeout = 5, withSubmodule = false, gitBaseUrl = 'https://github.com') {
-    checkoutSpec(refsToSpec(refs, credentialsId, timeout, withSubmodule, gitBaseUrl))
+def checkoutRefs(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
+    checkoutSpec(refsToSpec(refs, timeout, withSubmodule, gitBaseUrl))
 }
 
 private List gitHttpsEnv() {
@@ -103,10 +94,6 @@ def withGitAskPassFromBroker(Map cfg = [:], Closure body) {
     }
 }
 
-def checkoutPublicRefs(refs, timeout = 5, withSubmodule = false, gitBaseUrl = 'https://github.com') {
-    checkoutSpec(refsToSpec(refs, '', timeout, withSubmodule, gitBaseUrl))
-}
-
 // Whether the git base url param is a full URL or a hostname.
 def publicRemoteUrl(refs, gitBaseUrl = 'https://github.com') {
     if (gitBaseUrl?.trim()?.startsWith('http')) {
@@ -173,14 +160,13 @@ def brokerRepoSlug(String gitUrl) {
 // adapts Prow's JOB_SPEC refs; the peer-component checkouts in component.groovy
 // build the same shape, so one validated shell script serves both instead of
 // one copy per caller.
-def refsToSpec(refs, credentialsId = '', timeout = 5, withSubmodule = false, gitBaseUrl = 'https://github.com') {
+def refsToSpec(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
     return [
         org          : refs.org,
         repo         : refs.repo,
         base_ref     : refs.base_ref,
         base_sha     : refs.base_sha,
         pulls        : refs.pulls ?: [],
-        credentialsId: credentialsId?.toString()?.trim() ?: '',
         timeout      : timeout,
         submodules   : withSubmodule,
         gitBaseUrl   : gitBaseUrl ?: 'https://github.com',
@@ -190,8 +176,7 @@ def refsToSpec(refs, credentialsId = '', timeout = 5, withSubmodule = false, git
     ]
 }
 
-// Select authentication before CDN rewriting. Historical Jenkinsfiles still
-// pass a credential ID, but GitHub checkouts never load an SSH key.
+// Select authentication before CDN rewriting. Only explicit non-GitHub peers may use SSH.
 def checkoutSpec(Map spec) {
     final url = spec.url?.toString()?.trim() ?: publicRemoteUrl(spec, spec.gitBaseUrl ?: 'https://github.com')
     final slug = githubRepoSlug(url)
@@ -330,11 +315,6 @@ def splitBrokerAllowlist(def value) {
         .split(',')
         .collect { it.trim().toLowerCase() }
         .findAll { it }
-}
-
-// Compatibility entry point for older callers.
-def checkoutPrivateRefs(refs, credentialsId, timeout = 5, withSubmodule = false, gitSshHost = 'github.com') {
-    checkoutSpec(refsToSpec(refs, credentialsId, timeout, withSubmodule, gitSshHost))
 }
 
 // Record a host's SSH host keys before the checkout loads the deploy key.
