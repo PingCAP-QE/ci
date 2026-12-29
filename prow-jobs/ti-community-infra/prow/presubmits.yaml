@@ -24,24 +24,70 @@ presubmits:
         - ^release$
       spec:
         automountServiceAccountToken: false
-        serviceAccountName: prow-pusher
-        containers:
-          # pinned 2026-11-04: was :latest-master, an upstream moving tag
-          - image: us-central1-docker.pkg.dev/k8s-staging-test-infra/images/kubekins-e2e@sha256:026a3a75edd3963f325473ee22f40be8a7d3135df8baa7bdcb29c20d40197b64
-            command:
-              - runner.sh
+        volumes:
+          - name: node-tools
+            emptyDir: {}
+        # Deck normally runs Yarn in Docker. Supply the tools from a pinned
+        # Node image so its NO_DOCKER path can build the assets locally.
+        initContainers:
+          - name: node-tools
+            image: docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e # 22-bookworm-slim
+            command: [sh, -ec]
             args:
-              - make
-              - build-images
-              - REGISTRY=ticommunityinfra
-            # docker-in-docker needs privileged mode
+              - |
+                cp /usr/local/bin/node /opt/node-tools/
+                cp -R "/opt/yarn-v$YARN_VERSION" /opt/node-tools/yarn
+            volumeMounts:
+              - name: node-tools
+                mountPath: /opt/node-tools
             securityContext:
-              privileged: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+        containers:
+          - name: build
+            image: us-central1-docker.pkg.dev/k8s-staging-test-infra/images/kubekins-e2e@sha256:026a3a75edd3963f325473ee22f40be8a7d3135df8baa7bdcb29c20d40197b64
+            command: [bash, -eo, pipefail, -c]
+            args:
+              - |
+                export PATH="/opt/node-tools:/opt/node-tools/yarn/bin:$PATH"
+                # Warm the Go cache before prowimagebuilder starts parallel builds.
+                make build-tarball PROW_IMAGE=cmd/deck
+                single=$(yq -r '[.images[] | select(.arch != "all" and .dir != "cmd/deck") | .dir] | join(",")' .prow-images.yaml)
+                if [[ -n "$single" ]]; then
+                  make build-tarball PROW_IMAGE="$single"
+                fi
+                # ko tarballs cannot hold multi-platform indexes. Use the same ko
+                # binary built by make, saving each index locally without pushing.
+                export KO_DOCKER_REPO=example.invalid/prow
+                export VERSION
+                VERSION="v$(date +%Y%m%d)-$(git describe --always --dirty)"
+                yq -r '.images[] | select(.arch == "all") | .dir' .prow-images.yaml |
+                  while read -r dir; do
+                    _bin/ko build --push=false --platform=all --oci-layout-path="_bin/oci/${dir##*/}" "./$dir"
+                  done
+            env:
+              - name: NO_DOCKER
+                value: "true"
+              - name: GOMAXPROCS
+                value: "4"
+            volumeMounts:
+              - name: node-tools
+                mountPath: /opt/node-tools
+                readOnly: true
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
             resources:
               requests:
-                # This job is very CPU intensive as building prow images in
-                # parallel
                 cpu: "4"
+                memory: 16Gi
+                ephemeral-storage: 18Gi
+              limits:
+                cpu: "8"
+                memory: 16Gi
+                ephemeral-storage: 40Gi
     - name: pull-verify
       branches:
         - ^master$

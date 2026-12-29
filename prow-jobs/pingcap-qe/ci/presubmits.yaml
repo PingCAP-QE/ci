@@ -35,7 +35,7 @@ presubmits:
       labels: *labels
       decorate: true
       optional: true
-      run_if_changed: "^prow-jobs/.*\\.ya?ml$"
+      run_if_changed: '^(prow-jobs/.*\.ya?ml|\.ci/test-prow-build-images\.sh)$'
       max_concurrency: 1
       timeout: 15m
       branches:
@@ -66,6 +66,7 @@ presubmits:
                   exit 1
                 fi
                 bash .ci/verify-prow-jobs-run.sh
+                bash .ci/test-prow-build-images.sh
             resources:
               limits:
                 memory: 512Mi
