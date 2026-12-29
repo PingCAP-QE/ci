@@ -56,7 +56,9 @@ Pod IP and check that matrix Pods retain the default SA.
 
 ### TiCSE realcluster
 
-The legacy cloud-storage-engine job checks out pingcap/ticse in the
+Only `pingcap/ticse` triggers the realcluster presubmit. Keep the
+`tidbcloud/cloud-storage-engine` Jenkins job path for existing build links
+and history. The job checks out `pingcap/ticse` in the
 `checkout` container of `pod-main.yaml`. It uses the same image as `utils`
 for modern Git support. The CentOS 7 builder has Git 1.8.3.1, which lacks
 `--prune-tags` and `GIT_CONFIG_COUNT`. Keep the reader mount out of

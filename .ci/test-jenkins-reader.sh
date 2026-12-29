@@ -50,6 +50,10 @@ for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_my
 done
 
 ticse=jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen
+yq -e '(.presubmits | length) == 1 and
+  .presubmits["pingcap/ticse"][0].name == "tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen" and
+  .presubmits["pingcap/ticse"][0].labels.master == "0"' \
+  prow-jobs/tidbcloud/cloud-storage-engine/latest-presubmits-next-gen.yaml >/dev/null
 yq -e '.spec.serviceAccountName == "github-reader"' "$ticse/pod-main.yaml" >/dev/null
 grep -Fq "container('checkout')" "$ticse/Jenkinsfile"
 
