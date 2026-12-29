@@ -60,7 +60,6 @@ privileged	^jenkins/jobs/pingcap\-inc/tidb/release\-8\.5/pull_unit_test_ddlv1/po
 privileged	^jenkins/jobs/tidbcloud/cloud\-storage\-engine/dedicated/pull_integration_realcluster_test_next_gen/pod\-test\.yaml$	golang	2027-05-31	dind sidecar: docker-in-docker needs privileged to create containers and mount storage
 privileged	^prow\-jobs/pingcap/tidb\-operator/latest\-presubmits\.yaml$	dind-daemon	2027-05-31	dind sidecar: docker-in-docker needs privileged to create containers and mount storage
 privileged	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	dind-daemon	2027-05-31	dind sidecar: docker-in-docker needs privileged to create containers and mount storage
-privileged	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	<unnamed>	2027-05-31	image builder: builds container images in-cluster and needs privileged for the container runtime
 
 # --- hostPath volumes ---
 hostPath	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	cgroup	2027-05-31	kind/DinD needs the host path /sys/fs/cgroup
@@ -92,7 +91,6 @@ secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-3
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-serviceAccount	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	prow-pusher	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/tikv/client\-go/latest\-presubmits\-nextgen\.yaml$	tidbx-puller	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay	2027-05-31	Kyverno restricts this unprivileged identity to the controller-created Jenkins replay presubmit
