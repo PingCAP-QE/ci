@@ -221,11 +221,12 @@ Notes:
 
 #### Large Replay batches
 
-Up to `--max-replays` (20 by default), the runner processes every distinct job.
-Above the limit, it checks all candidate Pod templates against the reviewed
-base policy before selecting jobs. Approved production `github-reader` jobs
-are excluded. Invalid templates and other policy violations still fail the run.
-Every selected job also passes the normal Replay checks before submission.
+Automatic Replay checks every candidate against the reviewed base policy.
+It counts approved production `github-reader` jobs as skipped, even when
+all candidates use that identity. An unapproved template, another policy
+violation or a required library job using the reader still fails the run.
+Replay runs all eligible jobs up to `--max-replays` (20 by default) and
+samples larger eligible sets. Direct Replay still rejects reader jobs.
 
 Required shared-library samples take the first slots. Remaining slots go to
 one job per repository per round, preferring `latest`, then higher release

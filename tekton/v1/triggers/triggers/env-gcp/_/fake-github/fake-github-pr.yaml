@@ -148,6 +148,7 @@ spec:
   bindings:
     - ref: github-pr
     - ref: gcp-dev-build-params
+    - { name: ce-context, value: $(extensions.ce-context) }
     - { name: git-secret-ref, value: $(extensions.custom-params.git-secret-ref) }
     - { name: submodules, value: $(extensions.custom-params.submodules) }
 

@@ -84,3 +84,15 @@ receives the Broker token. The single-agent ghpr_build keeps that identity
 through the build. Separate test agents use the job-local pod.yaml without
 reader access. Check both agent specs and correlate checkout with a
 jenkins-tidb/github-reader contents-read event for PingCAP-QE/tidb-test.
+
+## TiProxy integration jobs
+
+TiProxy matrix jobs use `pingcap/tiproxy/common/checkout/pod.yaml` for
+checkout and preparation. Only `checkout` receives the reader token for
+`PingCAP-QE/tidb-test`. The `golang` container builds TiProxy and `utils`
+downloads binaries. Every matrix, including both SQLLogic groups, uses
+the job-local `pod.yaml` to run tests from the stash without the reader.
+The single-agent `pull_mysql_connector_test` keeps its own reader template.
+Keep the two reader grants in `.ci/pod-privilege-policy-allowlist.txt`
+anchored to those exact files. A directory wildcard could authorize a
+test Pod to request the same identity.
