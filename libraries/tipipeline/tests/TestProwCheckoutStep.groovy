@@ -104,7 +104,6 @@ echo "fake git: submodule update"
                 target.text = args.text
                 written[args.file] = target.absolutePath
             },
-            sshagent: { Map args, Closure body -> body() },
             withEnv: { List envs, Closure body ->
                 envScopes << envs.collect { it.toString() }
                 body()
