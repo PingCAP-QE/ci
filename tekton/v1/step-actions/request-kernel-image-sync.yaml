@@ -13,6 +13,9 @@ metadata:
 spec:
   description: Request kernel image sync to cloud regions via publisher
   params:
+    - name: tibuild-token-volume
+      type: string
+      description: Task volume projecting a service account token for the tibuild audience.
     - name: src
       description: images list
     - name: publisher-url
@@ -31,6 +34,10 @@ spec:
     - name: TARGET_STAGES
       value: "$(params.stages)"
   image: ghcr.io/pingcap-qe/cd/utils/release:v2026.7.12-4-g372cd24
+  volumeMounts:
+    - name: $(params.tibuild-token-volume)
+      mountPath: /var/run/secrets/tibuild
+      readOnly: true
   script: |
     #!/usr/bin/env bash
     set -euo pipefail
@@ -40,7 +47,7 @@ spec:
     if [[ "$base" == "http://v2-tibuild-v2.tibuild.svc/api/v2" ]]; then
       auth=(
         --location --max-redirs 0
-        --variable 'sa@/var/run/secrets/kubernetes.io/serviceaccount/token'
+        --variable 'sa@/var/run/secrets/tibuild/token'
         --expand-header 'Authorization: Bearer {{sa:trim}}'
       )
     fi

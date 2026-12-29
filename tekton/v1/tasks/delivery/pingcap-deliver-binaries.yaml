@@ -33,8 +33,20 @@ spec:
       requests:
         cpu: 50m
         memory: 128Mi
+  volumes:
+    - name: tibuild-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: tibuild
+              expirationSeconds: 3600
+              path: token
   steps:
     - name: notify-tiup-publisher
+      volumeMounts:
+        - name: tibuild-token
+          mountPath: /var/run/secrets/tibuild
+          readOnly: true
       when:
         - input: "$(params.publisher-url)"
           operator: notin
@@ -55,7 +67,7 @@ spec:
         if [[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]; then
           auth=(
             --location --max-redirs 0
-            --variable 'sa@/var/run/secrets/kubernetes.io/serviceaccount/token'
+            --variable 'sa@/var/run/secrets/tibuild/token'
             --expand-header 'Authorization: Bearer {{sa:trim}}'
           )
         fi

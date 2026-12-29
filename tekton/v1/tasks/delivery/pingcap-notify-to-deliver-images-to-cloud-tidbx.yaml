@@ -21,11 +21,21 @@ spec:
       default: "http://v2-tibuild-v2.tibuild.svc/api/v2"
   stepTemplate:
     image: ghcr.io/pingcap-qe/cd/utils/release:v2026.7.12-4-g372cd24
+  volumes:
+    - name: tibuild-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: tibuild
+              expirationSeconds: 3600
+              path: token
   steps:
     - name: request-kernel-image-sync
       ref:
         name: request-kernel-image-sync
       params:
+        - name: tibuild-token-volume
+          value: tibuild-token
         - name: src
           value: $(params.src)
         - name: publisher-url

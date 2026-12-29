@@ -55,7 +55,8 @@ type InlineScript = {
   };
 };
 
-const tokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+const tokenDir = "/var/run/secrets/tibuild";
+const tokenFile = `${tokenDir}/token`;
 const service = "http://v2-tibuild-v2.tibuild.svc";
 
 function templates(): string[] {
@@ -121,6 +122,10 @@ Deno.test("curl reads the pod token only for in-cluster TiBuild requests", () =>
     const file = `tekton/v1/${path}.yaml`;
     const { spec } = load<InlineScript>(file);
     const script = spec.script ?? spec.steps?.[0]?.script ?? "";
+    assert(
+      !script.includes("/var/run/secrets/kubernetes.io/serviceaccount"),
+      file,
+    );
     assert(script.includes(`--variable 'sa@${tokenFile}'`), file);
     assert(
       script.includes("--expand-header 'Authorization: Bearer {{sa:trim}}'"),
@@ -142,6 +147,81 @@ Deno.test("curl reads the pod token only for in-cluster TiBuild requests", () =>
         service + "/api/v2",
       );
     }
+  }
+});
+
+Deno.test("only TiBuild steps mount the rotating publisher token", () => {
+  const mount = { name: "tibuild-token", mountPath: tokenDir, readOnly: true };
+  const tasks = {
+    "delivery/pingcap-deliver-binaries": ["notify-tiup-publisher"],
+    "delivery/pingcap-deliver-images": [
+      "submit-to-publisher",
+      "wait-for-publisher",
+    ],
+    "delivery/pingcap-notify-to-deliver-images-to-cloud-tidbx": [
+      "request-kernel-image-sync",
+    ],
+    "delivery/pingcap-notify-to-update-tcms-tidbx": ["push-image-tag-records"],
+    "release/tag-and-deliver-rc2ga-on-oci-artifacts": [
+      "submit-images-to-publisher",
+      "wait-for-publisher",
+    ],
+  };
+  type Step = {
+    name: string;
+    ref?: { name: string };
+    params?: { name: string; value: string }[];
+    volumeMounts?: { name: string }[];
+  };
+  for (const [path, callers] of Object.entries(tasks)) {
+    const { spec } = load<{
+      spec: {
+        volumes: { name: string; projected?: unknown }[];
+        steps: Step[];
+        stepTemplate?: Step;
+      };
+    }>(`tekton/v1/tasks/${path}.yaml`);
+    assertEquals(spec.volumes.find((v) => v.name === mount.name), {
+      name: mount.name,
+      projected: {
+        sources: [{
+          serviceAccountToken: {
+            audience: "tibuild",
+            expirationSeconds: 3600,
+            path: "token",
+          },
+        }],
+      },
+    }, path);
+    assert(
+      !spec.stepTemplate?.volumeMounts?.some((v) => v.name === mount.name),
+    );
+    const mounted = [];
+    for (const step of spec.steps) {
+      if (step.ref && callers.includes(step.name)) {
+        // Tekton requires StepAction volume names to be parameter references.
+        const param = "tibuild-token-volume";
+        const action = load<{ spec: Step }>(
+          `tekton/v1/step-actions/${step.ref.name}.yaml`,
+        );
+        assertEquals(
+          step.params?.find((p) => p.name === param)?.value,
+          mount.name,
+        );
+        assertEquals(action.spec.volumeMounts, [{
+          ...mount,
+          name: `$(params.${param})`,
+        }]);
+        mounted.push(step.name);
+      } else {
+        const volume = step.volumeMounts?.find((v) => v.name === mount.name);
+        if (volume) {
+          assertEquals(volume, mount);
+          mounted.push(step.name);
+        }
+      }
+    }
+    assertEquals(mounted, callers, path);
   }
 });
 

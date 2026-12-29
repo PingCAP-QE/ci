@@ -25,6 +25,14 @@ spec:
     - name: publish-wait-timeout-seconds
       description: How long to wait for the publication units created for the images
       default: "3600"
+  volumes:
+    - name: tibuild-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: tibuild
+              expirationSeconds: 3600
+              path: token
   steps:
     - name: add-tags
       image: ghcr.io/pingcap-qe/cd/utils/release:v2025.12.7-4-gf33384f
@@ -90,6 +98,8 @@ spec:
       ref:
         name: submit-publish-images
       params:
+        - name: tibuild-token-volume
+          value: tibuild-token
         - name: publisher-url
           value: "$(params.publisher-url)"
         - name: src
@@ -102,6 +112,8 @@ spec:
       ref:
         name: wait-publish-units
       params:
+        - name: tibuild-token-volume
+          value: tibuild-token
         - name: publisher-url
           value: "$(params.publisher-url)"
         - name: unit-ids-file

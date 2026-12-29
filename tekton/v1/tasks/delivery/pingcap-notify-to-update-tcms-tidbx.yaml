@@ -19,8 +19,20 @@ spec:
       default: "[]"
   stepTemplate:
     image: ghcr.io/pingcap-qe/cd/utils/release:v2026.2.1-3-gb0438c3
+  volumes:
+    - name: tibuild-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: tibuild
+              expirationSeconds: 3600
+              path: token
   steps:
     - name: push-image-tag-records
+      volumeMounts:
+        - name: tibuild-token
+          mountPath: /var/run/secrets/tibuild
+          readOnly: true
       env:
         - name: PUBLISHER_BASE_URL
           value: "http://v2-tibuild-v2.tibuild.svc/api/v2" # in-cluster tibuild-v2
@@ -36,7 +48,7 @@ spec:
               --url "$api_url" \
               --location --max-redirs 0 \
               --header "Content-Type: application/json" \
-              --variable 'sa@/var/run/secrets/kubernetes.io/serviceaccount/token' \
+              --variable 'sa@/var/run/secrets/tibuild/token' \
               --expand-header 'Authorization: Bearer {{sa:trim}}' \
               --data "{\"image\": \"${image}\"}"
         }

@@ -26,6 +26,9 @@ spec:
     afterwards: empty means no delivery rule matched (a successful no-op), which
     is what `wait-publish-units` distinguishes from a submit that never ran.
   params:
+    - name: tibuild-token-volume
+      type: string
+      description: Task volume projecting a service account token for the tibuild audience.
     - name: publisher-url
       type: string
       description: Base URL of the publish API, for example http://v2-tibuild-v2.tibuild.svc
@@ -58,6 +61,10 @@ spec:
     - name: UNIT_IDS_FILE
       value: "$(params.unit-ids-file)"
   image: ghcr.io/pingcap-qe/cd/utils/release:v2026.7.12-4-g372cd24
+  volumeMounts:
+    - name: $(params.tibuild-token-volume)
+      mountPath: /var/run/secrets/tibuild
+      readOnly: true
   script: |
     #!/usr/bin/env bash
     set -euo pipefail
@@ -67,7 +74,7 @@ spec:
     if [[ "$base" == "http://v2-tibuild-v2.tibuild.svc" ]]; then
       auth=(
         --location --max-redirs 0
-        --variable 'sa@/var/run/secrets/kubernetes.io/serviceaccount/token'
+        --variable 'sa@/var/run/secrets/tibuild/token'
         --expand-header 'Authorization: Bearer {{sa:trim}}'
       )
     fi

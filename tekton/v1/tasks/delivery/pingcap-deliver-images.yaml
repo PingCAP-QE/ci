@@ -32,11 +32,21 @@ spec:
     - name: notify-webhook-url
       description: URL of the webhook for notification
       default: "http://el-notify.ee-cd.svc:8080"
+  volumes:
+    - name: tibuild-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: tibuild
+              expirationSeconds: 3600
+              path: token
   steps:
     - name: submit-to-publisher
       ref:
         name: submit-publish-images
       params:
+        - name: tibuild-token-volume
+          value: tibuild-token
         - name: publisher-url
           value: "$(params.publisher-url)"
         - name: src
@@ -49,6 +59,8 @@ spec:
       ref:
         name: wait-publish-units
       params:
+        - name: tibuild-token-volume
+          value: tibuild-token
         - name: publisher-url
           value: "$(params.publisher-url)"
         - name: unit-ids-file
