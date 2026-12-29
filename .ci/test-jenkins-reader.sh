@@ -11,7 +11,9 @@ while IFS= read -r file; do
     (($file | contains("/tiflash/") | not) or $names == ["runner"]) and
     (.spec | has("automountServiceAccountToken") | not) and
     (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
-    (($file | test("/(tidb|tidb-test|enterprise-extensions)/") | not) or $names == ["golang"]) and
+    (if $file == "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml" then $names == ["checkout"]
+     elif ($file | test("/(tidb|tidb-test|enterprise-extensions)/")) then $names == ["golang"]
+     else true end) and
     (($file | test("/(cloud-storage-engine|tiflash-scripts)/") | not) or $names == ["checkout"]) and
     ($names | length > 0 and length == (unique | length)) and
     ($names | all(. != "jnlp" and . != "utils")) and
@@ -61,6 +63,25 @@ grep -Fq "container('checkout')" "$ticse/Jenkinsfile"
 for job in pull_unit_test pull_unit_test_ddlv1; do
   yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tidb/release-8.5/$job/pod.yaml" >/dev/null
 done
+
+# TiDB PR builds run make in golang. Only checkout needs the private tidb-test reader.
+checkout=jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml
+for job in pull_integration_{common,ddl,mysql}_test; do
+  dir="jenkins/jobs/pingcap/tidb/latest/$job"
+  pipeline="$dir/Jenkinsfile"
+  grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
+  grep -Fxq "final TEST_POD_TEMPLATE_FILE = \"$dir/pod-test.yaml\"" "$pipeline"
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
+    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod-test.yaml" >/dev/null
+  agents=$(sed -n 's/.*withCiLabels(\([^,]*\),.*/\1/p' "$pipeline")
+  [[ "$agents" == $'CHECKOUT_POD_TEMPLATE_FILE\nTEST_POD_TEMPLATE_FILE' ]] ||
+    { echo "Invalid checkout/test split in $pipeline" >&2; exit 1; }
+  grep -F -A1 "container('checkout')" "$pipeline" | grep -Fq "component.checkout('git@github.com:PingCAP-QE/tidb-test.git'"
+  [[ $(grep -Fc "defaultContainer 'golang'" "$pipeline") == 2 ]]
+  [[ $(grep -Fc "container('checkout')" "$pipeline") == 1 ]]
+done
+yq -e '.spec.serviceAccountName == "github-reader" and
+  .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$checkout" >/dev/null
 
 # Merged TiDB jobs fetch tidb-test once. Every matrix uses the ordinary template.
 for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
