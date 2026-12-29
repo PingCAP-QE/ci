@@ -95,8 +95,6 @@ secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	20
 serviceAccount	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	prow-pusher	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/tikv/client\-go/latest\-presubmits\-nextgen\.yaml$	tidbx-puller	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-inc/ticdc/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
-secret	^prow\-jobs/pingcap\-inc/tiflow/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 secret	^prow\-jobs/pingcap/tiflash/latest\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay	2027-05-31	Kyverno restricts this unprivileged identity to the controller-created Jenkins replay presubmit
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	pod-yaml-reader	2027-05-31	pod-yaml presubmit resolves images with crane as a reader of exactly four Artifact Registry repositories; standing identity grant, not debt

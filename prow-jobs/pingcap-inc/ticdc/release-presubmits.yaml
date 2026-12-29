@@ -21,16 +21,10 @@ global_definitions:
     run_before_merge: true
   k8s_job: &k8s_job
     decorate: true
-    clone_uri: git@github.com:pingcap-inc/ticdc.git
+    # Use a short-lived, repository-scoped contents:read token for HTTPS checkout.
     decoration_config:
-      ssh_key_secrets:
-        - github-ssh-secret
-      ssh_host_fingerprints:
-        # TODO: add to default decoration config global
-        # Ref: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
-        - github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
-        - github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
-        - github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+      utility_images:
+        clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
 
 # struct ref: https://pkg.go.dev/sigs.k8s.io/prow/pkg/config#Presubmit
 presubmits:
@@ -81,6 +75,8 @@ presubmits:
       name: pull-unit-test
       run_before_merge: true
       spec:
+        # The broker needs the Pod's projected ServiceAccount token.
+        automountServiceAccountToken: true
         containers:
           - name: check
             image: &image ghcr.io/pingcap-qe/ci/base:v2025.12.7-3-g1c0b8cf-go1.25
@@ -100,6 +96,8 @@ presubmits:
       name: pull-build
       run_before_merge: true
       spec:
+        # The broker needs the Pod's projected ServiceAccount token.
+        automountServiceAccountToken: true
         containers:
           - name: build
             image: *image
@@ -119,6 +117,8 @@ presubmits:
       name: pull-check
       run_before_merge: true
       spec:
+        # The broker needs the Pod's projected ServiceAccount token.
+        automountServiceAccountToken: true
         containers:
           - name: check
             image: *image
