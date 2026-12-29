@@ -5,7 +5,6 @@
 
 final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-6.5/pull_br_integration_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
@@ -32,7 +31,7 @@ pipeline {
                     cache(path: "./", includes: '**/*', key: prow.getCacheKey('git', REFS), restoreKeys: prow.getRestoreKeys('git', REFS)) {
                         retry(2) {
                             script {
-                                prow.checkoutRefs(REFS, credentialsId = GIT_CREDENTIALS_ID)
+                                prow.checkoutRefs(REFS)
                             }
                         }
                     }

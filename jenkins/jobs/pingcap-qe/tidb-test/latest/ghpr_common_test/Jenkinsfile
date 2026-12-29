@@ -42,7 +42,7 @@ pipeline {
                                 component.checkoutWithMergeBase(
                                     'https://github.com/pingcap/tidb.git', 'tidb',
                                     REFS.base_ref, REFS.pulls[0].title,
-                                    trunkBranch = REFS.base_ref, timeout = 5, credentialsId = '')
+                                    REFS.base_ref)
                             }
                         }
                     }

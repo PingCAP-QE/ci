@@ -3,7 +3,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tikv"
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/tikv/tikv/latest/pull_integration_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_PD = component.computeArtifactOciTagFromPR('pd', REFS.base_ref, REFS.pulls[0].title, 'master')
@@ -36,7 +35,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, 5, GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }
@@ -66,7 +65,7 @@ pipeline {
                             cache(path: "./", includes: '**/*', key: "git/pingcap/tidb/rev-${SUPPORT_REPO_CACHE_REV}", restoreKeys: ['git/pingcap/tidb/rev-']) {
                                 retry(2) {
                                     script {
-                                        component.checkoutSupportBatch('https://github.com/pingcap/tidb.git', 'tidb', REFS.base_ref, REFS.pulls[0].title, REFS, GIT_CREDENTIALS_ID)
+                                        component.checkoutSupportBatch('https://github.com/pingcap/tidb.git', 'tidb', REFS)
                                     }
                                 }
                             }
@@ -75,7 +74,7 @@ pipeline {
                             cache(path: "./", includes: '**/*', key: "git/tikv/copr-test/rev-${SUPPORT_REPO_CACHE_REV}", restoreKeys: ['git/tikv/copr-test/rev-']) {
                                 retry(2) {
                                     script {
-                                        component.checkoutSupportBatch('https://github.com/tikv/copr-test.git', 'copr-test', REFS.base_ref, REFS.pulls[0].title, REFS, GIT_CREDENTIALS_ID)
+                                        component.checkoutSupportBatch('https://github.com/tikv/copr-test.git', 'copr-test', REFS)
                                     }
                                 }
                             }
@@ -118,7 +117,7 @@ pipeline {
                             cache(path: "./", includes: '**/*', key: "git/PingCAP-QE/tidb-test/rev-${SUPPORT_REPO_CACHE_REV}", restoreKeys: ['git/PingCAP-QE/tidb-test/rev-']) {
                                 retry(2) {
                                     script {
-                                        component.checkoutSupportBatch('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title, REFS, GIT_CREDENTIALS_ID)
+                                        component.checkoutSupportBatch('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
                                     }
                                 }
                             }

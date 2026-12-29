@@ -4,7 +4,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_integration_jdbc_test/pod.yaml"
 final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_integration_jdbc_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
@@ -31,13 +30,13 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
                 dir("tidb-test") {
                     retry(2) {
                         script {
-                            component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, "", GIT_CREDENTIALS_ID)
+                            component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, "")
                         }
                     }
                 }

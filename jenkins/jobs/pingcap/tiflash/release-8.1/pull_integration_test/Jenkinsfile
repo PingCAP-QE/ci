@@ -5,7 +5,6 @@
 
 final K8S_NAMESPACE = "jenkins-tiflash"
 final GIT_FULL_REPO_NAME = 'pingcap/tiflash'
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tiflash/release-8.1/pull_integration_test/pod-build.yaml"
 final POD_INTEGRATIONTEST_TEMPLATE_FILE = "jenkins/jobs/pingcap/tiflash/release-8.1/pull_integration_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
@@ -46,7 +45,7 @@ pipeline {
                         git config --global --add safe.directory "*"
                         git version
                         """
-                        prow.checkoutRefs(REFS, GIT_CREDENTIALS_ID, 30, true, 'https://github.com')
+                        prow.checkoutRefs(REFS, 30, true)
                         retry(2) {
                             sh "git status"
                             tiflash_commit_hash = sh(returnStdout: true, script: 'git log -1 --format="%H"').trim()

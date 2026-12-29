@@ -4,7 +4,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_integration_copr_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
@@ -30,14 +29,14 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
                 dir("tikv-copr-test") {
                     cache(path: "./", includes: '**/*', key: "git/tikv/copr-test/rev-${REFS.base_sha}", restoreKeys: ['git/tikv/copr-test/rev-']) {
                         retry(2) {
                             script {
-                                component.checkout('https://github.com/tikv/copr-test.git', 'copr-test', REFS.base_ref, "", GIT_CREDENTIALS_ID)
+                                component.checkout('https://github.com/tikv/copr-test.git', 'copr-test', REFS.base_ref, "")
                                 sh """
                                 git status
                                 git log -1
