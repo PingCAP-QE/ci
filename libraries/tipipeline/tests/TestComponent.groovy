@@ -493,13 +493,12 @@ class TestComponent {
         void shouldNotRewriteNonGithubUrlEvenWhenCdnEnabled() {
             def events = []
             def script = loadWithTransports([GIT_CDN_ENABLED: 'true'], events)
-            script.prow.checkoutPeer(url: 'git@gitlab.example.com:foo/bar.git', branch: 'master',
-                refspec: '+refs/heads/*:refs/remotes/origin/*', credentialsId: 'some-ssh-cred')
-            def env = checkoutEnvs(events)
+            def url = 'https://gitlab.example.com/foo/bar.git'
+            script.prow.checkoutPeer(url: url, branch: 'master',
+                refspec: '+refs/heads/*:refs/remotes/origin/*')
 
-            assertTrue("the given credential must be kept: ${events}",
-                events.contains('sshagent:[some-ssh-cred]'))
-            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@gitlab.example.com:foo/bar.git'))
+            assertTrue(events.contains('GIT_ASKPASS=/bin/false'))
+            assertTrue(checkoutEnvs(events).contains("TIPIPELINE_CHECKOUT_REMOTE=${url}".toString()))
         }
 
         @Test
@@ -647,7 +646,7 @@ class TestComponent {
         }
 
         @Test
-        void shouldKeepPatWhenBrokerDisabled() {
+        void shouldStayAnonymousWhenBrokerDisabled() {
             def events = []
             def script = loadWithTransports(brokerEnv([GIT_BROKER_ENABLED: 'false']), events)
 
@@ -660,18 +659,17 @@ class TestComponent {
         }
 
         @Test
-        void shouldNotMintForNonGithubRepository() {
+        void shouldIgnoreLegacyCredentialsOnNonGithubPeers() {
             def events = []
             def script = loadWithTransports(brokerEnv(), events)
 
-            script.prow.checkoutPeer(url: 'git@gitlab.example.com:pingcap-inc/enterprise-plugin.git',
-                branch: 'release-8.5', refspec: '+refs/heads/*:refs/remotes/origin/*', credentialsId: 'some-ssh-cred')
+            script.prow.checkoutPeer(url: 'https://gitlab.example.com/pingcap-inc/enterprise-plugin.git',
+                credentialsId: 'unused', branch: 'release-8.5', refspec: '+refs/heads/*:refs/remotes/origin/*')
 
             assertFalse("no broker token may be minted: ${events}", minted(events))
-            assertTrue("the given credential must stay: ${events}",
-                events.contains('sshagent:[some-ssh-cred]'))
-            assertTrue(checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=git@gitlab.example.com:pingcap-inc/enterprise-plugin.git'))
+            assertTrue(events.contains('GIT_ASKPASS=/bin/false'))
+            assertTrue(events.contains('GIT_SSH_COMMAND=false'))
+            assertFalse(events.any { it.startsWith('sshagent:') })
         }
 
         @Test

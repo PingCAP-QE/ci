@@ -408,7 +408,6 @@ class TestProw {
                 libraryResource: { String path -> '#!/bin/sh\nexit 0\n' },
                 writeFile: { Map args -> events << "write:${args.file}".toString() },
                 readFile: { Map args -> "url = git@github.com:pingcap-inc/enterprise-extensions.git\n" },
-                sshagent: { Map args, Closure body -> body() },
                 withEnv: { List envs, Closure body ->
                     events << ('env:' + envs.collect { it.toString() }.join(' '))
                     body()
@@ -487,66 +486,6 @@ class TestProw {
                 fail('expected a missing broker error')
             } catch (IllegalStateException ex) {
                 assertTrue(ex.message.contains('broker'))
-            }
-        }
-    }
-
-    static class PrivateCheckout {
-        @Test
-        void shouldSkipGithubHostKeyScanWhenCdnIsEnabled() {
-            def events = []
-            def script = loadProw(
-                env: [GIT_CDN_ENABLED: 'true'],
-                sshagent: { Map args, Closure body ->
-                    events << "sshagent:${args.credentials}".toString()
-                    body()
-                },
-                withEnv: { List environment, Closure body ->
-                    events.addAll(environment.collect { it.toString() })
-                    body()
-                },
-                sh: { Map args -> events << (args.script ?: '').toString() },
-            )
-
-            script.checkoutRefs(refs(), 7)
-
-            assertTrue(events.contains('GIT_ASKPASS=/bin/false'))
-            assertTrue(checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=https://github.com/pingcap/tidb.git'))
-            assertFalse('no host key scan on the cdn path',
-                events.any { it.contains('Seed SSH host keys') })
-        }
-
-        @Test
-        void shouldSeedGithubHostKeysFromThePublishedList() {
-            def events = []
-            def script = loadProw(
-                env: [:],
-                sshagent: { Map args, Closure body -> body() },
-                sh: { Map args -> events << (args.script ?: '').toString() },
-            )
-
-            script.seedSshHostKeys('github.com')
-
-            def seed = events.find { it.contains('api.github.com/meta') }
-            assertNotNull('host keys must come from the published list', seed)
-            assertTrue('every key is recorded for the host', seed.contains("sed 's/^/github.com /'"))
-            assertFalse('no trust-on-first-use scan', events.any { it.contains('ssh-keyscan') })
-        }
-
-        @Test
-        void shouldRefuseANonPlainHostName() {
-            def script = loadProw(
-                env: [:],
-                sshagent: { Map args, Closure body -> body() },
-                sh: { Map args -> },
-                error: { String message -> throw new IllegalStateException(message) })
-
-            try {
-                script.seedSshHostKeys('github.com; rm -rf /')
-                fail('expected the host name to be refused')
-            } catch (IllegalStateException expected) {
-                assertTrue(expected.message.contains('not a plain host name'))
             }
         }
     }
@@ -1031,7 +970,6 @@ class TestProw {
             script.checkoutPeer([url          : 'git@github.com:PingCAP-QE/tidb-test.git',
                                  fetch        : ['+refs/heads/*:refs/remotes/origin/*'],
                                  branch       : branch,
-                                 credentialsId: '',
                                  timeout      : 5])
             return checkoutEnvs(events)
         }
@@ -1075,18 +1013,12 @@ class TestProw {
         }
     }
 
-    /**
-     * The peer checkout is the one reference of a dependency repository that
-     * component.groovy checks out: through the Git plugin, or through plain git
-     * with a minted App token when the repository is brokered.
-     */
     static class PeerCheckout {
         private static Map spec(Map overrides = [:]) {
             return [
                 url          : 'git@github.com:PingCAP-QE/tidb-test.git',
                 branch       : 'release-8.5',
                 refspec      : '+refs/heads/*:refs/remotes/origin/*',
-                credentialsId: 'github-sre-bot-ssh',
                 timeout      : 7,
             ] + overrides
         }
@@ -1096,10 +1028,6 @@ class TestProw {
             def events = []
             def script = loadProw(
                 env     : [:],
-                sshagent: { Map args, Closure body ->
-                    events << "sshagent:${args.credentials}".toString()
-                    body()
-                },
                 withEnv : { List environment, Closure body ->
                     events.addAll(environment.collect { it.toString() })
                     body()
@@ -1107,7 +1035,8 @@ class TestProw {
 
             script.checkoutPeer(spec())
 
-            assertFalse(events.contains('sshagent:[github-sre-bot-ssh]'))
+            assertTrue(events.contains('GIT_SSH_COMMAND=false'))
+            assertTrue(events.contains('GIT_ASKPASS=/bin/false'))
             final env = checkoutEnvs(events)
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.com/PingCAP-QE/tidb-test.git'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*'))
@@ -1211,7 +1140,6 @@ class TestProw {
                                  fetch        : ['+refs/heads/*:refs/remotes/origin/*',
                                                  '+refs/pull/*/head:refs/remotes/origin/pr/*'],
                                  branch       : '4b492c4e16f1a647742f2e0e2ad7033246f8df10',
-                                 credentialsId: '',
                                  timeout      : 5])
 
             final env = checkoutEnvs(events)

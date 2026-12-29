@@ -1,6 +1,11 @@
 # Tencent Jenkins private checkouts
 
-Use this only in a reviewed build template that needs private GitHub dependencies.
+Shared checkouts normalize GitHub SSH URLs to HTTPS. Public repositories
+use anonymous access and private GitHub repositories use Broker credentials.
+Use an anonymous HTTPS URL for other Git hosts. Do not pass `credentialsId`
+to `prow.checkoutPeer` or rely on an SSH agent.
+
+Use the reader identity only in a reviewed build template that needs private GitHub dependencies.
 Keep separate test Pods and public jobs on their ordinary identity.
 
 ```yaml

@@ -176,13 +176,10 @@ def refsToSpec(refs, int timeout = 5, boolean withSubmodule = false, String gitB
     ]
 }
 
-// Select authentication before CDN rewriting. Only explicit non-GitHub peers may use SSH.
+// Select authentication before CDN rewriting.
 def checkoutSpec(Map spec) {
     final url = spec.url?.toString()?.trim() ?: publicRemoteUrl(spec, spec.gitBaseUrl ?: 'https://github.com')
     final slug = githubRepoSlug(url)
-    if (!slug && spec.credentialsId && spec.credentialsId != 'github-bot-ssh') {
-        return _checkoutSpecSsh(spec)
-    }
 
     // Primary refs use the controller's Git insteadOf rules. Peer URLs may
     // also come from component checkout paths that skip checkoutPeer.
@@ -197,30 +194,10 @@ def checkoutSpec(Map spec) {
     }
 }
 
-private def _checkoutSpecSsh(Map spec) {
-    def knownHost = spec.gitBaseUrl?.trim()
-    if (knownHost?.startsWith('http')) {
-        knownHost = knownHost.replaceFirst('^https?://', '')
-        knownHost = knownHost.replaceFirst('/.*$', '')
-    }
-    knownHost = knownHost?.trim() ?: 'github.com'
-    final remoteUrl = spec.url?.toString()?.trim() ?: "git@${knownHost}:${spec.org}/${spec.repo}.git"
-    sshagent(credentials: [spec.credentialsId]) {
-        if (!isGitCdnEnabled() || knownHost != 'github.com') {
-            seedSshHostKeys(knownHost)
-        }
-        _checkoutSpecImpl(spec + [remoteUrl: remoteUrl])
-    }
-}
-
 // ============================================================
 // Peer checkout (a dependency repository)
 // ============================================================
-// The peer-component checkouts in component.groovy used to build the GitSCM map
-// three times and the brokered plain-git script a fourth time. They describe
-// what they need as a spec now:
-//   url, branch, refspec (or fetch), credentialsId, timeout
-// and the same renderer as the JOB_SPEC path checks it out.
+// Check out a dependency by URL, branch and refspec (or fetch list).
 def checkoutPeer(Map spec) {
     final gitUrl = spec.url?.toString()?.trim()
     if (!gitUrl) {
@@ -249,16 +226,12 @@ def checkoutPeer(Map spec) {
         fetch        : refspecs,
         checkout     : branch,
         localBranch  : localBranch,
-        credentialsId: spec.credentialsId ?: '',
         timeout      : spec.timeout,
     ])
     return checkoutSpec(peer)
 }
 
-// Normalise a peer checkout into the spec the checkout renderer understands.
-// `url` may be any transport; org/repo are derived from it when it names a
-// GitHub repository, and left empty otherwise (the credential authorises the
-// fetch, and the caller already supplied the url).
+// Only GitHub peers have an org/repo for Broker routing.
 def peerSpec(Map cfg) {
     final url = cfg.url?.toString()?.trim()
     if (!url) {
@@ -270,8 +243,6 @@ def peerSpec(Map cfg) {
         org          : parts.size() > 1 ? parts[0] : '',
         repo         : parts.size() > 1 ? parts[1] : '',
         url          : url,
-        gitBaseUrl   : cfg.gitBaseUrl ?: 'https://github.com',
-        credentialsId: cfg.credentialsId?.toString()?.trim() ?: '',
         timeout      : cfg.timeout ?: 5,
         fetch        : cfg.fetch ?: ['+refs/heads/*:refs/remotes/origin/*'],
         checkout     : cfg.checkout,
@@ -315,37 +286,6 @@ def splitBrokerAllowlist(def value) {
         .split(',')
         .collect { it.trim().toLowerCase() }
         .findAll { it }
-}
-
-// Record a host's SSH host keys before the checkout loads the deploy key.
-//
-// `ssh-keyscan` answers from the network: the first answer is trusted without
-// any proof, so a party on the path can supply its own key and then read
-// everything the agent signs with the bot's key. GitHub publishes its host keys
-// over TLS at https://api.github.com/meta; fetch them from there instead and
-// let ssh require a match.
-def seedSshHostKeys(String host) {
-    final safeHost = host?.trim() ?: ''
-    if (!(safeHost ==~ /^[A-Za-z0-9.-]+$/)) {
-        error("refusing to seed SSH host keys for '${host}': not a plain host name")
-    }
-    sh label: "Seed SSH host keys for ${safeHost}", script: """#!/usr/bin/env bash
-        set -eu
-        mkdir -p ~/.ssh && chmod 0700 ~/.ssh
-        keys="\$(mktemp)"
-        curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 5 --max-time 30 \
-            https://api.github.com/meta \
-            | tr ',' '\\n' \
-            | grep -oE '"(ssh-[a-z0-9]|ecdsa-sha2)[^"]*"' \
-            | tr -d '"' \
-            | sed 's/^/${safeHost} /' > "\${keys}"
-        if [ ! -s "\${keys}" ]; then
-            echo "ERROR: could not read GitHub's published SSH host keys for ${safeHost}" >&2
-            exit 1
-        fi
-        cat "\${keys}" >> ~/.ssh/known_hosts
-        rm -f "\${keys}"
-    """
 }
 
 // Every job in this repository lives in `<org>/<repo>/<job>` (a `latest` alias)
@@ -405,9 +345,7 @@ def _checkoutSpecImpl(Map spec) {
     if (!remoteUrl) {
         error('refusing to check out: the checkout spec carries no remote url')
     }
-    // A peer spec whose url does not name a GitHub repository carries no
-    // org/repo; it is authorised by its credential instead, so only validate
-    // what is present.
+    // Non-GitHub peer URLs have no org/repo fields.
     final org = spec.org?.toString()?.trim()
     if (org && !(org ==~ namePattern)) {
         error("refusing to check out: org '${spec.org}' is not a plain GitHub organization name")
