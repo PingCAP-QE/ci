@@ -93,3 +93,6 @@ checkout and preparation. Only `checkout` receives the reader token for
 downloads binaries. Every matrix, including both SQLLogic groups, uses
 the job-local `pod.yaml` to run tests from the stash without the reader.
 The single-agent `pull_mysql_connector_test` keeps its own reader template.
+Keep the two reader grants in `.ci/pod-privilege-policy-allowlist.txt`
+anchored to those exact files. A directory wildcard could authorize a
+test Pod to request the same identity.
