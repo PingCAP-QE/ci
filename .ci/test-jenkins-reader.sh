@@ -100,6 +100,14 @@ grep -F -A1 "container('checkout')" "$connector/Jenkinsfile" | grep -Fq "compone
 # TiProxy matrix jobs build Go on the main agent and run each test on its own ordinary Pod.
 tiproxy=jenkins/jobs/pingcap/tiproxy
 checkout="$tiproxy/common/checkout/pod.yaml"
+# Only the two exact TiProxy checkout paths may receive a reader grant.
+diff -u <(awk -F '\t' -v shared="$checkout" -v single="$connector/pod.yaml" '
+  $1 == "serviceAccount" && $3 == "github-reader" &&
+    (shared ~ $2 || single ~ $2 || $2 ~ /tiproxy/) { print $2 }
+' .ci/pod-privilege-policy-allowlist.txt | LC_ALL=C sort) - <<'EOF'
+^jenkins/jobs/pingcap/tiproxy/common/checkout/pod\.yaml$
+^jenkins/jobs/pingcap/tiproxy/latest/pull_mysql_connector_test/pod\.yaml$
+EOF
 for pipeline in "$tiproxy"/latest/*/Jenkinsfile; do
   grep -Eq 'matrix *\{' "$pipeline" || continue
   grep -Fq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
