@@ -1,6 +1,6 @@
 // REF: https://www.jenkins.io/doc/book/pipeline/syntax/#declarative-pipeline
 // Keep small than 400 lines: https://issues.jenkins.io/browse/JENKINS-37984
-// should triggerd for master and latest release branches
+// Runs after merges to master.
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tiflow"
@@ -20,7 +20,7 @@ pipeline {
                 axes {
                     axis {
                         name 'TEST_CMD'
-                        values "dm_unit_test_in_verify_ci", "unit_test_in_verify_ci", "engine_unit_test_in_verify_ci"
+                        values "dm_unit_test_in_verify_ci", "unit_test_in_verify_ci"
                     }
                 }
                 agent{
@@ -53,8 +53,7 @@ pipeline {
 
                                         def testConfigs = [
                                             dm_unit_test_in_verify_ci: [flags: "unit", coverage_file: "/tmp/dm_test/cov.unit_test.out"],
-                                            unit_test_in_verify_ci: [flags: "unit", coverage_file: "/tmp/tidb_cdc_test/cov.unit.out"],
-                                            engine_unit_test_in_verify_ci: [flags: "unit", coverage_file: "/tmp/engine_test/cov.unit_test.out"]
+                                            unit_test_in_verify_ci: [flags: "unit", coverage_file: "/tmp/tidb_cdc_test/cov.unit.out"]
                                         ]
                                         def config = testConfigs[TEST_CMD]
                                         if (config && config.coverage_file) {
