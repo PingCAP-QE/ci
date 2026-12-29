@@ -20,6 +20,11 @@ while IFS= read -r file; do
 done
 
 private=jenkins/jobs/pingcap-inc
+for pod in "$private"/{ticdc,tiflow}/*/*/pod-build.yaml; do
+  grep -Eq '^[[:space:]]*disabled\(true\)' "${pod%/*}/dsl.groovy"
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
+    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$pod" >/dev/null
+done
 for dir in "$private"/tidb/release-8.5/pull_{br_integration_test,check,check2,integration_e2e_test,mysql_test,unit_test_ddlv1} \
            "$private/enterprise-extensions/latest/pr_verify" "$private"/tiflash-scripts/latest/pull_{regression,schrodinger}_test; do
   yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null

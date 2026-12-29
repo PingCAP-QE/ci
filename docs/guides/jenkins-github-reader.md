@@ -38,6 +38,10 @@ Coordinate changes with the
 In pingcap-inc, TiDB release-8.5 and enterprise-extensions use `golang`.
 The BR, check2 and MySQL matrices unstash into ordinary `pod-test.yaml`
 agents. Keep their images in sync with the corresponding main templates.
+The archived `pingcap-inc/ticdc` and `pingcap-inc/tiflow` jobs stay disabled
+to preserve build history. Their build Pods have no reader grant. This
+does not affect public TiCDC or TiFlow jobs.
+
 Both tiflash-scripts jobs run in jenkins-tiflow. Use the UID 1000
 `checkout` container for Git, leaving the CentOS runner and inbound
 agent without a reader mount. Verify read issuance for the private main
