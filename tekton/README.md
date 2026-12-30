@@ -67,17 +67,22 @@ a working publisher.
 
 ### Manual GA release on GCP
 
+#### Prerequisites
+
 Wait for the ee-ops admission policies and the GA pipeline and tasks to sync.
 The release operator needs permission to create PipelineRuns and update the
 `pingcap-release-ga` Pipeline in `ee-cd`. Use the GCP context. Set `VERSION`
 and `RC_VERSION` to the target and source tags. Set `GITHUB_SECRET` and
 `S3_SECRET` to the existing Secret names for the GitHub token and S3 credentials.
 
+#### Preview and validate
+
 Generate and validate a run in Bash. The tagger and offline package tasks
 write to the registry. Only the two delivery tasks can publish to TiBuild.
 Keep the default service account for the remaining tasks.
 
 ```bash
+kubectl auth can-i create pipelineruns.tekton.dev -n ee-cd
 kubectl auth can-i update pipelines.tekton.dev/pingcap-release-ga -n ee-cd
 accounts=(--task-serviceaccount ga-tag-oci-artifacts=oci-writer
           --task-serviceaccount deliver-binaries=tibuild-publisher
@@ -94,6 +99,8 @@ tkn -n ee-cd pipeline start pingcap-release-ga --use-param-defaults \
   --pipeline-timeout 6h "${accounts[@]}" --dry-run -o yaml > ga.yaml
 kubectl create --dry-run=server -f ga.yaml
 ```
+
+#### Launch once
 
 Review the generated file. To launch the approved release, run
 `kubectl create -f ga.yaml` once, or run the same `tkn` command without

@@ -50,6 +50,6 @@ spec:
         jq -cej '.packages | select(type == "array" and length > 0)' \
           /workspace/results.json > "$(results.packages.path)"
         jq -cej '.images | select(type == "array" and length > 0) |
-          map(if test("^.+:[^:]+$") then capture("^(?<repo>.+):(?<tag>[^:]+)$")
-              else error("invalid image reference") end)' \
+          map(capture("^(?<repo>[a-zA-Z0-9._:/-]+):(?<tag>[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$")
+              // error("invalid image reference"))' \
           /workspace/results.json > "$(results.images.path)"

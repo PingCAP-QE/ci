@@ -83,7 +83,7 @@ spec:
         elif [ "${SRC_TYPE}" = "oci-urls" ]; then
           # Validate the complete batch before submitting the first package.
           jq -er 'if type == "array" and length > 0 and
-                      all(.[]; type == "string" and test("^[^[:space:]]+:[^[:space:]]+$"))
+                      all(.[]; type == "string" and test("^[^[:space:]]+/[^[:space:]:]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))
                   then .[] else error("invalid package references") end' \
             <<<"$oci_src" > /workspace/packages.txt
           while IFS= read -r ref; do

@@ -213,3 +213,44 @@ Deno.test("GA separates tagging from TiBuild and gates release on both deliverie
     assertEquals(task(next).runAfter, ["deliver-images"]);
   }
 });
+
+Deno.test("GA validates the entire package batch and stops on delivery errors", () => {
+  const { spec } = load<{ spec: { steps: { script: string }[] } }>(
+    "tekton/v1/tasks/delivery/pingcap-deliver-binaries.yaml",
+  );
+  const dir = Deno.makeTempDirSync();
+  try {
+    const first = "registry:5000/product/pkg:v1_linux_amd64";
+    const second = "registry:5000/product/pkg:v1_linux_arm64";
+    const run = (refs: string[], fail = false) => {
+      Deno.writeTextFileSync(dir + "/calls", "");
+      // Record each JSON body instead of contacting a publisher.
+      const script = `curl() {
+        while [[ "$1" != -d ]]; do shift; done
+        jq -er '.artifact_url' "\${2#@}" >> calls
+        return ${fail ? 22 : 0}
+      }
+      ` + spec.steps[0].script.replaceAll("/workspace/", "./");
+      Deno.writeTextFileSync(dir + "/deliver", script);
+      const result = new Deno.Command("sh", {
+        args: ["-c", "bash deliver"],
+        cwd: dir,
+        env: {
+          SRC_TYPE: "oci-urls",
+          SRC: JSON.stringify(refs),
+          PUBLISHER_URL: service,
+        },
+      }).outputSync();
+      return [result.success, Deno.readTextFileSync(dir + "/calls").trim()];
+    };
+    assertEquals(run([first, second]), [true, first + "\n" + second]);
+    assertEquals(run([]), [false, ""]);
+    assertEquals(run([first, "registry:5000/product/missing-tag"]), [
+      false,
+      "",
+    ]);
+    assertEquals(run([first, second], true), [false, first]);
+  } finally {
+    Deno.removeSync(dir, { recursive: true });
+  }
+});
