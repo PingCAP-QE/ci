@@ -23,6 +23,8 @@ spec:
     - name: publisher-url
       type: string
       description: TiBuild base URL for TiUP and image delivery.
+      default: http://v2-tibuild-v2.tibuild.svc
+      enum: ["http://v2-tibuild-v2.tibuild.svc", "http://v2-tibuild-v2.tibuild.svc/"]
   workspaces:
     - name: s3-secrets
     - name: github
@@ -36,12 +38,26 @@ spec:
           value: $(params.version)
         - name: registry
           value: $(params.oci-registry)
-        - name: publisher-url
-          value: $(params.publisher-url)
       taskRef:
-        name: tag-and-deliver-rc2ga-on-oci-artifacts
+        name: tag-rc2ga-on-oci-artifacts
+    - name: deliver-binaries
+      taskRef: { name: pingcap-deliver-binaries }
+      params:
+        - { name: src, value: "$(tasks.ga-tag-oci-artifacts.results.packages)" }
+        - { name: src-type, value: oci-urls }
+        - { name: publisher-url, value: "$(params.publisher-url)" }
+        - { name: notify-webhook-url, value: "" }
+    - name: deliver-images
+      runAfter: [deliver-binaries]
+      taskRef: { name: pingcap-deliver-images }
+      params:
+        - { name: src, value: "$(tasks.ga-tag-oci-artifacts.results.images)" }
+        - { name: src-type, value: images-info }
+        - { name: publisher-url, value: "$(params.publisher-url)" }
+        - { name: publish-wait-timeout-seconds, value: "3600" }
+        - { name: notify-webhook-url, value: "" }
     - name: create-releases
-      runAfter: [ga-tag-oci-artifacts]
+      runAfter: [deliver-images]
       taskRef:
         name: pingcap-create-github-releases
       params:
@@ -49,7 +65,7 @@ spec:
       workspaces:
         - { name: github, workspace: github }
     - name: wait-delivery-tiup
-      runAfter: [ga-tag-oci-artifacts]
+      runAfter: [deliver-images]
       timeout: 2h0s
       params:
         - { name: version, value: $(params.version) }
@@ -58,8 +74,7 @@ spec:
       taskRef:
         name: wait-delivery-tiup
     - name: wait-delivery-images
-      runAfter:
-        - ga-tag-oci-artifacts
+      runAfter: [deliver-images]
       timeout: 1h0s
       params:
         - { name: version, value: $(params.version) }
@@ -214,7 +229,7 @@ spec:
         - { name: arch, value: arm64 }
     # - name: upload-plugin-tarballs
     #   runAfter:
-    #     - ga-tag-oci-artifacts
+    #     - deliver-images
     #   taskRef:
     #     name: pingcap-upload-enterprise-plugins
     #   workspaces:

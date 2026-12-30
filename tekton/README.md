@@ -50,8 +50,8 @@ Trigger bindings extract and transform event data into pipeline parameters.
 - **Branch Creation**: Handles new branch setup
 
 ### Image Delivery
-Both `pingcap-deliver-images` and `tag-and-deliver-rc2ga-on-oci-artifacts`
-submit image references to TiBuild via `POST /api/v2/publish/images` and poll
+Build and GA pipelines use `pingcap-deliver-images` to submit references
+to TiBuild via `POST /api/v2/publish/images` and poll
 `GET /api/v2/publish/units/{id}` until every destination reaches a terminal
 state. A `partial` or `failed` unit fails the TaskRun. The optional success
 event from `pingcap-deliver-images` includes the image list and unit summaries.
@@ -64,6 +64,42 @@ Darwin builds produce binaries only.
 An empty or `"false"` URL skips delivery in build pipelines. Current DevBuild,
 hotfix candidate and private GSA builds use an empty URL. GA releases require
 a working publisher.
+
+### Manual GA release on GCP
+
+Wait for the ee-ops admission policies and the GA pipeline and tasks to sync.
+The release operator needs permission to create PipelineRuns and update the
+`pingcap-release-ga` Pipeline in `ee-cd`. Use the GCP context. Set `VERSION`
+and `RC_VERSION` to the target and source tags. Set `GITHUB_SECRET` and
+`S3_SECRET` to the existing Secret names for the GitHub token and S3 credentials.
+
+Generate and validate a run in Bash. The tagger and offline package tasks
+write to the registry. Only the two delivery tasks can publish to TiBuild.
+Keep the default service account for the remaining tasks.
+
+```bash
+kubectl auth can-i update pipelines.tekton.dev/pingcap-release-ga -n ee-cd
+accounts=(--task-serviceaccount ga-tag-oci-artifacts=oci-writer
+          --task-serviceaccount deliver-binaries=tibuild-publisher
+          --task-serviceaccount deliver-images=tibuild-publisher)
+for arch in amd64 arm64; do
+  for edition in community enterprise dm; do
+    accounts+=(--task-serviceaccount "compose-offline-pkgs-$arch-$edition=oci-writer")
+  done
+done
+tkn -n ee-cd pipeline start pingcap-release-ga --use-param-defaults \
+  -p version="$VERSION" -p rc-version="$RC_VERSION" \
+  -p publisher-url=http://v2-tibuild-v2.tibuild.svc \
+  -w name=github,secret="$GITHUB_SECRET" -w name=s3-secrets,secret="$S3_SECRET" \
+  --pipeline-timeout 6h "${accounts[@]}" --dry-run -o yaml > ga.yaml
+kubectl create --dry-run=server -f ga.yaml
+```
+
+Review the generated file. To launch the approved release, run
+`kubectl create -f ga.yaml` once, or run the same `tkn` command without
+`--dry-run -o yaml > ga.yaml`. Do not use a pipeline-wide service account.
+GA delivers TiUP packages before images, then starts the GitHub release
+and delivery checks. It does not emit build notifications.
 
 ### Build Profiles
 - `release` - Standard release build, now always for community release build.

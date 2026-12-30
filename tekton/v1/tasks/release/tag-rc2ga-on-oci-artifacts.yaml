@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://github.com/redhat-developer/vscode-tekton/raw/refs/heads/main/scheme/tekton.dev/v1_Task.json
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: tag-rc2ga-on-oci-artifacts
+spec:
+  description: Tag release artifacts and pass their references to the delivery Tasks.
+  params:
+    - name: rc-version
+      description: >
+        the rc tag of artifacts repos, example: v1.1.1-pre
+    - name: ga-version
+      description: >
+        the GA publish tag of artifacts repos, example: v1.1.1
+    - name: registry
+      default: us-docker.pkg.dev/pingcap-testing-account/hub
+    - name: force
+      default: "false"
+      description: force to create tag whether it existed or not.
+  results:
+    - name: packages
+      description: JSON array of fully qualified TiUP package references.
+    - name: images
+      description: JSON image manifest for pingcap-deliver-images.
+  steps:
+    - name: add-tags
+      image: ghcr.io/pingcap-qe/cd/utils/release:v2025.12.7-4-gf33384f
+      args:
+        - "$(params.rc-version)"
+        - "$(params.ga-version)"
+        - "$(params.registry)"
+        - "$(params.force)"
+      script: |
+        #! /usr/bin/env bash
+        set -euo pipefail
+
+        rc_ver="$1"
+        ga_ver="$2"
+        registry="$3"
+        force="$4"
+
+        wget -c --tries=3 https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/artifacts/tag-rc2ga-on-repos.sh
+        chmod +x tag-rc2ga-on-repos.sh
+
+        ./tag-rc2ga-on-repos.sh "$rc_ver" "$ga_ver" "$registry" "$force" /workspace/results.yaml
+
+        # The tagger and delivery run in separate Pods. Keep each compact
+        # result within the cluster's 10 KiB sidecar-logs limit.
+        yq -o=json '.' /workspace/results.yaml > /workspace/results.json
+        jq -cej '.packages | select(type == "array" and length > 0)' \
+          /workspace/results.json > "$(results.packages.path)"
+        jq -cej '.images | select(type == "array" and length > 0) |
+          map(if test("^.+:[^:]+$") then capture("^(?<repo>.+):(?<tag>[^:]+)$")
+              else error("invalid image reference") end)' \
+          /workspace/results.json > "$(results.images.path)"
