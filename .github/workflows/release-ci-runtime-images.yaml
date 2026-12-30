@@ -20,9 +20,10 @@ permissions:
 
 jobs:
   detect-changes:
-    name: Detect file changes
+    # Every package writer depends on this read-only job, including on dispatch.
+    name: Verify publishing branch and detect changes
     runs-on: ubuntu-24.04
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.ref_protected
     outputs:
       base-jenkins: ${{ steps.filter.outputs.base-jenkins }}
       jenkins-special: ${{ steps.filter.outputs.jenkins-special }}
@@ -32,12 +33,17 @@ jobs:
       prow-clonerefs-broker: ${{ steps.filter.outputs.prow-clonerefs-broker }}
       skaffold: ${{ steps.filter.outputs.skaffold }}
     steps:
+      # Actions expression string comparisons ignore case.
+      - name: Require the exact main ref
+        run: test "$GITHUB_REF" = refs/heads/main
       - name: Checkout sources
+        if: github.event_name == 'push'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
       - uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d
         id: filter
+        if: github.event_name == 'push'
         with:
           filters: |
             base-jenkins:
@@ -62,7 +68,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() &&
+      success() &&
       (github.event_name == 'workflow_dispatch' ||
        needs.detect-changes.outputs.base-jenkins == 'true' ||
        needs.detect-changes.outputs.skaffold == 'true')
@@ -129,7 +135,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() &&
+      success() &&
       (github.event_name == 'workflow_dispatch' ||
        needs.detect-changes.outputs.jenkins-special == 'true' ||
        needs.detect-changes.outputs.skaffold == 'true')
@@ -182,7 +188,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() &&
+      success() &&
       (github.event_name == 'workflow_dispatch' ||
        needs.detect-changes.outputs.tici == 'true' ||
        needs.detect-changes.outputs.skaffold == 'true')
@@ -235,7 +241,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() &&
+      success() &&
       (github.event_name == 'workflow_dispatch' ||
        needs.detect-changes.outputs.tidb-operator == 'true' ||
        needs.detect-changes.outputs.skaffold == 'true')
@@ -286,7 +292,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() &&
+      success() &&
       (github.event_name == 'schedule' ||
        github.event_name == 'workflow_dispatch' ||
        needs.detect-changes.outputs.actions-runner == 'true' ||
@@ -412,7 +418,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [detect-changes]
     if: |
-      always() &&
+      success() &&
       (github.event_name == 'workflow_dispatch' ||
        needs.detect-changes.outputs.prow-clonerefs-broker == 'true' ||
        needs.detect-changes.outputs.skaffold == 'true')

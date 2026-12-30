@@ -8,6 +8,7 @@
 # <subject> is the container name (a volume name for hostPath, <pod> for a
 # Pod-level securityContext), the Secret name for `secret`, the
 # ServiceAccount name for `serviceAccount`, or * for any subject.
+# All five fields are required. Use a valid YYYY-MM-DD review date (UTC).
 # Entries whose review date has passed stop exempting: renewing one means
 # "go and check this Pod still needs it", removing one means the privilege
 # is gone.
