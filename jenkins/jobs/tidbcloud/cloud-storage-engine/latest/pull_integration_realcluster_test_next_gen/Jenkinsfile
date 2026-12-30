@@ -106,10 +106,8 @@ pipeline {
                             """
                         }
                     }
-                    // Apply compatibility hotfixes before writing ws cache so matrix pods restore cleaned files.
-                    // - strip legacy bazel deps URLs
-                    // - disable remote bazel cache read/write for this job
-                    script { bazel.prepareWorkspace(remoteCache: [mode: 'disable']) }
+                    // Keep remote downloads but rerun tests against the CSE binaries built outside Bazel.
+                    script { bazel.prepareWorkspace(remoteCache: [mode: 'download-only']) }
                     // Back up the prepared workspace for the matrix test pods (S3-backed stash).
                     sh """
                         touch rev-${REFS.pulls[0].sha}
