@@ -23,7 +23,7 @@
 import { parseArgs } from "jsr:@std/cli/parse-args";
 import { parse as parseYaml } from "jsr:@std/yaml";
 import type { ConnectionOptions } from "npm:mysql2/promise";
-import { convertDsnToClientConfig } from "../utils/db.ts";
+import { convertDsnToClientConfig, verifiedMysqlTls } from "../utils/db.ts";
 
 import { CliConfig, OwnerEntry, SmtpConfig, TimeWindow } from "./types.ts";
 
@@ -285,7 +285,7 @@ Examples:
     if (cli.dbUrl) {
       const parsed = convertDsnToClientConfig(cli.dbUrl);
       if (!parsed) throw new Error(`Invalid --db-url: ${cli.dbUrl}`);
-      parsed.ssl = { rejectUnauthorized: true };
+      parsed.ssl = verifiedMysqlTls();
       return parsed;
     }
     const host = cli.dbHost ?? "";
@@ -304,7 +304,7 @@ Examples:
       user,
       password,
       database,
-      ssl: { rejectUnauthorized: true },
+      ssl: verifiedMysqlTls(),
     };
   }
 

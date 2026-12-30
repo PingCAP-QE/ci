@@ -358,6 +358,11 @@ Deno.test("Linux builds require the broker helper", () => {
     "tekton/v1/tasks/pingcap-build-binaries-linux.yaml",
   );
   const build = task.spec.steps.find((step) => step.name === "build")!;
+  assertEquals(
+    stepEnv(build, {}).GIT_SSH_COMMAND,
+    "ssh -o StrictHostKeyChecking=yes",
+    "SSH dependencies must use trusted host keys",
+  );
   const script = build.script.split(
     'script="/workspace/build-package-artifacts.sh"',
   )[0];

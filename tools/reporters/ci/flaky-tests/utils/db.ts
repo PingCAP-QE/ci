@@ -1,5 +1,10 @@
 import type { ConnectionOptions } from "npm:mysql2/promise";
 
+// mysql2 controls certificate chain and hostname checks separately.
+export function verifiedMysqlTls() {
+  return { rejectUnauthorized: true, verifyIdentity: true };
+}
+
 function convertDsnToClientConfig(dsn: string): ConnectionOptions {
   try {
     const url = new URL(dsn);
@@ -14,23 +19,12 @@ function convertDsnToClientConfig(dsn: string): ConnectionOptions {
       database: url.pathname.substring(1),
     };
 
-    // Encrypt the connection by default: the DSN carries a database password
-    // and the reporter talks to MySQL across the network. `?ssl=verify` also
-    // validates the server certificate; `?ssl=false` (or `ssl=disabled`) keeps
-    // the plaintext behaviour for a local MySQL that has TLS turned off.
+    // Only explicit opt-outs for local MySQL disable TLS. An absent or
+    // unrecognized mode must never weaken server authentication.
     const sslMode = (url.searchParams.get("ssl") ??
       url.searchParams.get("ssl-mode") ?? "").toLowerCase();
-    if (sslMode === "false" || sslMode === "disabled") {
-      // explicitly off
-    } else if (
-      sslMode === "verify" || sslMode === "verify-full" ||
-      sslMode === "verify-ca"
-    ) {
-      config.ssl = { rejectUnauthorized: true };
-    } else {
-      // Encrypt, but tolerate the self-signed certificate an in-cluster MySQL
-      // commonly serves; `ssl=verify` is the stronger option.
-      config.ssl = { rejectUnauthorized: false };
+    if (sslMode !== "false" && sslMode !== "disabled") {
+      config.ssl = verifiedMysqlTls();
     }
     if (!config.host || !config.port || !config.user || !config.database) {
       throw new Error(
