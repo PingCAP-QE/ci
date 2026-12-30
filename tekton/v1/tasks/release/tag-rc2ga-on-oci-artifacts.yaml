@@ -39,7 +39,17 @@ spec:
         registry="$3"
         force="$4"
 
-        wget -c --tries=3 https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/artifacts/tag-rc2ga-on-repos.sh
+        # Validate before the first registry write. The pinned script also
+        # passes the references to ORAS as unquoted arguments.
+        tag_pattern='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+        if [[ ! "$rc_ver" =~ $tag_pattern || ! "$ga_ver" =~ $tag_pattern ||
+              ! "$registry" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]*$ ]]; then
+          echo "Invalid release tag or OCI registry" >&2
+          exit 1
+        fi
+
+        wget --tries=3 https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@10bcc6134c6540cb7996f7313c96d0a6eadc2683/scripts/artifacts/tag-rc2ga-on-repos.sh
+        echo '9516c881003f840292b7680f73d67284f906dd30a88e4fadd70ce6f502bf3b17  tag-rc2ga-on-repos.sh' | sha256sum -c -
         chmod +x tag-rc2ga-on-repos.sh
 
         ./tag-rc2ga-on-repos.sh "$rc_ver" "$ga_ver" "$registry" "$force" /workspace/results.yaml
