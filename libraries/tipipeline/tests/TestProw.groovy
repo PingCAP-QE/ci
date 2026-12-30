@@ -84,47 +84,66 @@ class TestProw {
         }
 
         @Test
-        void shouldBuildPullRequestCacheKeys() {
-            def pullRefs = refs()
-
-            assertEquals(
-                'git/pingcap/tidb/pr-main-abcdef1-1234567',
-                script.getCacheKey('git', pullRefs))
-            assertEquals([
-                'git/pingcap/tidb/branch-main-',
-            ], script.getRestoreKeys('git', pullRefs))
+        void shouldOnlyReuseTheExactPullRequestWorkspace() {
+            final peer = 'tikv/pd'
+            final key = script.getCacheKey('git', refs(), peer)
+            assertEquals('git-v2/pingcap/tidb/latest/pull_unit_test/peer/tikv/pd/main/pr-abcdef1234567890/123-1234567890abcdef/workspace', key)
+            assertEquals([], script.getRestoreKeys('git', refs(), peer))
+            assertEquals([], script.getRestoreKeys('git', refs()))
+            assertEquals(key, script.getCacheKey('git', refs() + [pulls: [refs().pulls[0] + [title: 'pd=pr/12']]], peer))
+            final cases = [
+                'primary': script.getCacheKey('git', refs()),
+                'peer': script.getCacheKey('git', refs(), 'another/pd'),
+                'same head, other PR': script.getCacheKey('git', refs() + [pulls: [[number: 124, sha: refs().pulls[0].sha]]], peer),
+                'same short SHA': script.getCacheKey('git', refs() + [pulls: [[number: 123, sha: '1234567abc']]], peer),
+                'batch': script.getCacheKey('git', refs() + [pulls: refs().pulls + [[number: 125, sha: '9876543']]], peer),
+                'other branch': script.getCacheKey('git', refs() + [base_ref: 'next'], peer),
+                'other base': script.getCacheKey('git', refs() + [base_sha: 'abcdef133'], peer),
+                'branch build': script.getCacheKey('git', refs() + [pulls: []], peer),
+                'other job': loadProw(env: [JOB_NAME: 'pingcap/tidb/pull_check']).getCacheKey('git', refs(), peer),
+                'other caller': loadProw(env: [JOB_NAME: 'tikv/tidb/latest/pull_unit_test'])
+                    .getCacheKey('git', refs() + [org: 'tikv'], peer),
+                'legacy': 'git/tikv/pd/rev-1234567890abcdef',
+            ]
+            cases.each { name, other ->
+                assertNotEquals(name, key, other)
+                assertFalse(name, other.startsWith(key))
+            }
         }
 
         @Test
-        void shouldBuildBranchCacheKeysWithoutPullRequests() {
-            def branchRefs = refs() + [pulls: []]
-
-            assertEquals(
-                'git/pingcap/tidb/branch-main-abcdef1',
-                script.getCacheKey('git', branchRefs))
-            assertEquals(
-                ['git/pingcap/tidb/branch-main-'],
-                script.getRestoreKeys('git', branchRefs))
+        void shouldOnlySeedBranchBuildsOfTheSameJobAndBranch() {
+            def branch = refs() + [pulls: []]
+            final prefix = script.getRestoreKeys('git', branch, 'tikv/pd')[0]
+            assertTrue(script.getCacheKey('git', branch, 'tikv/pd').startsWith(prefix))
+            assertFalse(script.getCacheKey('git', refs(), 'tikv/pd').startsWith(prefix))
+            assertFalse(script.getCacheKey('git', branch).startsWith(prefix))
+            ['main-next', 'main/branch-next'].each { name ->
+                assertFalse(script.getCacheKey('git', branch + [base_ref: name], 'tikv/pd').startsWith(prefix))
+            }
         }
 
         @Test
-        void shouldOnlyRestorePullRequestCachesFromBranchBuilds() {
-            def pullRefs = refs()
-            def restoreKeys = script.getRestoreKeys('git', pullRefs)
-            def cacheKey = script.getCacheKey('git', pullRefs)
-
-            assertTrue('restore keys must be scoped to branch builds',
-                restoreKeys.every { it ==~ /.*\/branch-[^\/]+-$/ })
-            assertFalse('a pull request cache must not start with its own restore prefix',
-                cacheKey.startsWith(restoreKeys[0]))
+        void shouldRejectUnscopedGitCacheIdentities() {
+            [[refs(), '../pd'], [refs(), 'foo/bar/baz'], [refs() + [base_ref: '../main'], ''],
+             [refs() + [pulls: [[sha: '1234567']]], ''], [refs() + [pulls: [[number: 1]]], '']].each { input, peer ->
+                try {
+                    script.getCacheKey('git', input, peer)
+                    fail("accepted invalid cache identity: ${input} ${peer}")
+                } catch (IllegalArgumentException expected) {
+                    assertTrue(expected.message.contains('Expected'))
+                }
+            }
         }
 
         @Test
-        void shouldRestoreBranchCachesFromTheSameBranch() {
-            def branchRefs = refs() + [pulls: []]
-
-            assertTrue(script.getCacheKey('git', branchRefs)
-                .startsWith(script.getRestoreKeys('git', branchRefs)[0]))
+        void shouldPreserveNonWorkspaceKeys() {
+            ['binary', 'test-assets'].each { kind ->
+                assertEquals("${kind}/pingcap/tidb/part/pr-main-abcdef1-1234567".toString(),
+                    script.getCacheKey(kind, refs(), 'part'))
+                assertEquals(["${kind}/pingcap/tidb/part/branch-main-".toString()],
+                    script.getRestoreKeys(kind, refs(), 'part'))
+            }
         }
     }
 
