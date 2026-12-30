@@ -1,6 +1,9 @@
 import { createConnection } from "npm:mysql2@3.11.5/promise";
 import type { Connection } from "npm:mysql2@3.11.5/promise";
-import { convertDsnToClientConfig } from "../../reporters/ci/flaky-tests/utils/db.ts";
+import {
+  convertDsnToClientConfig,
+  verifiedMysqlTls,
+} from "../../reporters/ci/flaky-tests/utils/db.ts";
 import { parseArtifact } from "./junit.ts";
 import type { ProblemCases } from "./junit.ts";
 
@@ -404,7 +407,9 @@ export async function reportEvents(
   return reported;
 }
 
-export async function main(token = Deno.env.get("GITHUB_TOKEN")): Promise<void> {
+export async function main(
+  token = Deno.env.get("GITHUB_TOKEN"),
+): Promise<void> {
   const dsn = Deno.env.get("PARAM_DSN");
   const repositoryId = Number(Deno.env.get("REPOSITORY_ID"));
   if (
@@ -432,7 +437,7 @@ export async function main(token = Deno.env.get("GITHUB_TOKEN")): Promise<void> 
     // URL/driver errors must not expose the DSN or database credentials.
     throw new Error("Invalid database DSN");
   }
-  config.ssl = { rejectUnauthorized: true };
+  config.ssl = verifiedMysqlTls();
   const db = await createConnection(config).catch(() => {
     throw new Error("Database connection or TLS failed");
   });
