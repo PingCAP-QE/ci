@@ -30,7 +30,7 @@ spec:
       params:
         - name: filter
           value: >-
-            extensions.upstream.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tidbcloud/cloud-storage-engine', 'tidbcloud/tiflash-cse', 'tikv/pd', 'tikv/tikv']
+            extensions.upstream.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tikv/pd', 'tikv/tikv']
         - name: overlays
           value:
             - key: resource-config
@@ -102,14 +102,8 @@ spec:
                     'cpu': '3',
                     'memory': '12Gi'
                   },
-                  'cloud-storage-engine': {
+                  'ticse': {
                     'timeout': '2h30m',
-                    'sourceWsSize': '100Gi',
-                    'cpu': '12',
-                    'memory': '48Gi'
-                  },
-                  'tiflash-cse': {
-                    'timeout': '2h',
                     'sourceWsSize': '100Gi',
                     'cpu': '12',
                     'memory': '48Gi'
@@ -126,7 +120,7 @@ spec:
                     'cpu': '12',
                     'memory': '56Gi'
                   }
-                }[extensions.upstream.full_name == 'pingcap/ticse' ? 'cloud-storage-engine' : extensions.upstream.name]
+                }[extensions.upstream.name]
             - key: custom-params
               expression: >-
                 {
@@ -140,12 +134,7 @@ spec:
                 }
             - key: component
               expression: >-
-                (extensions.upstream.full_name.startsWith('tidbcloud/') || extensions.upstream.full_name == 'pingcap/ticse') ? {
-                  'tidbcloud/tiflash-cse': 'tiflash',
-                  'tidbcloud/cloud-storage-engine': 'tikv',
-                  'pingcap/ticse': 'tikv',
-                }[extensions.upstream.full_name]
-                : extensions.upstream.name
+                extensions.upstream.full_name == 'pingcap/ticse' ? 'tikv' : extensions.upstream.name
             - key: registry
               expression: "'${TIBUILD_REGISTRY_GSA}'"
             # Use the PR base for plugin resolution. A rerun may only have the PR number and SHA.

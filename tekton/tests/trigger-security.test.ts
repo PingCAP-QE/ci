@@ -248,7 +248,7 @@ Deno.test("ce-paramProduct cannot select the component or the repository", () =>
     ["pingcap/tiflow", "dm", "tiflow"],
     // A product may not hijack a component from another repository either.
     ["tikv/pd", "tidb", "pd"],
-    ["tidbcloud/cloud-storage-engine", "tikv", "tikv"],
+    ["pingcap/ticse", "tidb", "tikv"],
   ];
   // The event type selects the trigger group, so only one kind of route is
   // ever in play for a single event.

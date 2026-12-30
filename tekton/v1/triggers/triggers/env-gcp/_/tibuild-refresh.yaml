@@ -426,7 +426,6 @@ spec:
                 'pingcap/tiflash',
                 'pingcap/tiflow',
                 'pingcap/tiproxy',
-                'tidbcloud/cloud-storage-engine',
                 'tikv/pd',
                 'pingcap/ticse',
               ] && body.ref.matches('^refs/heads/(release-nextgen-[0-9]+|release-nextgen-[0-9]+[.][0-9]+[.][0-9]+-[0-9]{8}|feature/tidb-zero)$')
@@ -440,7 +439,6 @@ spec:
               ] && body.ref == 'refs/heads/master'
             ) || (
               body.repository.full_name in [
-                'tidbcloud/cloud-storage-engine',
                 'pingcap/ticse',
               ] && body.ref.matches('^refs/heads/(dedicated|cloud-engine)$')
             ) || (
@@ -490,15 +488,15 @@ spec:
                     'cpu': '6',
                     'memory': '24Gi',
                   },
-                  'tidbcloud/cloud-storage-engine': {
+                  'pingcap/ticse': {
                     'timeout': '1h',
                     'sourceWsSize': '100Gi',
                     'cpu': '12',
                     'memory': '48Gi',
                   },
-                }[body.repository.full_name == 'pingcap/ticse' ? 'tidbcloud/cloud-storage-engine' : body.repository.full_name]
+                }[body.repository.full_name]
             - key: component
-              expression: 'body.repository.full_name in [''tidbcloud/cloud-storage-engine'', ''pingcap/ticse''] ? ''tikv'' : body.repository.name'
+              expression: 'body.repository.full_name == ''pingcap/ticse'' ? ''tikv'' : body.repository.name'
             - key: profile
               expression: 'body.repository.full_name == ''pingcap/tiproxy'' ? ''release'' : ''nextgen'''
             - key: refreshArch

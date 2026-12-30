@@ -2,6 +2,14 @@
 
 This directory contains Tekton trigger configurations for various CI/CD workflows. The triggers handle different GitHub events and Harbor image push events to trigger appropriate pipeline runs.
 
+## NextGen sources
+
+Use `pingcap/ticse` for the `tikv` component and `pingcap/tiflash` for TiFlash.
+Events for `tidbcloud/cloud-storage-engine` and `tidbcloud/tiflash-cse` no
+longer match these triggers. Update the source repository at the caller.
+After editing official branch push rules, regenerate the refresh triggers
+with `deno run --allow-read --allow-write --lock=tekton/tests/deno.lock tekton/generate-refresh.ts`.
+
 ## Directory Structure
 
 ```

@@ -93,6 +93,8 @@ Deno.test("GSA simulated events reject unrelated repositories, forged routing an
   for (
     const repo of [
       "pingcap/tidb",
+      "tidbcloud/cloud-storage-engine-ghsa-aaaa-bbbb-cccc",
+      "tidbcloud/tiflash-cse-ghsa-aaaa-bbbb-cccc",
       "attacker/tidb-ghsa-aaaa-bbbb-cccc",
       "pingcap/tidb-ghsa-aaaa-bbbb-cccc-evil",
     ]
@@ -147,7 +149,6 @@ Deno.test("GSA reuses hotfix repository, resource and profile mapping across pro
       "pingcap/tiflow",
       "pingcap/tiproxy",
       "pingcap/ticse",
-      "tidbcloud/cloud-storage-engine",
     ]
   ) {
     for (const platform of ["linux/amd64", "linux/arm64"]) {
