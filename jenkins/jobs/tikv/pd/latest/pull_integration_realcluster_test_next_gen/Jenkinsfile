@@ -55,7 +55,7 @@ pipeline {
         stage('Prepare bazel workspace') {
             steps {
                 dir('tidb') {
-                    script { bazel.prepareWorkspace(remoteCache: [mode: 'disable']) }
+                    script { bazel.prepareWorkspace(remoteCache: [mode: 'download-only']) }
                 }
             }
         }
