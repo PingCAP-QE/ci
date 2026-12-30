@@ -4,22 +4,16 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
-final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/pull_integration_common_test/pod.yaml"
+final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"
+final BUILD_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/build/pod.yaml"
+final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/pull_integration_common_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_PD = component.computeArtifactOciTagFromPR('pd', REFS.base_ref, REFS.pulls[0].title, 'master')
 final OCI_TAG_TIKV = component.computeArtifactOciTagFromPR('tikv', REFS.base_ref, REFS.pulls[0].title, 'master')
 
 prow.setPRDescription(REFS)
 pipeline {
-    agent {
-        kubernetes {
-            namespace K8S_NAMESPACE
-            yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
-            retries 2
-            workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
-            defaultContainer 'golang'
-        }
-    }
+    agent none
     environment {
         OCI_ARTIFACT_HOST = "${env._JENKINS_OCI_ARTIFACT_HOST_HUB}"
     }
@@ -28,27 +22,43 @@ pipeline {
         parallelsAlwaysFailFast()
     }
     stages {
-        stage('Checkout') {
+        stage('Checkout tidb-test') {
+            agent {
+                kubernetes {
+                    namespace K8S_NAMESPACE
+                    yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
+                    retries 2
+                    workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
+                    defaultContainer 'checkout'
+                }
+            }
+            options { skipDefaultCheckout() }
+            steps {
+                dir('tidb-test') {
+                    retry(2) {
+                        script {
+                            component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title)
+                        }
+                    }
+                    stash name: 'tidb-test-source', includes: '**/*', excludes: '.git/**'
+                }
+            }
+        }
+        stage('Build') {
+            agent {
+                kubernetes {
+                    namespace K8S_NAMESPACE
+                    yaml pod_label.withCiLabels(BUILD_POD_TEMPLATE_FILE, REFS)
+                    retries 2
+                    workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
+                    defaultContainer 'golang'
+                }
+            }
             steps {
                 dir(REFS.repo) {
                     script {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
-                }
-                dir("tidb-test") {
-                    cache(path: "./", includes: '**/*', key: "git/PingCAP-QE/tidb-test/rev-${REFS.pulls[0].sha}", restoreKeys: ['git/PingCAP-QE/tidb-test/rev-']) {
-                        retry(2) {
-                            script {
-                                component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        stage('Prepare') {
-            steps {
-                dir(REFS.repo) {
                     container("golang") {
                         sh label: 'tidb-server', script: '[ -f bin/tidb-server ] || make'
                     }
@@ -63,6 +73,7 @@ pipeline {
                     }
                 }
                 dir('tidb-test') {
+                    unstash 'tidb-test-source'
                     sh label: "prepare", script: """
                     touch ws-${BUILD_TAG}
                     cd tidb_test && ./build.sh && cd ..
@@ -92,7 +103,7 @@ pipeline {
                 agent{
                     kubernetes {
                         namespace K8S_NAMESPACE
-                        yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+                        yaml pod_label.withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)
                         retries 2
                         workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
                         defaultContainer 'golang'

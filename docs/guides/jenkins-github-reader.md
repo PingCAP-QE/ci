@@ -16,7 +16,8 @@ spec:
   serviceAccountName: github-reader
 ```
 
-TiDB uses `golang` for checkout. TiFlash uses `runner` for private ticse submodules in `merged_build`,
+TiDB normally uses `golang` for checkout. The three TiDB PR integration
+jobs below use `checkout`. TiFlash uses `runner` for private ticse submodules in `merged_build`,
 `merged_build_next_gen` and `merged_unit_test`, as well as in integration
 `pod-build.yaml` and unit `pod.yaml`. This includes both
 `release-9.0-beta` checkout Pods. Jenkins redirects the legacy SSH submodule
@@ -49,6 +50,20 @@ Both tiflash-scripts jobs run in jenkins-tiflow. Use the UID 1000
 `checkout` container for Git, leaving the CentOS runner and inbound
 agent without a reader mount. Verify read issuance for the private main
 repository and confirm the test agents have no broker-token volume.
+
+### TiDB PR integration jobs
+
+On latest, `pull_integration_common_test`, `pull_integration_ddl_test` and
+`pull_integration_mysql_test` share `pingcap/tidb/common/checkout/pod.yaml`.
+The reader Pod only fetches `PingCAP-QE/tidb-test` in `checkout` and stashes
+the source without Git metadata. Keep PR code, caches and build commands
+out of this stage.
+
+The next stage uses `pingcap/tidb/common/build/pod.yaml` to check out the
+public TiDB PR and build it in `golang`, download components in `utils`,
+and prepare the test stash. Each matrix uses its job-local `pod-test.yaml`.
+Build and test Pods run under the default ServiceAccount with token
+automount disabled. Each stage has a separate workspace.
 
 ### TiDB MySQL matrix jobs
 
