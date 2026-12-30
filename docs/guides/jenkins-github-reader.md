@@ -50,10 +50,15 @@ repository and confirm the test agents have no broker-token volume.
 
 On latest, `pull_integration_common_test`, `pull_integration_ddl_test` and
 `pull_integration_mysql_test` share `pingcap/tidb/common/checkout/pod.yaml`.
-Only `checkout` receives the reader token to fetch `PingCAP-QE/tidb-test`.
-The main Pod builds TiDB in `golang` and downloads components in `utils`.
-Each matrix runs from the stash on its job-local `pod-test.yaml` with the
-default ServiceAccount. Keep the Go images in sync across both templates.
+The reader Pod only fetches `PingCAP-QE/tidb-test` in `checkout` and stashes
+the source without Git metadata. Keep PR code, caches and build commands
+out of this stage.
+
+The next stage uses `pingcap/tidb/common/build/pod.yaml` to check out the
+public TiDB PR and build it in `golang`, download components in `utils`,
+and prepare the test stash. Each matrix uses its job-local `pod-test.yaml`.
+Build and test Pods run under the default ServiceAccount with token
+automount disabled. Each stage has a separate workspace.
 
 ### TiDB MySQL matrix jobs
 

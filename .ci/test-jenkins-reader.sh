@@ -64,24 +64,40 @@ for job in pull_unit_test pull_unit_test_ddlv1; do
   yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tidb/release-8.5/$job/pod.yaml" >/dev/null
 done
 
-# TiDB PR builds run make in golang. Only checkout needs the private tidb-test reader.
-checkout=jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml
+# Only the source checkout may run on a reader. Builds and tests get separate workspaces.
+tidb=jenkins/jobs/pingcap/tidb
+checkout="$tidb/common/checkout/pod.yaml"
+build="$tidb/common/build/pod.yaml"
+yq -e '.spec.serviceAccountName == "github-reader" and
+  .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout" and
+  (.spec.containers | length) == 1 and .spec.containers[0].name == "checkout"' "$checkout" >/dev/null
+yq -e '(.spec.containers | map(.name) | sort | join(",")) == "golang,utils"' "$build" >/dev/null
+for pod in "$build" "$tidb"/latest/pull_integration_{common,ddl,mysql}_test/pod-test.yaml; do
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
+    .spec.automountServiceAccountToken == false and
+    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$pod" >/dev/null
+done
 for job in pull_integration_{common,ddl,mysql}_test; do
-  dir="jenkins/jobs/pingcap/tidb/latest/$job"
+  dir="$tidb/latest/$job"
   pipeline="$dir/Jenkinsfile"
   grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
+  grep -Fxq "final BUILD_POD_TEMPLATE_FILE = \"$build\"" "$pipeline"
   grep -Fxq "final TEST_POD_TEMPLATE_FILE = \"$dir/pod-test.yaml\"" "$pipeline"
-  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
-    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod-test.yaml" >/dev/null
+  grep -Eq '^    agent none$' "$pipeline"
   agents=$(sed -n 's/.*withCiLabels(\([^,]*\),.*/\1/p' "$pipeline")
-  [[ "$agents" == $'CHECKOUT_POD_TEMPLATE_FILE\nTEST_POD_TEMPLATE_FILE' ]] ||
-    { echo "Invalid checkout/test split in $pipeline" >&2; exit 1; }
-  grep -F -A1 "container('checkout')" "$pipeline" | grep -Fq "component.checkout('git@github.com:PingCAP-QE/tidb-test.git'"
-  [[ $(grep -Fc "defaultContainer 'golang'" "$pipeline") == 2 ]]
-  [[ $(grep -Fc "container('checkout')" "$pipeline") == 1 ]]
+  [[ "$agents" == $'CHECKOUT_POD_TEMPLATE_FILE\nBUILD_POD_TEMPLATE_FILE\nTEST_POD_TEMPLATE_FILE' ]] ||
+    { echo "Invalid checkout/build/test split in $pipeline" >&2; exit 1; }
+  awk '
+    /withCiLabels\(/ { agent++ }
+    /component\.checkout\(/ { if (agent != 1) exit 1; checkout++ }
+    /prow\.checkoutRefsWithCacheLock\(/ { if (agent != 2) exit 1; build++ }
+    /stash name: .*tidb-test-source/ { if (agent != 1) exit 1; source++ }
+    /unstash .*tidb-test-source/ { if (agent != 2) exit 1; restore++ }
+    /defaultContainer .*checkout/ { if (agent != 1) exit 1; reader++ }
+    agent == 1 && /(^|[[:space:]])(sh|cache)[ (]/ { exit 1 }
+    END { if (checkout != 1 || reader != 1 || source != 1 || build != 1 || restore != 1) exit 1 }
+  ' "$pipeline" || { echo "Invalid reader stage in $pipeline" >&2; exit 1; }
 done
-yq -e '.spec.serviceAccountName == "github-reader" and
-  .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$checkout" >/dev/null
 
 # Merged TiDB jobs fetch tidb-test once. Every matrix uses the ordinary template.
 for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
