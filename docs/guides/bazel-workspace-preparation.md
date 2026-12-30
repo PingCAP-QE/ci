@@ -12,8 +12,8 @@ shotgun edit across 100+ files.
 That logic is now centralized in the `tipipeline` shared library:
 
 - `libraries/tipipeline/vars/bazel.groovy` — the Groovy API
-- `scripts/pingcap/tidb/prepare-bazel-workspace.sh` — the actual cleanup logic
-  in plain bash (executed from the agent workspace ci checkout)
+- `libraries/tipipeline/resources/scripts/prepare-bazel-workspace.sh` — the actual cleanup logic
+  in plain bash (loaded with the library revision)
 - `libraries/tipipeline/tests/TestBazel.groovy` — unit + functional tests
 
 ## For pipeline authors
@@ -39,7 +39,7 @@ Runs the workspace preparation script. Options:
 | `cloud` | `CI_CLOUD_ENV` or `gcp` | Cloud env name, see [envConfig](#cloud-configuration-envconfig) |
 | `stripUrls` | from `envConfig` | Legacy cache/mirror URLs to remove from `WORKSPACE`/`DEPS.bzl` |
 | `patchCheckTarget` | `true` | Patch the Makefile `check:` target to drop `check-bazel-prepare` |
-| `remoteCache` | from `envConfig` | `null`, `[mode: 'disable']` or `[mode: 'set', url: '...']` |
+| `remoteCache` | from `envConfig` | `null`, `[mode: 'disable']`, `[mode: 'download-only']` or `[mode: 'set', url: '...']` |
 | `repositoryCache` | from `envConfig` | `null`, `'/path'` or `[path: '/path', guard: true|false]` |
 | `tmpDir` | `${WORKSPACE}/.cache/bazel` | Bazel output root and repository cache parent |
 | `ensureTmpDir` | `false` | Create the default bazel tmp dir when no `tmpDir`/`WORKSPACE` is set |
@@ -56,6 +56,14 @@ cache when the shared path is writable.
 `.bazelrc` and appends `--noremote_accept_cached` / `--noremote_upload_local_results`
 for `build`, `test` and `run`. `[mode: 'set', url: '...']` replaces any existing
 `--remote_cache=` lines and points all three scopes at the given cache service.
+
+Use `remoteCache: [mode: 'download-only']` when tests depend on services
+started outside Bazel. This mode keeps the existing `try-import /data/bazel`
+so the Remote Downloader can use the cluster's gRPC cache. It disables
+remote action result reads and uploads with `build --noremote_accept_cached`
+and `build --noremote_upload_local_results`. Both `run` and `test` inherit these
+options. It also sets `test --nocache_test_results` so selected tests run again
+even when the test binary is unchanged.
 
 ### `bazel.reapplyStaleUrlCleanup(opts)`
 
@@ -91,7 +99,7 @@ definition runs on any cloud). It defaults to `gcp`.
 | Field | Meaning |
 |-------|---------|
 | `stripUrls` | Legacy cache/mirror URLs to remove from `WORKSPACE`/`DEPS.bzl` |
-| `remoteCache` | `null`, `[mode: 'disable']` or `[mode: 'set', url: '...']` |
+| `remoteCache` | `null`, `[mode: 'disable']`, `[mode: 'download-only']` or `[mode: 'set', url: '...']` |
 | `repositoryCachePath` | Shared local repository cache path, or `null` (opt-in per job) |
 
 The current `gcp` entry keeps the pre-migration behavior: strip the 4 legacy
@@ -121,6 +129,6 @@ groovy libraries/tipipeline/tests/TestBazel.groovy
 ```
 
 Runs table-driven tests for `stripPattern`/`envConfig`/`workspaceEnv` plus
-functional tests that execute `scripts/pingcap/tidb/prepare-bazel-workspace.sh`
+functional tests that execute `libraries/tipipeline/resources/scripts/prepare-bazel-workspace.sh`
 against fixture workspaces (GNU and BSD sed compatible). The prow presubmit
 `pull-test-jenkins-libraries` runs them on the CI image (groovy:4.0.32-jdk17).

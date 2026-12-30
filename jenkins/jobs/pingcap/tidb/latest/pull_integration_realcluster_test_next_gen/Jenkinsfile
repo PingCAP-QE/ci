@@ -46,16 +46,7 @@ pipeline {
         stage('Prepare bazel workspace') {
             steps {
                 dir(REFS.repo) {
-                    // Keep /data/bazel for the remote downloader. The cluster binaries are outside Bazel's inputs.
-                    script { bazel.prepareWorkspace() }
-                    sh label: 'Disable Bazel action and test result reuse', script: '''
-                        {
-                            echo
-                            echo 'build --noremote_accept_cached'
-                            echo 'build --noremote_upload_local_results'
-                            echo 'test --nocache_test_results'
-                        } >> .bazelrc
-                    '''
+                    script { bazel.prepareWorkspace(remoteCache: [mode: 'download-only']) }
                 }
             }
         }
