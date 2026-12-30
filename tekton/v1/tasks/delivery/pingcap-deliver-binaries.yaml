@@ -18,6 +18,7 @@ spec:
       description: Type of the binaries parameter
       default: oci-url
       enum:
+        - oci-urls # JSON array of fully qualified GA package references
         - oci-url # oci url
         - oci-info # yaml/json content that stored oci information return by binaries build task
     - name: publisher-url
@@ -79,6 +80,15 @@ spec:
 
         if [ "${SRC_TYPE}" = "oci-url" ]; then
           deliver "$oci_src"
+        elif [ "${SRC_TYPE}" = "oci-urls" ]; then
+          # Validate the complete batch before submitting the first package.
+          jq -er 'if type == "array" and length > 0 and
+                      all(.[]; type == "string" and test("^[^[:space:]]+/[^[:space:]:]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))
+                  then .[] else error("invalid package references") end' \
+            <<<"$oci_src" > /workspace/packages.txt
+          while IFS= read -r ref; do
+            deliver "$ref"
+          done < /workspace/packages.txt
         elif [ "${SRC_TYPE}" = "oci-info" ]; then
           printf '%s' "$oci_src" > /workspace/src.txt
           repo="$(yq .oci.repo /workspace/src.txt)"
