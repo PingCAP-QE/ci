@@ -10,11 +10,8 @@
 // that logic and make the cache endpoints configurable per cloud
 // environment, so the same job definition can run on any cloud.
 //
-// The actual workspace manipulation lives in the plain shell script
-// scripts/pingcap/tidb/prepare-bazel-workspace.sh (available in the
-// agent workspace via the ci repo checkout), so no fragile shell
-// escaping is needed in Groovy. Configuration flows to the script
-// through BAZEL_* env vars computed by workspaceEnv().
+// Run the preparation script from the same library revision as this helper,
+// including when Jenkins Replay pins tipipeline to a PR commit.
 //
 // The cloud environment is selected through the CI_CLOUD_ENV env var
 // (injected globally by Jenkins), defaulting to 'gcp'. To onboard a new
@@ -34,7 +31,7 @@ def currentEnv() {
 //
 // Fields:
 //   stripUrls:           legacy cache/mirror URLs to remove from WORKSPACE/DEPS.bzl
-//   remoteCache:         null, [mode: 'disable'] or [mode: 'set', url: '...']
+//   remoteCache:         null, [mode: 'disable'], [mode: 'download-only'] or [mode: 'set', url: '...']
 //   repositoryCachePath: shared local repository cache path or null
 def envConfig(String cloud = null) {
     def resolved = cloud?.trim() ?: (currentEnv() ?: 'gcp')
@@ -62,13 +59,13 @@ def stripPattern(List<String> urls) {
     return urls.collect { it.replaceAll(/\./, '[.]') }.join('|')
 }
 
-// Compute the BAZEL_* environment map consumed by resources/bazel/prepare-workspace.sh.
+// Compute the BAZEL_* environment map consumed by resources/scripts/prepare-bazel-workspace.sh.
 //
 // opts:
 //   cloud:            override cloud env name (default: CI_CLOUD_ENV or 'gcp')
 //   stripUrls:        override stale URLs to remove (default: envConfig)
 //   patchCheckTarget: patch Makefile "check:"/"bazel_coverage_test:" targets (default: true)
-//   remoteCache:      null, [mode: 'disable'] or [mode: 'set', url: '...'] (default: envConfig)
+//   remoteCache:      null, [mode: 'disable'], [mode: 'download-only'] or [mode: 'set', url: '...'] (default: envConfig)
 //   repositoryCache:  null, '/path' or [path: '/path', guard: true|false] (default: envConfig)
 //   tmpDir:           bazel output root / repository cache parent (default:
 //                     ${WORKSPACE}/.cache/bazel, resolved by the script)
@@ -88,7 +85,7 @@ def workspaceEnv(Map opts = [:]) {
     if (remoteMode == 'set' && !(remoteCache.url?.trim())) {
         throw new Exception('remoteCache mode "set" requires a url')
     }
-    if (remoteMode != '' && remoteMode != 'disable' && remoteMode != 'set') {
+    if (!(remoteMode in ['', 'disable', 'download-only', 'set'])) {
         throw new Exception("unsupported remoteCache mode: ${remoteMode}")
     }
 
@@ -119,10 +116,8 @@ def reapplyStaleUrlCleanup(Map opts = [:]) {
 }
 
 // Run the workspace preparation script with the given BAZEL_* env vars.
-// Must be called inside the repo dir; the script is looked up in the ci
-// repo checkout in the agent workspace.
 def runBazelScript(String scriptName, Map bazelEnv) {
     withEnv(bazelEnv.collect { key, value -> "${key}=${value}" }) {
-        sh "bash \${WORKSPACE}/scripts/pingcap/tidb/${scriptName}"
+        sh label: scriptName, script: libraryResource("scripts/${scriptName}")
     }
 }

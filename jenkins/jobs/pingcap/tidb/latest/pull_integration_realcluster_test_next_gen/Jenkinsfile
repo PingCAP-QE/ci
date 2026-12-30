@@ -46,7 +46,7 @@ pipeline {
         stage('Prepare bazel workspace') {
             steps {
                 dir(REFS.repo) {
-                    script { bazel.prepareWorkspace(remoteCache: [mode: 'disable']) }
+                    script { bazel.prepareWorkspace(remoteCache: [mode: 'download-only']) }
                 }
             }
         }
