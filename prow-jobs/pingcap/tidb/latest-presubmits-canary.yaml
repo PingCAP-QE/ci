@@ -56,3 +56,52 @@ presubmits:
               limits:
                 memory: 12Gi
                 cpu: "6"
+
+    - <<: *brancher
+      name: pull-revert-red-check
+      agent: kubernetes
+      cluster: default
+      decorate: true
+      skip_submodules: true
+      clone_depth: 1
+      max_concurrency: 5
+      optional: true
+      run_if_changed: "^(pkg/(ddl|dxf|ingestor|executor/importer|infoschema|ttl)/.*\\.go|tools/check/revertred/.*\\.go|tools/check/revert-red-check\\.sh)$"
+      context: pull-revert-red-check
+      trigger: "(?m)^/test (?:.*? )?pull-revert-red-check(?: .*?)?$"
+      rerun_command: "/test pull-revert-red-check"
+      decoration_config:
+        timeout: 30m
+      spec:
+        containers:
+          - name: test
+            image: ghcr.io/pingcap-qe/ci/base:v2026.11.8-40-g6add30fa5-go1.27
+            command: [bash, -ceo, pipefail]
+            args:
+              - |
+                if [[ "${JOB_TYPE:-}" == "batch" ]]; then
+                  echo "JOB_TYPE is batch, skipping revert-red check."
+                  exit 0
+                fi
+                if [[ -z "${PULL_BASE_SHA:-}" ]]; then
+                  echo "PULL_BASE_SHA is empty, skipping revert-red check."
+                  exit 0
+                fi
+                if [[ ! -x tools/check/revert-red-check.sh ]]; then
+                  echo "tools/check/revert-red-check.sh not present in checkout, skipping."
+                  exit 0
+                fi
+                git cat-file -e "${PULL_BASE_SHA}^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "${PULL_BASE_SHA}"
+                # Compare PULL_BASE_SHA against Prow's merge commit (HEAD) so only this PR's diff is tested.
+                ./tools/check/revert-red-check.sh \
+                  --base "${PULL_BASE_SHA}" \
+                  --head HEAD \
+                  --enable-failpoint \
+                  --timeout 10m
+            resources:
+              requests:
+                memory: 12Gi
+                cpu: "6"
+              limits:
+                memory: 12Gi
+                cpu: "6"
