@@ -27,7 +27,6 @@ spec:
             'pingcap/tiflash',
             'pingcap/tiflow',
             'pingcap/tiproxy',
-            'tidbcloud/cloud-storage-engine',
             'tikv/pd',
             ]
             &&
@@ -73,20 +72,16 @@ spec:
                     'cpu': '6',
                     'memory': '24Gi',
                   },
-                  'tidbcloud/cloud-storage-engine': {
+                  'pingcap/ticse': {
                     'timeout': '30m',
                     'sourceWsSize': '100Gi',
                     'cpu': '12',
                     'memory': '48Gi',
                   },
-                }[body.repository.full_name == 'pingcap/ticse' ? 'tidbcloud/cloud-storage-engine' : body.repository.full_name]
+                }[body.repository.full_name]
             - key: component
               expression: >-
-                body.repository.full_name in ['tidbcloud/cloud-storage-engine', 'pingcap/ticse']
-                ?
-                'tikv'
-                :
-                body.repository.name
+                body.repository.full_name == 'pingcap/ticse' ? 'tikv' : body.repository.name
             - key: profile
               expression: >-
                 body.repository.full_name == 'pingcap/tiproxy' ? 'release' : 'nextgen'

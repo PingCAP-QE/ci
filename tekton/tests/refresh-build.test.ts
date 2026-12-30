@@ -218,6 +218,8 @@ Deno.test("dev, hotfix, mismatched and unsupported refresh events cannot publish
   }
   for (
     const invalid of [
+      event("tidbcloud/cloud-storage-engine", "dedicated", "tikv", "nextgen"),
+      event("tidbcloud/tiflash-cse", "dedicated", "tiflash", "nextgen"),
       { ...body, tibuild: { ...body.tibuild, scenario: "dev" } },
       { ...body, tibuild: { ...body.tibuild, scenario: "hotfix" } },
       { ...body, tibuild: { ...body.tibuild, registry: "override" } },

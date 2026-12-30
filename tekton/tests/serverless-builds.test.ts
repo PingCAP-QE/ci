@@ -530,7 +530,10 @@ Deno.test("image builds resolve the commit metadata where git is available", () 
 });
 
 const routeDirectory = "tekton/v1/triggers/triggers/env-gcp/_/fake-github/";
-const cseRepositories = ["tidbcloud/cloud-storage-engine", "pingcap/ticse"];
+const retiredSources = [
+  "tidbcloud/cloud-storage-engine",
+  "tidbcloud/tiflash-cse",
+];
 
 Deno.test("shared Devbuild routes pin product/revision and select one platform run", async (t) => {
   const routes = [
@@ -699,17 +702,8 @@ Deno.test("canonical events and existing products retain shared route behavior",
     for (
       const [repo, component, timeout] of [
         ["pingcap/tidb", "tidb", "40m"],
-        [
-          "tidbcloud/cloud-storage-engine",
-          "tikv",
-          "2h30m",
-        ],
         ["pingcap/ticse", "tikv", "2h30m"],
-        [
-          "tidbcloud/tiflash-cse",
-          "tiflash",
-          "2h",
-        ],
+        ["pingcap/tiflash", "tiflash", "5h"],
       ]
     ) {
       const body = manualPayload(repo, kind, "dev");
@@ -757,7 +751,6 @@ Deno.test("old products retain multi-platform and Darwin routing", () => {
       const [repo, product, expected] of [
         // Allow-listed upstream repositories keep multi-platform/Darwin routing.
         ["pingcap/tidb", "tidb", 1],
-        ["tidbcloud/cloud-storage-engine", "tikv", 1],
         ["pingcap/ticse", "tikv", 1],
         // Renamed / arbitrary forks are rejected: the allowlist keys on full_name.
         ["custom-owner/custom-fork", "tidb", 0],
@@ -789,12 +782,13 @@ Deno.test("old products retain multi-platform and Darwin routing", () => {
   }
 });
 
-Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", async (t) => {
+Deno.test("TiCSE uses pingcap/ticse and keeps TiKV manual-build contracts", async (t) => {
   for (const kind of ["branch-push", "pr", "tag-create"]) {
     const routes = ["", "-single-platform", "-darwin"].map((suffix) =>
       load<Trigger>(`${routeDirectory}fake-github-${kind}${suffix}.yaml`)
     );
-    for (const repo of cseRepositories) {
+    {
+      const repo = "pingcap/ticse";
       const body = manualPayload(repo, kind, "dev");
       for (const scenario of ["dev", "hotfix"]) {
         body.tibuild = { scenario };
@@ -922,6 +916,7 @@ Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", 
     };
     for (
       const repo of [
+        ...retiredSources,
         "pingcap/cloud-storage-engine",
         "tidbcloud/ticse",
         "custom-owner/ticse",
@@ -948,7 +943,8 @@ Deno.test("TiCSE formal routes preserve branches, tags and the version placehold
   const push = load<Trigger>(`${directory}git-push-branch-build-ng.yaml`);
   const tag = load<Trigger>(`${directory}git-create-tag-build-ng.yaml`);
   const branch = load<Trigger>(`${directory}git-create-branch-ng.yaml`);
-  for (const repo of cseRepositories) {
+  {
+    const repo = "pingcap/ticse";
     const body = payload(repo, "branch-push");
     for (
       const name of [
@@ -1025,6 +1021,7 @@ Deno.test("TiCSE formal routes preserve branches, tags and the version placehold
   );
   for (
     const repo of [
+      ...retiredSources,
       "pingcap/cloud-storage-engine",
       "tidbcloud/ticse",
       "custom-owner/ticse",

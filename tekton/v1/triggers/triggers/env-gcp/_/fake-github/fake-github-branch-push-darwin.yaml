@@ -15,7 +15,7 @@ spec:
             {'dev': '${TIBUILD_REGISTRY_DEV}', 'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'}[extensions.scenario].matches(
               '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
             (
-            (body.repository.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tidbcloud/cloud-storage-engine', 'tidbcloud/tiflash-cse', 'tikv/pd', 'tikv/tikv'] &&
+            (body.repository.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tikv/pd', 'tikv/tikv'] &&
             header.canonical('ce-paramPlatform') in ['darwin/amd64', 'darwin/arm64'])
             )
         - name: overlays
@@ -89,14 +89,8 @@ spec:
                     'cpu': '3',
                     'memory': '12Gi'
                   },
-                  'cloud-storage-engine': {
+                  'ticse': {
                     'timeout': '2h30m',
-                    'sourceWsSize': '100Gi',
-                    'cpu': '12',
-                    'memory': '48Gi'
-                  },
-                  'tiflash-cse': {
-                    'timeout': '2h',
                     'sourceWsSize': '100Gi',
                     'cpu': '12',
                     'memory': '48Gi'
@@ -113,7 +107,7 @@ spec:
                     'cpu': '12',
                     'memory': '56Gi'
                   }
-                }[body.repository.full_name == 'pingcap/ticse' ? 'cloud-storage-engine' : body.repository.name]
+                }[body.repository.name]
             - key: custom-params
               expression: >-
                 {
@@ -129,12 +123,7 @@ spec:
                 }
             - key: component
               expression: >-
-                (body.repository.full_name.startsWith('tidbcloud/') || body.repository.full_name == 'pingcap/ticse') ? {
-                  'tidbcloud/tiflash-cse': 'tiflash',
-                  'tidbcloud/cloud-storage-engine': 'tikv',
-                  'pingcap/ticse': 'tikv',
-                }[body.repository.full_name]
-                : body.repository.name
+                body.repository.full_name == 'pingcap/ticse' ? 'tikv' : body.repository.name
             - key: registry
               expression: >-
                 {
