@@ -13,6 +13,7 @@ spec:
         - name: filter
           value: >-
             body.repository.full_name in [
+            'pingcap/ticdc',
             'pingcap/tidb',
             'pingcap/tiflash',
             'tikv/pd',
@@ -25,6 +26,7 @@ spec:
             - key: timeout
               expression: >-
                 {
+                'pingcap/ticdc': '30m',
                 'pingcap/tidb': '1h',
                 'pingcap/tiflash': '3h',
                 'tikv/pd': '40m',
@@ -33,6 +35,7 @@ spec:
             - key: source-ws-size
               expression: >-
                 {
+                'pingcap/ticdc': '50Gi',
                 'pingcap/tidb': '50Gi',
                 'pingcap/tiflash': '100Gi',
                 'tikv/pd': '50Gi',
@@ -41,6 +44,7 @@ spec:
             - key: builder-resources-cpu
               expression: >-
                 {
+                'pingcap/ticdc': '4',
                 'pingcap/tidb': '6',
                 'pingcap/tiflash': '12',
                 'tikv/pd': '6',
@@ -49,6 +53,7 @@ spec:
             - key: builder-resources-memory
               expression: >-
                 {
+                'pingcap/ticdc': '16Gi',
                 'pingcap/tidb': '24Gi',
                 'pingcap/tiflash': '48Gi',
                 'tikv/pd': '24Gi',
