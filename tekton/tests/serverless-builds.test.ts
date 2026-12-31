@@ -89,7 +89,7 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
   );
   assertEquals(
     compute.args.join(" "),
-    "--git_version_file=/workspace/raw-version.txt --contain_branches_file=/workspace/branches.txt --git_ref=$(params.git-ref) --save_build_git_tag_file=/workspace/new-tag --save_release_version_file=/workspace/release-version.txt",
+    "--git_version_file=/workspace/raw-version.txt --contain_branches_file=/workspace/branches.txt --git_ref=$(params.git-ref) --git_refspec=$(params.git-refspec) --save_build_git_tag_file=/workspace/new-tag --save_release_version_file=/workspace/release-version.txt",
   );
   assertEquals(compute.when, [{
     input: "$(params.component)",
@@ -102,6 +102,7 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
     branch: string;
     baseline: string;
     ref: string;
+    refspec?: string;
     remote?: string;
     commit?: boolean;
     version: string;
@@ -172,8 +173,33 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
       tag: "v8.5.3",
     },
   );
+  const heads = "+refs/heads/*:refs/heads/*";
+  const tag = "+refs/tags/v8.5.3:refs/tags/v8.5.3";
+  for (
+    const [ref, refspec, version] of [
+      ["v8.5.3", tag, "v8.5.3"],
+      ["v8.5.3", heads + " " + tag, "v8.5.3"],
+      ["v8.5.3", heads, "v8.5.4-pre"],
+      ["v8.5.3", "+refs/heads/v8.5.3:refs/heads/v8.5.3", "v8.5.4-pre"],
+      ["refs/tags/v8.5.3", "refs/pull/42/head:pull/42", "v8.5.4-pre"],
+      ["refs/tags/v8.5.3", "", "v8.5.4-pre"],
+      ["v8.5.3", "+refs/tags/*:refs/tags/*", "v8.5.4-pre"],
+      ["v8.5.4", tag, "v8.5.4-pre"],
+      ["v8.5.3", tag + " " + tag, "v8.5.4-pre"],
+    ]
+  ) {
+    cases.push({
+      product: "tidb",
+      branch: "release-8.5",
+      baseline: "v8.5.3",
+      ref,
+      refspec,
+      version,
+    });
+  }
   for (const tc of cases) {
-    await t.step(`${tc.product}/${tc.ref}`, () => {
+    const label = tc.refspec ? `${tc.ref} ${tc.refspec}` : tc.ref;
+    await t.step(`${tc.product}/${label}`, () => {
       const tmp = Deno.makeTempDirSync();
       try {
         const dir = `${tmp}/repo`, output = `${tmp}/output`;
@@ -230,10 +256,11 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
             "--allow-read",
             "--allow-write",
             new URL("scripts/flow/build/versioning-strategy.ts", root).pathname,
-            `--git_version_file=${output}/raw-version.txt`,
-            `--contain_branches_file=${output}/branches.txt`,
-            `--save_build_git_tag_file=${output}/new-tag`,
-            `--save_release_version_file=${output}/release-version.txt`,
+            ...compute.args.map((arg) =>
+              arg.replaceAll("$(params.git-ref)", tc.ref)
+                .replaceAll("$(params.git-refspec)", tc.refspec ?? "")
+                .replaceAll("/workspace/", `${output}/`)
+            ),
           ]);
         }
         const want = tc.version === "raw"

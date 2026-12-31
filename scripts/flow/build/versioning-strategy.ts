@@ -78,6 +78,7 @@ function candidateVersion(rv: semver.SemVer): builtControl {
  * Computes the release version and new git tag based on the raw version and commit branches.
  * @param {string} rawVersion The raw version string.
  * @param {string[]} commitInBranches The branches the commit is in.
+ * @param {string} gitRef Fully qualified ref supplied only by a tag-create route.
  * @returns {builtControl} The computed release version and new git tag.
  */
 export function compute(
@@ -87,11 +88,16 @@ export function compute(
 ): builtControl {
   const normalizedRawVersion = rawVersion.trim();
   const rv = semver.parse(normalizedRawVersion);
-  const hasNextgenReleaseBranch = commitInBranches.some(isNextgenReleaseBranch);
-  // Only a tag push may report a released version. Everything else — a branch
-  // push, a pull request — uses the branch semantics below.
-  const triggeredByTag = /^refs\/tags\//.test((gitRef ?? "").trim());
+  // Check GA and FIPS before the nextgen shortcut. A commit may carry
+  // several tags, so a different tag on that commit cannot authorize this one.
+  if (isGaVer(rv)) {
+    if (gitRef !== `refs/tags/${normalizedRawVersion}`) {
+      return candidateVersion(rv);
+    }
+    return { releaseVersion: "v" + semver.format(rv) };
+  }
 
+  const hasNextgenReleaseBranch = commitInBranches.some(isNextgenReleaseBranch);
   if (
     hasNextgenReleaseBranch &&
     /^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9]+-g[0-9a-f]+)?(?:-dirty)?$/.test(
@@ -103,25 +109,6 @@ export function compute(
       normalizedRawVersion,
     );
     return { releaseVersion: normalizedRawVersion };
-  }
-
-  // A released version belongs to the tag that carries it. A branch push whose
-  // head sits on `v8.5.7` — a branch cut from a release tag, for example — makes
-  // `git describe` return that same version, and reporting it would publish, or
-  // overwrite, the released artifact from a ref nobody released.
-  if (!triggeredByTag && isGaVer(rv)) {
-    console.warn(
-      "Not a tag build, so the released version",
-      normalizedRawVersion,
-      "becomes a candidate:",
-    );
-    return candidateVersion(rv);
-  }
-
-  // If it's a GA version, return it directly
-  if (isGaVer(rv)) {
-    console.info("it's a normal GA version.");
-    return { releaseVersion: "v" + semver.format(rv) };
   }
 
   // Check if the current branch is a release branch.
@@ -253,6 +240,7 @@ function main() {
       "contain_branches",
       "contain_branches_file",
       "git_ref",
+      "git_refspec",
       "save_release_version_file",
       "save_build_git_tag_file",
     ],
@@ -276,9 +264,8 @@ function main() {
         --git_version_file=<file>       The file containing the current git version
         --contain_branches=<branch>     The branch to contain
         --contain_branches_file=<file>  The file containing the branches to contain
-        --git_ref=<ref>                 The git ref that triggered the build; a
-                                        ref outside refs/tags/ never reports a
-                                        released version
+        --git_ref=<ref>                 Checkout name (bare name for tags)
+        --git_refspec=<refspec>         Fetch refspec from the trigger
         --save_release_version_file=<file>  The file to save the release version (default: release_version.txt)
         --save_build_git_tag_file=<file>    The file to save the build git tag (default: build_git_tag.txt)
     `);
@@ -289,10 +276,16 @@ function main() {
     Deno.readTextFileSync(flags.git_version_file!);
   const currentBranch = flags.contain_branches ||
     Deno.readTextFileSync(flags.contain_branches_file!);
+  // Single-platform tag builds fetch just the tag. Shared tag builds
+  // also fetch all branches for branch containment checks.
+  const tag = `refs/tags/${flags.git_ref}`;
+  const tagSpec = `+${tag}:${tag}`;
+  const isTag = flags.git_refspec === tagSpec ||
+    flags.git_refspec === `+refs/heads/*:refs/heads/* ${tagSpec}`;
   const ret = compute(
     rawVersion,
     currentBranch.split("\n"),
-    flags.git_ref ?? "",
+    isTag ? tag : "",
   );
 
   // Save results for next step

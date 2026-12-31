@@ -12,6 +12,8 @@ spec:
       description: The git revision
     - name: git-ref
       description: The git branch
+    - name: tag-refspec
+      default: ""
     - name: component
       description: component name, tidb|tikv|pd|tiflow|tiflash, etc...
     - name: profile
@@ -78,7 +80,7 @@ spec:
           - name: git-url
             value: $(tt.params.git-url)
           - name: git-refspec
-            value: $(tt.params.git-refspec)
+            value: $(tt.params.git-refspec)$(tt.params.tag-refspec)
           - name: git-revision
             value: $(tt.params.git-revision)
           - name: git-ref
@@ -166,7 +168,7 @@ spec:
           - name: git-url
             value: $(tt.params.git-url)
           - name: git-refspec
-            value: $(tt.params.git-refspec)
+            value: $(tt.params.git-refspec)$(tt.params.tag-refspec)
           - name: git-revision
             value: $(tt.params.git-revision)
           - name: git-ref

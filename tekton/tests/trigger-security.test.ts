@@ -308,3 +308,90 @@ Deno.test("a Serverless product still names its own repository", () => {
     "the Serverless route takes its component from the product",
   );
 });
+
+Deno.test("tag routes supply an explicit tag refspec and keep the bare checkout name", () => {
+  const binding = load<{ spec: { params: { name: string; value: string }[] } }>(
+    "tekton/v1/triggers/bindings/github-tag-create.yaml",
+  );
+  const value = (key: string) =>
+    binding.spec.params.find((p) => p.name === key)?.value;
+  assertEquals(value("git-ref"), "$(body.ref)");
+  assertEquals(
+    value("tag-refspec"),
+    " +refs/tags/$(body.ref):refs/tags/$(body.ref)",
+  );
+  for (const path of yamlFiles(triggerDirectory)) {
+    const text = Deno.readTextFileSync(path);
+    if (text.includes("ref: github-tag-create")) {
+      assert(/type: (fake-)?github-tag-create\b/.test(text), path);
+    }
+  }
+
+  for (const suffix of ["", "-single-platform"]) {
+    const trigger = load<Trigger>(
+      fakeGithubDirectory + "fake-github-tag-create" + suffix + ".yaml",
+    );
+    const body = manualPayload("pingcap/tidb", "tag-create", "dev");
+    body.ref = "v8.5.3";
+    const headers = {
+      "ce-type": manualEventType("tag-create"),
+      "ce-paramplatform": suffix ? "linux/amd64" : "",
+    };
+    assert(filter(trigger, body, headers));
+    assert(filter(trigger, { ...body, ref: "v8.5.3-fips" }, headers));
+    assert(!filter(trigger, { ...body, ref_type: "branch" }, headers));
+    assert(!filter(trigger, { ...body, ref: "v8.5.3-rc extra" }, headers));
+    if (suffix) {
+      assertEquals(overlay(trigger, "source", body, headers, "ref"), body.ref);
+      assertEquals(
+        overlay(trigger, "source", body, headers, "refspec"),
+        "+refs/tags/v8.5.3:refs/tags/v8.5.3",
+      );
+    }
+  }
+});
+
+Deno.test("devbuild pushes reject tag refs on both Linux routes", () => {
+  for (const suffix of ["", "-single-platform"]) {
+    const trigger = load<Trigger>(
+      fakeGithubDirectory + "fake-github-branch-push" + suffix + ".yaml",
+    );
+    const headers = {
+      "ce-type": manualEventType("branch-push"),
+      "ce-paramplatform": suffix ? "linux/amd64" : "",
+    };
+    const body = manualPayload("pingcap/tidb", "branch-push", "dev");
+    assert(filter(trigger, body, headers));
+    assert(filter(trigger, { ...body, ref: body.after }, headers));
+    assert(!filter(trigger, { ...body, ref: "refs/tags/v8.5.3" }, headers));
+  }
+});
+
+Deno.test("shared tag builds keep the branch fetch and only extend Linux refspecs", () => {
+  type Param = { name: string; default?: string; value?: string };
+  type Run = { spec: { pipelineRef: { name: string }; params: Param[] } };
+  for (const template of ["linux", "all-platforms-mac"]) {
+    const { spec } = load<
+      { spec: { params: Param[]; resourcetemplates: Run[] } }
+    >(
+      `tekton/v1/triggers/templates/_/build-component-${template}.yaml`,
+    );
+    assertEquals(
+      spec.params.find((p) => p.name === "tag-refspec")?.default,
+      "",
+    );
+    assertEquals(
+      spec.params.find((p) => p.name === "git-refspec")?.default,
+      "+refs/heads/*:refs/heads/*",
+    );
+    for (const run of spec.resourcetemplates) {
+      const linux = !run.spec.pipelineRef.name.endsWith("-darwin-mac");
+      assertEquals(
+        run.spec.params.find((p) => p.name === "git-refspec")?.value,
+        linux
+          ? "$(tt.params.git-refspec)$(tt.params.tag-refspec)"
+          : "$(tt.params.git-refspec)",
+      );
+    }
+  }
+});

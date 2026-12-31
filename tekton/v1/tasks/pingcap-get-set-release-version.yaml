@@ -84,13 +84,13 @@ spec:
         - run
         - --allow-read
         - --allow-write
-        - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@32e6febe3b962c91be5b95d9a4a8bc6a28e1d14c/scripts/flow/build/versioning-strategy.ts
+        - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@57679c2958d988d3a436f3fd78e152ef7d36f827/scripts/flow/build/versioning-strategy.ts
       args:
         - --git_version_file=/workspace/raw-version.txt
         - --contain_branches_file=/workspace/branches.txt
-        # Only a tag push may report a released version; a branch pushed at a
-        # released commit becomes a candidate instead.
+        # The checkout name alone cannot distinguish a tag from a branch.
         - --git_ref=$(params.git-ref)
+        - --git_refspec=$(params.git-refspec)
         - --save_build_git_tag_file=/workspace/new-tag
         - --save_release_version_file=/workspace/release-version.txt
     - name: validate-version

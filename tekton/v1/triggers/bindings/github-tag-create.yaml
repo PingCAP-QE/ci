@@ -12,5 +12,9 @@ spec:
       value: "https://github.com/$(body.repository.full_name).git"
     - name: git-ref
       value: "$(body.ref)"
+    # Append the exact tag to the Linux branch fetch. The leading space
+    # separates the two refspecs for git-init.
+    - name: tag-refspec
+      value: " +refs/tags/$(body.ref):refs/tags/$(body.ref)"
     - name: git-revision
       value: "$(body.ref)"

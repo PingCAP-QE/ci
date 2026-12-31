@@ -5,11 +5,13 @@ The table below maps the input git version and branches to the expected version 
 
 ## Triggering Ref
 
-A released version is only reported when the tag itself triggered the build, i.e.
-when the triggering ref is under `refs/tags/`. The same `git describe` output
-also appears when a branch is pushed at a released commit — a branch cut from a
-release tag, for example — and there the build is published as a candidate so an
-unreleased ref cannot fabricate, or overwrite, a released artifact.
+Only a tag creation whose full ref matches the version from `git describe`
+can keep a GA or FIPS version. Tekton passes the bare checkout name and the
+fetch refspec. Tag creation fetches `+refs/tags/<tag>:refs/tags/<tag>`,
+optionally preceded by the standard all-branches fetch. A branch name or
+a wildcard tag fetch alone cannot identify a release. A branch or PR at
+the same commit gets a candidate version, including on nextgen branches.
+A different tag at the same commit cannot authorize the described release.
 
 | Description | Git Show Version | Commit in Branches | Triggering ref | Release version | New Build Tag |
 |-------------|------------------|-------------------|----------------|-----------------|---------------|

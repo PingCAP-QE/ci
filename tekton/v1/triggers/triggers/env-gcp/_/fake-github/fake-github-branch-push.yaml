@@ -12,6 +12,8 @@ spec:
       params:
         - name: filter
           value: >-
+            body.after.matches('^[0-9a-f]{40}$') &&
+            (body.ref.startsWith('refs/heads/') || body.ref == body.after) &&
             {'dev': '${TIBUILD_REGISTRY_DEV}', 'hotfix': '${TIBUILD_REGISTRY_HOTFIX}'}[extensions.scenario].matches(
               '^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
             (
