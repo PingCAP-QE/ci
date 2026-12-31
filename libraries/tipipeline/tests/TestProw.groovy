@@ -84,6 +84,27 @@ class TestProw {
         }
 
         @Test
+        void shouldOnlyCacheGitPacksAndRefsForPrimaryCheckouts() {
+            def caches = []
+            script.binding.setVariable('cache', { Map options, Closure body ->
+                caches << options
+                body()
+            })
+            script.binding.setVariable('retry', { int attempts, Closure body -> body() })
+
+            [pr: refs(), branch: refs() + [pulls: []]].each { kind, input ->
+                script.checkoutRefsWithCache(input)
+                def options = caches.last()
+                assertEquals(kind, script.gitCacheIncludes(), options.includes)
+                assertEquals(kind, 'packs/' + script.getCacheKey('git', input), options.key)
+                def expected = script.getRestoreKeys('git', input).collect { 'packs/' + it }
+                assertEquals(kind, expected, options.restoreKeys)
+            }
+            assertEquals([], caches[0].restoreKeys)
+            assertTrue(caches[1].key.startsWith(caches[1].restoreKeys[0]))
+        }
+
+        @Test
         void shouldOnlyReuseTheExactPullRequestWorkspace() {
             final peer = 'tikv/pd'
             final key = script.getCacheKey('git', refs(), peer)
