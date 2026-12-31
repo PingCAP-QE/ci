@@ -134,7 +134,7 @@ awk '
 repo=jenkins/jobs/pingcap-qe/tidb-test
 for pipeline in "$repo"/*/*/Jenkinsfile; do
   template=pod.yaml
-  if grep -Fq 'container("utils")' "$pipeline"; then template=pod-utils.yaml; fi
+  if grep -Fq 'container("utils")' "$pipeline"; then template="pod-utils.yaml"; fi
   checkout="$repo/common/checkout/$template"
   grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
   yq -e '.spec.serviceAccountName == "github-reader"' "$checkout" >/dev/null
@@ -184,3 +184,24 @@ for pipeline in "$tiproxy"/latest/*/Jenkinsfile; do
 done
 yq -e '.spec.serviceAccountName == "github-reader" and
   .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$checkout" >/dev/null
+
+# New PR consumers of tidb-test must keep the credential out of build and test Pods.
+for pipeline in jenkins/jobs/{pingcap/tidb,tikv/tikv}/*/*/Jenkinsfile; do
+  grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+  if grep -Fq 'serviceAccountName: github-reader' "${pipeline%/*}/pod.yaml" 2>/dev/null; then
+    grep -Fq 'ci.pingcap.net/sa-token-containers: golang' "${pipeline%/*}/pod.yaml"
+    grep -Fq "defaultContainer 'golang'" "$pipeline"
+    continue
+  fi
+  grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$pipeline"
+  awk '
+    /stage[(]/ { reader = /Checkout tidb-test/ }
+    /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE,/ { if (!reader) exit 1; pods++ }
+    /defaultContainer .*checkout/ { if (!reader) exit 1; containers++ }
+    /component[.]checkout.*PingCAP-QE\/tidb-test[.]git/ { if (!reader) exit 1; fetches++ }
+    /stash name: .*tidb-test-source.*excludes: .*git/ { if (!reader) exit 1; sources++ }
+    /unstash .*tidb-test-source/ { if (reader) exit 1; restores++ }
+    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
+    END { if (pods != 1 || containers != 1 || fetches != 1 || sources != 1 || restores != 1) exit 1 }
+  ' "$pipeline" || { echo "Invalid private peer checkout in $pipeline" >&2; exit 1; }
+done

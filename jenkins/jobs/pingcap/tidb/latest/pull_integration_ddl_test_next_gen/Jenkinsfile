@@ -5,6 +5,7 @@
 final BRANCH_ALIAS = 'latest'
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final K8S_NAMESPACE = "jenkins-tidb"
+final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"
 final POD_TEMPLATE_FILE = "jenkins/jobs/${GIT_FULL_REPO_NAME}/${BRANCH_ALIAS}/${JOB_BASE_NAME}/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
@@ -31,6 +32,27 @@ pipeline {
         // parallelsAlwaysFailFast() // disable for debug.
     }
     stages {
+        stage('Checkout tidb-test') {
+            agent {
+                kubernetes {
+                    namespace K8S_NAMESPACE
+                    yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
+                    retries 2
+                    defaultContainer 'checkout'
+                }
+            }
+            options { skipDefaultCheckout() }
+            steps {
+                dir('tidb-test') {
+                    retry(2) {
+                        script {
+                            component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title)
+                        }
+                    }
+                    stash name: 'tidb-test-source', includes: '**/*', excludes: '.git/**'
+                }
+            }
+        }
         stage('Checkout') {
             steps {
                 dir(REFS.repo) {
@@ -38,14 +60,8 @@ pipeline {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
-                dir("tidb-test") {
-                    cache(path: "./", includes: prow.gitCacheIncludes(), key: prow.getCacheKey('git', REFS, 'PingCAP-QE/tidb-test')) {
-                        retry(2) {
-                            script {
-                                component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title)
-                            }
-                        }
-                    }
+                dir('tidb-test') {
+                    unstash 'tidb-test-source'
                 }
             }
         }
