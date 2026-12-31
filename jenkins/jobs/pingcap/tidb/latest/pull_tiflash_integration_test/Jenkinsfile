@@ -34,6 +34,7 @@ pipeline {
                     script {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
+                    stash name: 'checkout-source', useDefaultExcludes: false, excludes: '.git/**'
                 }
             }
         }
@@ -110,9 +111,8 @@ pipeline {
                     stage('Restore cache') {
                         steps {
                             dir(REFS.repo) {
-                                cache(path: "./", includes: '**/*', key: prow.getCacheKey('git', REFS)) {
-                                    sh 'ls -lh'
-                                }
+                                unstash 'checkout-source'
+                                sh 'ls -lh'
                             }
                             dir(REFS.repo) {
                                 cache(path: "./bin", includes: '**/*', key: prow.getCacheKey('binary', REFS, 'vector-search-test')) {

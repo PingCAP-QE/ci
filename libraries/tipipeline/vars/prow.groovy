@@ -15,10 +15,8 @@ def checkoutRefsWithCacheLock(refs, int timeout = 5, boolean withSubmodule = fal
 }
 
 def checkoutRefsWithCache(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
-    // includes limits what we save. Isolate both lookup paths from existing full workspaces.
-    final namespace = 'packs/'
-    final cacheKey = namespace + getCacheKey('git', refs)
-    final restoreKeys = getRestoreKeys('git', refs).collect { namespace + it }
+    final cacheKey = getCacheKey('git-packs', refs)
+    final restoreKeys = getRestoreKeys('git-packs', refs)
     cache(path: "./", includes: gitCacheIncludes(), key: cacheKey, restoreKeys: restoreKeys) {
         retry(2) {
             checkoutRefs(refs, timeout, withSubmodule, gitBaseUrl)
@@ -496,7 +494,7 @@ def gitCacheIncludes() {
 // JOB_NAME identifies the caller, even when several jobs fetch the same peer.
 // The peer is a literal owner/repo in the Jenkinsfile, never a PR title or ref.
 // Use a fresh namespace so no build can restore a legacy workspace.
-private String gitCachePrefix(refs, String peer) {
+private String gitCachePrefix(refs, String peer, String kind) {
     assertRefsMatchJob(refs)
     if (peer && (!(peer ==~ /[A-Za-z0-9_-][A-Za-z0-9._-]*\/[A-Za-z0-9_-][A-Za-z0-9._-]*/) || peer.contains('..'))) {
         throw new IllegalArgumentException('Expected a peer repository in owner/repo form')
@@ -508,12 +506,15 @@ private String gitCachePrefix(refs, String peer) {
     // Keep the branch in one path segment so "main/branch-next" cannot
     // match the restore prefix for "main". The grammar above excludes @.
     final source = peer ? "peer/${peer}" : 'primary'
-    return "git-v2/${env.JOB_NAME}/${source}/${branch.replace('/', '@')}/".toString()
+    // The include list limits writes only. Keep pack-only lookups separate
+    // from old full workspaces, including branch fallback and inline callers.
+    final namespace = kind == 'git-packs' ? 'packs/' : ''
+    return "${namespace}git-v2/${env.JOB_NAME}/${source}/${branch.replace('/', '@')}/".toString()
 }
 
 def getCacheKey(prefixFolder, refs, part = '') {
-    if (prefixFolder == 'git') {
-        final prefix = gitCachePrefix(refs, part)
+    if (prefixFolder in ['git', 'git-packs']) {
+        final prefix = gitCachePrefix(refs, part, prefixFolder)
         if (!(refs.base_sha ==~ /[0-9a-f]{7,40}/)) {
             throw new IllegalArgumentException('Expected a base SHA for the Git cache')
         }
@@ -542,8 +543,8 @@ def getCacheKey(prefixFolder, refs, part = '') {
 // PR workspaces are exact-key only. Branch jobs may seed the next build
 // of the same job, source repository and target branch.
 def getRestoreKeys(prefixFolder, refs, part = '') {
-    if (prefixFolder == 'git') {
-        return refs.pulls ? [] : [gitCachePrefix(refs, part) + 'branch-']
+    if (prefixFolder in ['git', 'git-packs']) {
+        return refs.pulls ? [] : [gitCachePrefix(refs, part, prefixFolder) + 'branch-']
     }
     final prefix = ([prefixFolder, refs.org, refs.repo, part] - '').join('/')
     return ["${prefix}/branch-${refs.base_ref}-".toString()]
