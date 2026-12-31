@@ -115,8 +115,8 @@ for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
 done
 
-# The ordinary Pod merges public code. The reader fetches a pinned extension
-# and, on build jobs only, the plugin. Only source stashes return to the job.
+# Release checks and DDL v1 run entirely on the public source. Keep the
+# reader visible to Replay only for builds and enterprise unit tests.
 for job in release-8.1/ghpr_{build,check,unit_test} \
            release-9.0-beta/pull_{build,check,unit_test,unit_test_ddlv1}; do
   dir="$tidb/$job"
@@ -124,20 +124,29 @@ for job in release-8.1/ghpr_{build,check,unit_test} \
   yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
     .spec.automountServiceAccountToken == false and
     .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod.yaml" >/dev/null
+  if [[ "$job" == *_check || "$job" == *_ddlv1 ]]; then
+    grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$pipeline"
+    if grep -Eq 'tidbRelease|CHECKOUT_POD_TEMPLATE_FILE|component[.]checkout' "$pipeline"; then
+      echo "Unexpected private checkout in $pipeline" >&2
+      exit 1
+    fi
+    continue
+  fi
   grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$pipeline"
-  grep -Fq 'git ls-tree HEAD -- pkg/extension/enterprise' "$pipeline"
-  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$pipeline"
-  grep -Fq "component.checkoutSingle('https://github.com/pingcap-inc/enterprise-extensions.git', extensionSha)" "$pipeline"
-  expected=1
-  if [[ "$job" == *_build ]]; then expected=2; fi
-  awk -v expected="$expected" '
+  grep -Fq 'extensionSha = tidbRelease.checkout(REFS)' "$pipeline"
+  grep -Fq 'tidbRelease.prepareWorkspace(REFS)' "$pipeline"
+  if [[ "$job" == *_build ]]; then
+    grep -Fq 'tidbRelease.stashDependencies(extensionSha, REFS, TEST_PLUGIN)' "$pipeline"
+    grep -Fq 'tidbRelease.restorePlugin()' "$pipeline"
+  else
+    grep -Fq 'tidbRelease.stashDependencies(extensionSha, REFS)' "$pipeline"
+  fi
+  awk '
     /stage[(]/ { reader = /Checkout private dependencies/ }
     /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE/ { if (!reader) exit 1; pods++ }
-    /component[.]checkout/ { if (!reader) exit 1; fetches++ }
-    /stash name:/ && /excludes: .*git/ { if (!reader) exit 1; sources++ }
-    /unstash / { if (reader) exit 1; restores++ }
-    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
-    END { if (pods != 1 || fetches != expected || sources != expected || restores != expected) exit 1 }
+    /tidbRelease[.]stashDependencies[(]/ { if (!reader) exit 1; fetches++ }
+    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]|tidbRelease[.](checkout|prepareWorkspace|restorePlugin)/ { exit 1 }
+    END { if (pods != 1 || fetches != 1) exit 1 }
   ' "$pipeline" || { echo "Invalid release checkout in $pipeline" >&2; exit 1; }
 done
 

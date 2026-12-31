@@ -67,16 +67,18 @@ automount disabled. Each stage has a separate workspace.
 
 ### TiDB release-8.1 and release-9.0-beta enterprise checkouts
 
-This split applies to release-8.1 `ghpr_build`, `ghpr_check` and
-`ghpr_unit_test`, and release-9.0-beta `pull_build`, `pull_check`,
-`pull_unit_test` and `pull_unit_test_ddlv1`.
+Only release-8.1 `ghpr_build` and `ghpr_unit_test`, and release-9.0-beta
+`pull_build` and `pull_unit_test` need private sources. Both check jobs
+and the beta DDL v1 unit job use the public checkout without submodules.
 
-The ordinary build Pod checks out the public PR and reads the enterprise
-gitlink from the merged tree. The shared checkout Pod receives the commit
-ID and fetches the extension from a fixed repository. Only the two build jobs
-fetch the plugin when plugin tests are enabled. Only source files return via
-build-local stashes. Keep the PR workspace, caches and build steps out of
-the reader Pod. Verify private checkout on a production build after merge.
+The [tidbRelease helper](../../libraries/tipipeline/vars/tidbRelease.groovy)
+merges the PR with the normal isolated cache and validates the extension
+gitlink on the build agent. Keep the checkout Pod declaration in the
+Jenkinsfile so Replay can identify and exclude production reader jobs.
+Inside that Pod, `stashDependencies` fetches the pinned extension from a
+fixed repository and optionally the plugin for build jobs. Only source
+files return to the regular agent. Verify a cold checkout and enterprise
+tests on ordinary builds after merge.
 
 ### TiDB MySQL matrix jobs
 

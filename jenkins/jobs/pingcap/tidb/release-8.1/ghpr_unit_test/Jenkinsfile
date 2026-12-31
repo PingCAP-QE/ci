@@ -27,20 +27,9 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                dir(REFS.repo) {
-                    script {
-                        prow.checkoutRefsWithCacheLock(REFS)
-                        // Read only the gitlink. Never use a PR's .gitmodules URL in the reader Pod.
-                        def entry = sh(returnStdout: true, script: 'git ls-tree HEAD -- pkg/extension/enterprise').trim()
-                        if (!(entry ==~ /160000 commit [0-9a-f]{40}\tpkg\/extension\/enterprise/)) {
-                            error('Expected the enterprise extension submodule at pkg/extension/enterprise')
-                        }
-                        extensionSha = entry.split()[2]
-                    }
-                }
+                script { extensionSha = tidbRelease.checkout(REFS) }
             }
         }
-
         stage('Checkout private dependencies') {
             agent {
                 kubernetes {
@@ -52,25 +41,12 @@ pipeline {
             }
             options { skipDefaultCheckout() }
             steps {
-                dir('enterprise-extensions') {
-                    retry(2) {
-                        script {
-                            component.checkoutSingle('https://github.com/pingcap-inc/enterprise-extensions.git', extensionSha)
-                        }
-                    }
-                    stash name: 'extension-source', includes: '**/*', excludes: '.git/**'
-                }
+                script { tidbRelease.stashDependencies(extensionSha, REFS) }
             }
         }
-
         stage('Prepare bazel workspace') {
             steps {
-                dir(REFS.repo) {
-                    dir('pkg/extension/enterprise') {
-                        unstash 'extension-source'
-                    }
-                    script { bazel.prepareWorkspace() }
-                }
+                script { tidbRelease.prepareWorkspace(REFS) }
             }
         }
         stage('Test') {

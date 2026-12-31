@@ -6,10 +6,7 @@
 final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-8.1/ghpr_check/pod.yaml"
-final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
-
-def extensionSha
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -35,45 +32,13 @@ pipeline {
                 dir(REFS.repo) {
                     script {
                         prow.checkoutRefsWithCacheLock(REFS)
-                        // Read only the gitlink. Never use a PR's .gitmodules URL in the reader Pod.
-                        def entry = sh(returnStdout: true, script: 'git ls-tree HEAD -- pkg/extension/enterprise').trim()
-                        if (!(entry ==~ /160000 commit [0-9a-f]{40}\tpkg\/extension\/enterprise/)) {
-                            error('Expected the enterprise extension submodule at pkg/extension/enterprise')
-                        }
-                        extensionSha = entry.split()[2]
                     }
                 }
             }
         }
-
-        stage('Checkout private dependencies') {
-            agent {
-                kubernetes {
-                    namespace K8S_NAMESPACE
-                    yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
-                    retries 2
-                    defaultContainer 'checkout'
-                }
-            }
-            options { skipDefaultCheckout() }
-            steps {
-                dir('enterprise-extensions') {
-                    retry(2) {
-                        script {
-                            component.checkoutSingle('https://github.com/pingcap-inc/enterprise-extensions.git', extensionSha)
-                        }
-                    }
-                    stash name: 'extension-source', includes: '**/*', excludes: '.git/**'
-                }
-            }
-        }
-
         stage('Prepare bazel workspace') {
             steps {
                 dir(REFS.repo) {
-                    dir('pkg/extension/enterprise') {
-                        unstash 'extension-source'
-                    }
                     script { bazel.prepareWorkspace() }
                 }
             }
