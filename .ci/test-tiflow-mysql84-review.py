@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the trial's contracts and actual embedded shell snippets."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -136,6 +137,67 @@ sys.exit(1 if port == os.environ.get('FAIL_PORT') or counts[port] <= int(os.envi
     def run_shell(self, script, **env):
         return subprocess.run(["sh", "-ec", script], cwd=self.root, env=dict(self.env, **env),
                               text=True, capture_output=True, timeout=10)
+
+    def ghost_archive(self):
+        source = self.root / "source"
+        self.executable(source / "gh-ost", '#!/bin/sh\necho "fixture gh-ost $*"\n')
+        archive = self.root / "fixture.tar.gz"
+        subprocess.run(["tar", "-czf", str(archive), "-C", str(source), "gh-ost"], check=True)
+        for name in ["tidb-server", "pd-server", "tikv-server"]:
+            self.executable(self.root / "bin" / name)
+        self.executable(self.tools / "wget", '#!/bin/sh\ncp "$ARCHIVE" gh-ost.tar.gz\n')
+        return archive
+
+    def test_ghost_release_is_pinned_and_verified_before_extraction(self):
+        script = shell_step("download gh-ost")
+        self.assertIn("/v1.1.11/gh-ost-linux-amd64.tar.gz", script)
+        self.assertIn("d1b001f8468a74a7cca3006abb9b1d99af93de3978efe30ef3178c60bf6d2b4c  gh-ost.tar.gz", script)
+        self.assertLess(script.index("sha256sum -c -"), script.index("tar -xzf"))
+        self.assertIn("./gh-ost --version", script)
+
+    def test_ghost_download_checksum_success(self):
+        archive = self.ghost_archive()
+        script = shell_step("download gh-ost")
+        # Substitute only the digest for this local archive; execute the real shell step.
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        script = re.sub(r"[a-f0-9]{64}  gh-ost.tar.gz", digest + "  gh-ost.tar.gz", script)
+        result = self.run_shell(script, ARCHIVE=str(archive))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("fixture gh-ost --version", result.stdout)
+        self.assertFalse((self.root / "bin/gh-ost.tar.gz").exists())
+
+    def test_ghost_download_checksum_mismatch_stops_before_extraction(self):
+        archive = self.ghost_archive()
+        result = self.run_shell(shell_step("download gh-ost"), ARCHIVE=str(archive))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAILED", result.stdout)
+        self.assertFalse((self.root / "bin/gh-ost").exists())
+
+    def metadata_instrumentation(self, **env):
+        self.executable(self.tools / "mysql", '''#!/usr/bin/env python3
+import os, pathlib, sys
+args = sys.argv[1:]
+port = args[args.index('-P') + 1]
+with pathlib.Path('metadata-ports').open('a') as f:
+    f.write(port + '\\n')
+if args[-1].startswith('SELECT COUNT(*)'):
+    print('0' if port == os.environ.get('MISSING_PORT') else '1')
+else:
+    assert args[-1] == "UPDATE performance_schema.setup_instruments SET ENABLED='YES', TIMED='YES' WHERE NAME='wait/lock/metadata/sql/mdl'"
+''')
+        return self.run_shell(shell_step("enable metadata lock instrumentation", "'''"), **env)
+
+    def test_metadata_lock_instrument_enabled_for_both_upstreams(self):
+        result = self.metadata_instrumentation()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "metadata-ports").read_text().splitlines(), ["3306", "3306", "3307", "3307"])
+        self.assertLess(PIPELINE.index('sh label: "wait mysql ready"'),
+                        PIPELINE.index('sh label: "enable metadata lock instrumentation"'))
+
+    def test_missing_metadata_lock_instrument_fails_closed(self):
+        result = self.metadata_instrumentation(MISSING_PORT="3306")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unavailable on port 3306", result.stderr)
 
     def readiness(self, **env):
         result = self.run_shell(shell_step("wait mysql ready", "'''"), **env)
