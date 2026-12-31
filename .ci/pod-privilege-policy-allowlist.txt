@@ -68,11 +68,11 @@ hostPath	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	mod
 
 # --- running as UID 0 ---
 runAsUser	^jenkins/jobs/pingcap/tidb/latest/merged_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
-runAsUser	^jenkins/jobs/pingcap/tidb/latest/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
-runAsUser	^jenkins/jobs/pingcap/tidb/release\-7\.5/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
-runAsUser	^jenkins/jobs/pingcap/tidb/release\-8\.1/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
-runAsUser	^jenkins/jobs/pingcap/tidb/release\-8\.5/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
-runAsUser	^jenkins/jobs/pingcap/tidb/release\-9\.0\-beta/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
+runAsUser	^jenkins/jobs/pingcap/tidb/latest/pull_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
+runAsUser	^jenkins/jobs/pingcap/tidb/release\-7\.5/pull_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
+runAsUser	^jenkins/jobs/pingcap/tidb/release\-8\.1/pull_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
+runAsUser	^jenkins/jobs/pingcap/tidb/release\-8\.5/pull_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
+runAsUser	^jenkins/jobs/pingcap/tidb/release\-9\.0\-beta/pull_integration_nodejs_test/pod-test\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^prow\-jobs/ti\-community\-infra/configs/presubmits\.yaml$	main	2027-05-31	pre-existing: the flux CLI image defaults to a non-root user that the job predates; untouched by the removal of pull-configs-validate-orgs
 runAsUser	^jenkins/jobs/pingcap/tiproxy/latest/merged_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home
 runAsUser	^jenkins/jobs/pingcap/tiproxy/latest/pull_integration_nodejs_test/pod\.yaml$	<pod>	2027-05-31	nodejs integration tooling writes root-owned paths; revisit when the image owns a non-root home

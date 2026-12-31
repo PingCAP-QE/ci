@@ -1,21 +1,15 @@
 apiVersion: v1
 kind: Pod
+metadata:
+  annotations:
+    ci.pingcap.net/sa-token-containers: golang
 spec:
+  serviceAccountName: github-reader
   securityContext:
     fsGroup: 1000
   containers:
     - name: golang
       image: "ghcr.io/pingcap-qe/ci/jenkins:v2026.3.29-14-g90ae7ef-go1.25"
-      tty: true
-      resources:
-        requests:
-          memory: 4Gi
-          cpu: "2"
-        limits:
-          memory: 4Gi
-          cpu: "2"
-    - name: python
-      image: "us-docker.pkg.dev/pingcap-testing-account/internal/test/jenkins/django-tidb-test:latest"
       tty: true
       resources:
         requests:

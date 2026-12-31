@@ -5,8 +5,8 @@
 
 final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
-final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.1/ghpr_mysql_test/pod.yaml"
+final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.1/ghpr_mysql_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
 prow.setPRDescription(REFS)
@@ -17,27 +17,6 @@ pipeline {
         parallelsAlwaysFailFast()
     }
     stages {
-        stage('Checkout tidb-test') {
-            agent {
-                kubernetes {
-                    namespace K8S_NAMESPACE
-                    yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
-                    retries 2
-                    defaultContainer 'checkout'
-                }
-            }
-            options { skipDefaultCheckout() }
-            steps {
-                dir('tidb-test') {
-                    retry(2) {
-                        script {
-                            component.checkoutSupportBatch('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
-                        }
-                    }
-                    stash name: 'tidb-test-source', includes: '**/*', excludes: '.git/**'
-                }
-            }
-        }
         stage('Checkout & Prepare') {
             agent {
                 kubernetes {
@@ -57,6 +36,16 @@ pipeline {
                         sh label: 'tidb-server', script: 'ls bin/tidb-server || make server'
                     }
                 }
+                dir("tidb-test") {
+                    retry(2) {
+                        script {
+                            component.checkoutSupportBatch('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
+                        }
+                    }
+                    sh "git branch && git status"
+                    sh 'touch ws-${BUILD_TAG}'
+                    stash name: 'tidb-test', includes: '**/*'
+                }
             }
         }
         stage('MySQL Tests') {
@@ -71,7 +60,7 @@ pipeline {
                     kubernetes {
                         namespace K8S_NAMESPACE
                         defaultContainer 'golang'
-                        yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+                        yaml pod_label.withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)
                         retries 2
                         workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
                     }
@@ -89,8 +78,7 @@ pipeline {
                                 }
                             }
                             dir('tidb-test') {
-                                unstash 'tidb-test-source'
-                                sh 'touch ws-${BUILD_TAG}'
+                                unstash 'tidb-test'
                                 sh 'ls mysql_test' // if cache missed, fail it(should not miss).
                                 dir('mysql_test') {
                                     sh label: "part ${PART}", script: 'TIDB_SERVER_PATH=${WORKSPACE}/tidb/bin/tidb-server ./test.sh 1 ${PART}'
