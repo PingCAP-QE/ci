@@ -4,7 +4,6 @@
 @Library('tipipeline') _
 
 final BRANCH_ALIAS = 'latest'
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final K8S_NAMESPACE = 'jenkins-tidb'
 final POD_TEMPLATE_FILE = "jenkins/jobs/${GIT_FULL_REPO_NAME}/${BRANCH_ALIAS}/${JOB_BASE_NAME}/pod.yaml"
@@ -40,13 +39,13 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
                 dir("tidb-test") {
                     retry(2) {
                         script {
-                            component.checkoutSupportBatch('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title, REFS, GIT_CREDENTIALS_ID)
+                            component.checkoutSupportBatch('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
                         }
                     }
                 }

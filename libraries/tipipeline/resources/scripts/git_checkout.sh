@@ -35,6 +35,18 @@ merge_shas=${TIPIPELINE_CHECKOUT_MERGE_SHAS:-}
 merges=${TIPIPELINE_CHECKOUT_MERGES:-}
 sentinel=${TIPIPELINE_CHECKOUT_SENTINEL:-1}
 
+# Discard local execution settings before even the first Git operation. A
+# submodule uses a gitfile pointing into its parent, not a standalone cache.
+if [ -L .git ]; then
+    echo "Refusing a symlinked .git directory" >&2
+    exit 1
+fi
+if [ -d .git ]; then
+    rm -rf -- .git/hooks .git/info .git/config .git/config.worktree
+fi
+# Cover gitfiles and hooks inherited from templates or global configuration.
+export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+${GIT_CONFIG_PARAMETERS} }'core.hooksPath=/dev/null'"
+
 git --version
 git init
 git rev-parse --resolve-git-dir .git

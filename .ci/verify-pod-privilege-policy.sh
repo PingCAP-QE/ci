@@ -106,6 +106,37 @@ while [[ "$#" -gt 0 ]]; do
 done
 set -- "${file_args[@]+"${file_args[@]}"}"
 
+# Check the whole ledger even when only the allowlist changed. Bash read
+# collapses adjacent tabs, so an empty date could otherwise become the reason.
+# String comparison below requires real, zero-padded calendar dates.
+ledger=/dev/null
+if [[ -f "${ALLOWLIST_FILE}" ]]; then
+  ledger="${ALLOWLIST_FILE}"
+fi
+LC_ALL=C TODAY="${TODAY}" awk -F '\t' '
+  function valid_date(s, y, m, d) {
+    if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return 0
+    y = substr(s, 1, 4) + 0
+    m = substr(s, 6, 2) + 0
+    d = substr(s, 9, 2) + 0
+    if (y < 1 || m < 1 || m > 12 || d < 1) return 0
+    if (m == 2) return d <= 28 + (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))
+    return d <= ((m == 4 || m == 6 || m == 9 || m == 11) ? 30 : 31)
+  }
+  BEGIN {
+    if (!valid_date(ENVIRON["TODAY"])) {
+      print "ERROR: --today must be a valid YYYY-MM-DD date"
+      exit 2
+    }
+  }
+  /^[[:space:]]*$/ || /^[[:space:]]*#/ { next }
+  NF != 5 || $1 !~ /[^[:space:]]/ || $2 !~ /[^[:space:]]/ || $3 !~ /[^[:space:]]/ ||
+    !valid_date($4) || $5 !~ /[^[:space:]]/ {
+    printf "ERROR: %s:%d: expected 5 nonempty tab-separated fields with a valid YYYY-MM-DD review date in column 4\n", FILENAME, FNR
+    exit 1
+  }
+' "${ledger}" >&2
+
 if ! command -v yq >/dev/null 2>&1; then
   echo "ERROR: yq (mikefarah/yq v4) is required" >&2
   exit 1

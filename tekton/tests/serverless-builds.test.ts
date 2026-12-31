@@ -11,6 +11,8 @@ import {
   filter,
   type Header,
   load,
+  manualEventType,
+  manualPayload,
   overlay,
   payload,
   precedingExtensions,
@@ -356,6 +358,11 @@ Deno.test("Linux builds require the broker helper", () => {
     "tekton/v1/tasks/pingcap-build-binaries-linux.yaml",
   );
   const build = task.spec.steps.find((step) => step.name === "build")!;
+  assertEquals(
+    stepEnv(build, {}).GIT_SSH_COMMAND,
+    "ssh -o StrictHostKeyChecking=yes",
+    "SSH dependencies must use trusted host keys",
+  );
   const script = build.script.split(
     'script="/workspace/build-package-artifacts.sh"',
   )[0];
@@ -528,7 +535,10 @@ Deno.test("image builds resolve the commit metadata where git is available", () 
 });
 
 const routeDirectory = "tekton/v1/triggers/triggers/env-gcp/_/fake-github/";
-const cseRepositories = ["tidbcloud/cloud-storage-engine", "pingcap/ticse"];
+const retiredSources = [
+  "tidbcloud/cloud-storage-engine",
+  "tidbcloud/tiflash-cse",
+];
 
 Deno.test("shared Devbuild routes pin product/revision and select one platform run", async (t) => {
   const routes = [
@@ -555,7 +565,7 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
           // Devbuild accepts only the allow-listed upstream repositories;
           // a renamed/arbitrary fork must not be selectable.
           const repo = `tidbcloud/${product}`;
-          const body = payload(repo, routeKind);
+          const body = manualPayload(repo, routeKind, "dev");
           if (kind === "commit") body.ref = sha;
           // The tag name need not be a formal release version for Devbuild.
           if (kind === "tag-create") body.ref = "custom-build-tag";
@@ -647,7 +657,7 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
             );
           }
           header["ce-paramplatform"] = `linux/${arch}`;
-          header["ce-type"] = `net.pingcap.tibuild.hotfix.${event}`;
+          body.tibuild = { scenario: "hotfix" };
           assertEquals(
             candidates.filter((route) => filter(route.trigger, body, header))
               .length,
@@ -656,8 +666,11 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
 
           // A renamed / arbitrary fork keeps a different full name and is
           // rejected by the strict full_name allowlist.
-          header["ce-type"] = `net.pingcap.tibuild.devbuild.${event}`;
-          const renamedFork = payload("custom-owner/custom-fork", routeKind);
+          const renamedFork = manualPayload(
+            "custom-owner/custom-fork",
+            routeKind,
+            "dev",
+          );
           if (kind === "commit") renamedFork.ref = sha;
           if (kind === "tag-create") renamedFork.ref = "custom-build-tag";
           assertEquals(
@@ -673,23 +686,17 @@ Deno.test("shared Devbuild routes pin product/revision and select one platform r
   }
 });
 
-Deno.test("legacy canonical events and old products retain shared route behavior", () => {
+Deno.test("canonical events and existing products retain shared route behavior", () => {
   for (const kind of ["branch-push", "pr", "tag-create"]) {
     const trigger = load<Trigger>(
       `${routeDirectory}fake-github-${kind}-single-platform.yaml`,
     );
     const header: Header = {
-      "ce-type": "net.pingcap.tibuild.devbuild.push",
+      "ce-type": manualEventType(kind),
       "ce-paramplatform": "linux/amd64",
     };
     for (const product of products) {
-      const body = payload(`tidbcloud/${product}`, kind);
-      header["ce-type"] = "net.pingcap.tibuild.devbuild." +
-        ({
-          "branch-push": "push",
-          pr: "pull_request",
-          "tag-create": "create",
-        }[kind]);
+      const body = manualPayload(`tidbcloud/${product}`, kind, "dev");
       assert(filter(trigger, body, header));
       assertEquals(overlay(trigger, "component", body, header), product);
       assertEquals(
@@ -700,23 +707,14 @@ Deno.test("legacy canonical events and old products retain shared route behavior
     for (
       const [repo, component, timeout] of [
         ["pingcap/tidb", "tidb", "40m"],
-        [
-          "tidbcloud/cloud-storage-engine",
-          "tikv",
-          "2h30m",
-        ],
         ["pingcap/ticse", "tikv", "2h30m"],
-        [
-          "tidbcloud/tiflash-cse",
-          "tiflash",
-          "2h",
-        ],
+        ["pingcap/tiflash", "tiflash", "5h"],
       ]
     ) {
-      const body = payload(repo, kind);
+      const body = manualPayload(repo, kind, "dev");
       header["ce-paramproduct"] = component;
-      for (const engine of ["devbuild", "hotfix"]) {
-        header["ce-type"] = `net.pingcap.tibuild.${engine}.push`;
+      for (const scenario of ["dev", "hotfix"]) {
+        body.tibuild = { scenario };
         assert(filter(trigger, body, header));
         assertEquals(overlay(trigger, "component", body, header), component);
         assertEquals(
@@ -726,9 +724,7 @@ Deno.test("legacy canonical events and old products retain shared route behavior
 
         assertEquals(
           overlay(trigger, "registry", body, header),
-          `us-docker.pkg.dev/pingcap-testing-account/${
-            engine === "hotfix" ? "hotfix" : "dev"
-          }`,
+          `us-docker.pkg.dev/pingcap-testing-account/${scenario}`,
         );
         assertEquals(
           overlay(trigger, "source", body, header, "revision"),
@@ -760,16 +756,15 @@ Deno.test("old products retain multi-platform and Darwin routing", () => {
       const [repo, product, expected] of [
         // Allow-listed upstream repositories keep multi-platform/Darwin routing.
         ["pingcap/tidb", "tidb", 1],
-        ["tidbcloud/cloud-storage-engine", "tikv", 1],
         ["pingcap/ticse", "tikv", 1],
         // Renamed / arbitrary forks are rejected: the allowlist keys on full_name.
         ["custom-owner/custom-fork", "tidb", 0],
         ["custom-owner/tidb", "tidb", 0],
       ] as const
     ) {
-      const body = payload(repo, kind);
+      const body = manualPayload(repo, kind, "dev");
       const header: Header = {
-        "ce-type": "net.pingcap.tibuild.devbuild.push",
+        "ce-type": manualEventType(kind),
         "ce-paramproduct": product,
       };
       for (
@@ -792,14 +787,16 @@ Deno.test("old products retain multi-platform and Darwin routing", () => {
   }
 });
 
-Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", async (t) => {
+Deno.test("TiCSE uses pingcap/ticse and keeps TiKV manual-build contracts", async (t) => {
   for (const kind of ["branch-push", "pr", "tag-create"]) {
     const routes = ["", "-single-platform", "-darwin"].map((suffix) =>
       load<Trigger>(`${routeDirectory}fake-github-${kind}${suffix}.yaml`)
     );
-    for (const repo of cseRepositories) {
-      const body = payload(repo, kind);
-      for (const engine of ["devbuild", "hotfix"]) {
+    {
+      const repo = "pingcap/ticse";
+      const body = manualPayload(repo, kind, "dev");
+      for (const scenario of ["dev", "hotfix"]) {
+        body.tibuild = { scenario };
         for (const product of ["", "tikv", repo.split("/")[1]]) {
           for (
             const platform of [
@@ -812,16 +809,10 @@ Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", 
             ]
           ) {
             await t.step(
-              `${repo}/${kind}/${engine}/${product}/${platform}`,
+              `${repo}/${kind}/${scenario}/${product}/${platform}`,
               () => {
                 const header: Header = {
-                  "ce-type": `net.pingcap.tibuild.${engine}.${
-                    {
-                      "branch-push": "push",
-                      pr: "pull_request",
-                      "tag-create": "create",
-                    }[kind]
-                  }`,
+                  "ce-type": manualEventType(kind),
                   "ce-paramproduct": product,
                   "ce-paramplatform": platform,
                   // CSE source identity and revision remain payload-derived.
@@ -858,9 +849,7 @@ Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", 
                 }
                 assertEquals(
                   overlay(trigger, "registry", body, header),
-                  `us-docker.pkg.dev/pingcap-testing-account/${
-                    engine === "hotfix" ? "hotfix" : "dev"
-                  }`,
+                  `us-docker.pkg.dev/pingcap-testing-account/${scenario}`,
                 );
                 for (
                   const [profile, expected] of [["", "release"], [
@@ -926,11 +915,13 @@ Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", 
       }
     }
     const header: Header = {
+      "ce-type": manualEventType(kind),
       "ce-paramproduct": "tikv",
       "ce-paramgithubrepo": "pingcap/ticse",
     };
     for (
       const repo of [
+        ...retiredSources,
         "pingcap/cloud-storage-engine",
         "tidbcloud/ticse",
         "custom-owner/ticse",
@@ -940,7 +931,9 @@ Deno.test("TiCSE keeps both source identities and TiKV manual-build contracts", 
       for (const platform of ["", "linux/amd64", "darwin/arm64"]) {
         header["ce-paramplatform"] = platform;
         assertEquals(
-          routes.filter((route) => filter(route, payload(repo, kind), header))
+          routes.filter((route) =>
+            filter(route, manualPayload(repo, kind, "dev"), header)
+          )
             .length,
           0,
           repo,
@@ -955,7 +948,8 @@ Deno.test("TiCSE formal routes preserve branches, tags and the version placehold
   const push = load<Trigger>(`${directory}git-push-branch-build-ng.yaml`);
   const tag = load<Trigger>(`${directory}git-create-tag-build-ng.yaml`);
   const branch = load<Trigger>(`${directory}git-create-branch-ng.yaml`);
-  for (const repo of cseRepositories) {
+  {
+    const repo = "pingcap/ticse";
     const body = payload(repo, "branch-push");
     for (
       const name of [
@@ -1032,6 +1026,7 @@ Deno.test("TiCSE formal routes preserve branches, tags and the version placehold
   );
   for (
     const repo of [
+      ...retiredSources,
       "pingcap/cloud-storage-engine",
       "tidbcloud/ticse",
       "custom-owner/ticse",

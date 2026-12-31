@@ -68,10 +68,18 @@ presubmits:
       skip_if_only_changed: *skip_if_only_changed
       max_concurrency: 3
       spec:
-        # The broker needs the Pod's projected ServiceAccount token.
+        # Prow's clonerefs needs the Pod token. Kubernetes skips injection
+        # into the PR container when its default mount path is already taken.
         automountServiceAccountToken: true
+        volumes:
+          - name: no-api-access
+            emptyDir: {}
         containers:
           - name: run-test
+            volumeMounts:
+              - name: no-api-access
+                mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                readOnly: true
             image: ghcr.io/pingcap-qe/cd/builders/tiflash:v2025.8.10-2-gc9e3144-centos7
             imagePullPolicy: Always
             command: [bash, -ce]

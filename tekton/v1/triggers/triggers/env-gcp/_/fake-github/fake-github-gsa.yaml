@@ -6,19 +6,17 @@ metadata:
     type: fake-github-gsa
 spec:
   interceptors:
-    # The existing tibuild EventListener verifies the body HMAC first.
+    # el-tibuild verifies the body signature and selects only GSA PRs.
     # Registration and credential authorization stay in the token brokers.
     - name: validate private source event
       ref: { name: cel }
       params:
         - name: filter
           value: >-
-            has(body.tibuild) && body.tibuild.scenario == 'gsa' && !has(body.tibuild.registry) &&
             body.repository.full_name.matches('^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+-ghsa(-[a-z0-9]{4}){3}$') &&
             body.repository.name == body.repository.full_name.split('/')[1] &&
             header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64'] &&
             '${TIBUILD_REGISTRY_GSA}'.matches('^[a-z0-9-]+-docker[.]pkg[.]dev/[a-z0-9-]+/[a-z0-9._-]+$') &&
-            header.canonical('ce-type') in ['net.pingcap.tibuild.devbuild.pull_request', 'net.pingcap.tibuild.hotfix.pull_request', 'net.pingcap.tibuild.gsa.pull_request'] &&
             body.pull_request.number > 0 && body.pull_request.head.sha.matches('^[0-9a-f]{40}$')
         - name: overlays
           value:
@@ -32,7 +30,7 @@ spec:
       params:
         - name: filter
           value: >-
-            extensions.upstream.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tidbcloud/cloud-storage-engine', 'tidbcloud/tiflash-cse', 'tikv/pd', 'tikv/tikv']
+            extensions.upstream.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tikv/pd', 'tikv/tikv']
         - name: overlays
           value:
             - key: resource-config
@@ -104,14 +102,8 @@ spec:
                     'cpu': '3',
                     'memory': '12Gi'
                   },
-                  'cloud-storage-engine': {
+                  'ticse': {
                     'timeout': '2h30m',
-                    'sourceWsSize': '100Gi',
-                    'cpu': '12',
-                    'memory': '48Gi'
-                  },
-                  'tiflash-cse': {
-                    'timeout': '2h',
                     'sourceWsSize': '100Gi',
                     'cpu': '12',
                     'memory': '48Gi'
@@ -128,11 +120,11 @@ spec:
                     'cpu': '12',
                     'memory': '56Gi'
                   }
-                }[extensions.upstream.full_name == 'pingcap/ticse' ? 'cloud-storage-engine' : extensions.upstream.name]
+                }[extensions.upstream.name]
             - key: custom-params
               expression: >-
                 {
-                  'builder-image': (has(body.tibuild) && has(body.tibuild.builderImage)) ? body.tibuild.builderImage : '',
+                  'builder-image': has(body.tibuild.builderImage) ? body.tibuild.builderImage : '',
                   'profile': header.canonical('ce-paramProfile') == '' ?
                   'release' : (header.canonical('ce-paramProfile') == 'community' ? 'release' : header.canonical('ce-paramProfile')),
                   'os': header.canonical('ce-paramPlatform').split('/')[0],
@@ -142,12 +134,7 @@ spec:
                 }
             - key: component
               expression: >-
-                (extensions.upstream.full_name.startsWith('tidbcloud/') || extensions.upstream.full_name == 'pingcap/ticse') ? {
-                  'tidbcloud/tiflash-cse': 'tiflash',
-                  'tidbcloud/cloud-storage-engine': 'tikv',
-                  'pingcap/ticse': 'tikv',
-                }[extensions.upstream.full_name]
-                : extensions.upstream.name
+                extensions.upstream.full_name == 'pingcap/ticse' ? 'tikv' : extensions.upstream.name
             - key: registry
               expression: "'${TIBUILD_REGISTRY_GSA}'"
             # Use the PR base for plugin resolution. A rerun may only have the PR number and SHA.

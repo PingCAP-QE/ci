@@ -151,8 +151,10 @@ spec:
       env:
         - name: CARGO_NET_GIT_FETCH_WITH_CLI
           value: "true"
+        # The broker rewrites GitHub SSH URLs to HTTPS. Other SSH hosts
+        # must already be trusted by the builder.
         - name: GIT_SSH_COMMAND
-          value: "ssh -o StrictHostKeyChecking=no"
+          value: "ssh -o StrictHostKeyChecking=yes"
         # Fail fast instead of prompting when no credential helper can answer.
         - name: GIT_TERMINAL_PROMPT
           value: "0"

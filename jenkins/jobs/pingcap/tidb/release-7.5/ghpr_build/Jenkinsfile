@@ -3,7 +3,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.5/ghpr_build/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
@@ -28,7 +27,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID, withSubmodule = true)
+                        prow.checkoutRefsWithCacheLock(REFS, 5, true)
                     }
                 }
             }
@@ -65,10 +64,10 @@ pipeline {
             when { not { expression { REFS.base_ref ==~ /^feature[\/_].*/ || REFS.base_ref ==~ /^release-fts-[0-9]+$/ } } } // skip for feature and release-fts branches.
             steps {
                 dir('enterprise-plugin') {
-                    cache(path: "./", includes: '**/*', key: "git/pingcap-inc/enterprise-plugin/rev-${REFS.pulls[0].sha}", restoreKeys: ['git/pingcap-inc/enterprise-plugin/rev-']) {
+                    cache(path: "./", includes: prow.gitCacheIncludes(), key: prow.getCacheKey('git', REFS, 'pingcap-inc/enterprise-plugin')) {
                         retry(2) {
                             script {
-                                component.checkout('git@github.com:pingcap-inc/enterprise-plugin.git', 'plugin', REFS.base_ref, REFS.pulls[0].title, GIT_CREDENTIALS_ID)
+                                component.checkout('git@github.com:pingcap-inc/enterprise-plugin.git', 'plugin', REFS.base_ref, REFS.pulls[0].title)
                             }
                         }
                     }

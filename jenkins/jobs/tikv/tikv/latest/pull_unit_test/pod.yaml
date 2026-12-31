@@ -6,7 +6,7 @@ spec:
     fsGroup: 1000
   containers:
     - name: runner
-      image: "ghcr.io/pingcap-qe/ci/jenkins/tikv:v2026.3.22-4-gd9d1135"
+      image: "ghcr.io/pingcap-qe/ci/jenkins/tikv:v2026.12.27-2-g45e508e8b"
       imagePullPolicy: Always
       tty: true
       resources:

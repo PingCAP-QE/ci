@@ -20,6 +20,7 @@ export const products = [
 export type Body = Record<string, CelInput>;
 export type Header = Record<string, string>;
 export interface Trigger {
+  metadata?: { labels?: { type?: string } };
   spec: {
     bindings?: { name?: string; value?: string; ref?: string }[];
     interceptors: {
@@ -81,12 +82,44 @@ export function evaluate(
   return value;
 }
 
+// Execute the selector-specific admission rule before any Trigger CEL.
+const listener: Record<string, { filter: string; scenario: string }> = JSON
+  .parse(
+    Deno.readTextFileSync(
+      new URL("fixtures/tibuild-listener.json", import.meta.url),
+    ),
+  );
+
+export function matchingBuildGroups(body: Body, header: Header) {
+  return Object.keys(listener).filter((type) =>
+    evaluate(listener[type].filter, body, header) === true
+  );
+}
+
+function listenerRoute(trigger: Trigger) {
+  const type = trigger.metadata?.labels?.type;
+  if (!type?.startsWith("fake-github-") && type !== "tibuild-refresh") return;
+  if (!listener[type]) throw Error("Missing TiBuild selector: " + type);
+  return listener[type];
+}
+
+function listenerExtensions(
+  trigger: Trigger,
+  body: Body,
+  header: Header,
+): Body {
+  const route = listenerRoute(trigger);
+  return route ? { scenario: evaluate(route.scenario, body, header) } : {};
+}
+
 export function filter(
   trigger: Trigger,
   body: Body,
   header: Header = {},
 ): boolean {
-  const extensions: Body = {};
+  const route = listenerRoute(trigger);
+  if (route && evaluate(route.filter, body, header) !== true) return false;
+  const extensions = listenerExtensions(trigger, body, header);
   for (const [index, interceptor] of trigger.spec.interceptors.entries()) {
     const param = interceptor.params.find((param) => param.name === "filter");
     if (
@@ -152,7 +185,7 @@ export function precedingExtensions(
   body: Body,
   header: Header,
 ): Body {
-  const extensions: Body = {};
+  const extensions = listenerExtensions(trigger, body, header);
   for (const interceptor of trigger.spec.interceptors.slice(0, -1)) {
     applyOverlays(interceptor, body, header, extensions);
   }
@@ -175,7 +208,28 @@ export function payload(repo: string, kind: string): Body {
     body.ref_type = "tag";
   }
   if (kind === "pr") {
+    body.action = "opened";
     body.pull_request = { number: 42n, head: { sha }, base: { ref: "main" } };
   }
   return body;
+}
+
+// Manual requests must carry explicit scenario metadata. Keep payload() bare
+// for native GitHub events and missing-metadata rejection tests.
+export function manualPayload(
+  repo: string,
+  kind: string,
+  scenario: string,
+): Body {
+  return { ...payload(repo, kind), tibuild: { scenario } };
+}
+
+export function manualEventType(kind: string): string {
+  const action: Record<string, string> = {
+    "branch-push": "push",
+    pr: "pull_request",
+    "tag-create": "create",
+  };
+  if (!action[kind]) throw new Error("Unknown build kind: " + kind);
+  return "net.pingcap.tibuild.devbuild." + action[kind];
 }

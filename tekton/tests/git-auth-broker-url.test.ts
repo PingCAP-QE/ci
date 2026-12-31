@@ -31,6 +31,7 @@ const GCP_BINDINGS = [
   "gcp-hotfix-build-params.yaml",
   "gcp-internal-build-params.yaml",
   "gcp-ng-build-params.yaml",
+  "gcp-test-tools-build-params.yaml",
 ];
 
 interface Param {

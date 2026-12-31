@@ -1,9 +1,8 @@
 # struct ref: https://pkg.go.dev/sigs.k8s.io/prow/pkg/config#Presubmit
 presubmits:
   PingCAP-QE/ee-infra:
-    # Validate-only: `tofu plan` needs cloud credentials and would run
-    # pull-request-authored HCL with them, so planning is not part of the PR
-    # path. fmt/init -backend=false/validate need no provider credentials.
+    # Both jobs run without cloud credentials or a deployment backend.
+    # Restrict tofu test to the two suites that use mocks and plan-only runs.
     - name: pull-ee-infra-validate-gcp-terraform
       decorate: true
       # The repository is private, so clonerefs needs a credential. This image
@@ -15,33 +14,57 @@ presubmits:
         utility_images:
           clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
       max_concurrency: 1
-      run_if_changed: "^terraform/gcp/pingcap-testing-account/.*\\.tf$"
+      # Includes the IAM role model in README.md, guards, locks and mock tests.
+      run_if_changed: '^terraform/gcp/pingcap-testing-account/'
       branches:
         - ^main$
       spec:
-        # The broker identifies the caller by ServiceAccount, so the Pod needs
-        # its projected token. Prow decorates with automountServiceAccountToken:
-        # false unless the job asks for it.
+        # Prow's clonerefs needs the Pod token. Kubernetes skips injection
+        # into the PR container when its default mount path is already taken.
         automountServiceAccountToken: true
+        volumes:
+          - name: no-api-access
+            emptyDir: {}
         containers:
           - name: main
+            volumeMounts:
+              - name: no-api-access
+                mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                readOnly: true
             image: ghcr.io/opentofu/opentofu:1.12
             command: [sh, -ce]
             args:
               - |
                 cd terraform/gcp/pingcap-testing-account
+                # Name each guard so removing one fails the job.
+                bash scripts/check-artifact-registry-reader-scope.sh
+                bash scripts/check-artifact-registry-writer-scope.sh
+                bash scripts/check-deployer-roles.sh
+                bash scripts/check-log-bucket.sh
+                bash scripts/check-node-pool-kubelet.sh
+                bash scripts/check-plan-reader-scope.sh
+
                 echo "🔧 tofu fmt"
                 tofu fmt -check -recursive
                 echo "📦 tofu init"
                 tofu init -backend=false
                 echo "🔍 tofu validate"
                 tofu validate
+
+                # A missing test filter can otherwise succeed with zero tests.
+                test -s tests/security-registry.tftest.hcl
+                tofu test -filter=tests/security-registry.tftest.hcl
+
+                # Test GKE as its own root with the same lock and installed provider.
+                cp .terraform.lock.hcl modules/gke-cluster/
+                cd modules/gke-cluster
+                test -s tests/logging.tftest.hcl
+                tofu init -backend=false -plugin-dir=../../.terraform/providers
+                tofu test -filter=tests/logging.tftest.hcl
             resources:
               limits:
                 memory: 256Mi
                 cpu: 200m
-    # Validate-only, same reason as the GCP job: no TencentCloud keys are
-    # mounted for PR-authored HCL.
     - name: pull-ee-infra-validate-tencentcloud-terraform
       decorate: true
       # Same broker-backed clonerefs as the GCP job: no standing credential.
@@ -49,19 +72,30 @@ presubmits:
         utility_images:
           clonerefs: ghcr.io/pingcap-qe/ci/prow-clonerefs-broker@sha256:0f224e31a80592d4bf18c69b2d8026deba92b3b36b72e38e48da8d96d54bb857
       max_concurrency: 1
-      run_if_changed: "^terraform/tencentcloud/.*\\.tf$"
+      # Credential hygiene also checks the root ignore rules and tracked files anywhere in Git.
+      run_if_changed: '^\.gitignore$|^terraform/tencentcloud/(tidb-cicd/|.*\.tf$)|(^|/)(.*\.(tfstate|tfplan)(\..*)?|plan\.out)$'
       branches:
         - ^main$
       spec:
-        # Same as the GCP job: the broker needs the Pod identity.
+        # Prow's clonerefs needs the Pod token. Kubernetes skips injection
+        # into the PR container when its default mount path is already taken.
         automountServiceAccountToken: true
+        volumes:
+          - name: no-api-access
+            emptyDir: {}
         containers:
           - name: main
+            volumeMounts:
+              - name: no-api-access
+                mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                readOnly: true
             image: ghcr.io/opentofu/opentofu:1.12
             command: [sh, -ce]
             args:
               - |
                 cd terraform/tencentcloud/tidb-cicd
+                bash scripts/check-credential-hygiene.sh
+
                 echo "🔧 tofu fmt"
                 tofu fmt -check -recursive
                 echo "📦 tofu init"

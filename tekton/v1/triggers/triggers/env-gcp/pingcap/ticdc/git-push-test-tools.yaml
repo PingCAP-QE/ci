@@ -1,0 +1,35 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: Trigger
+metadata:
+  name: git-push-pingcap-ticdc-test-tools
+  labels:
+    type: github-branch-push
+    github-owner: pingcap
+    github-repo: ticdc
+    profile: test-tools
+spec:
+  interceptors:
+    - name: filter on repository and master branch
+      ref: { name: cel }
+      params:
+        - name: filter
+          value: >-
+            body.repository.full_name == 'pingcap/ticdc' &&
+            body.ref == 'refs/heads/master' &&
+            body.after.matches('^[0-9a-f]{40}$') &&
+            body.after != '0000000000000000000000000000000000000000'
+
+  bindings:
+    - ref: github-branch-push
+    - ref: gcp-test-tools-build-params
+    - { name: component, value: ticdc }
+    - { name: profile, value: test-tools }
+    - { name: os, value: linux }
+    - { name: arch, value: amd64 }
+    - { name: timeout, value: 30m }
+    - { name: source-ws-size, value: 50Gi }
+    - { name: builder-resources-memory, value: 16Gi }
+    - { name: builder-resources-cpu, value: "4" }
+
+  template:
+    ref: build-component-single-platform

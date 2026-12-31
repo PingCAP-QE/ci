@@ -5,7 +5,6 @@
 
 final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
-final GIT_CREDENTIALS_ID = 'github-bot-ssh'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/pull_br_integration_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_PD = component.computeArtifactOciTagFromPR('pd', REFS.base_ref, REFS.pulls[0].title, 'master')
@@ -41,7 +40,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
 
                     cache(path: "./bin", includes: '**/*', key: prow.getCacheKey('binary', REFS, 'br-integration-test')) {
@@ -133,7 +132,7 @@ pipeline {
                                             exit 0
                                         fi
                                         ls /tmp/backup_restore_test
-                                        find /tmp/backup_restore_test/ -type f -name "*.log" -print0 |
+                                        find /tmp/backup_restore_test/ -type f \\( -name "*.log" -o -name "*.log.*.gz" \\) -print0 |
                                             tar --null -T - -cvzf log-${TEST_GROUP}.tar.gz
                                     """
                                     if (collectStatus != 0) {

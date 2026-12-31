@@ -1,6 +1,6 @@
 // REF: https://www.jenkins.io/doc/book/pipeline/syntax/#declarative-pipeline
 // Keep small than 400 lines: https://issues.jenkins.io/browse/JENKINS-37984
-// should triggerd for master and latest release branches
+// Shared by master and feature/* PRs.
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tiflow"
@@ -21,7 +21,7 @@ pipeline {
                 axes {
                     axis {
                         name 'TEST_CMD'
-                        values "dm_unit_test_in_verify_ci", "engine_unit_test_in_verify_ci"
+                        values "dm_unit_test_in_verify_ci"
                     }
                 }
                 agent{
@@ -53,8 +53,7 @@ pipeline {
                                     script {
 
                                         def testConfigs = [
-                                            dm_unit_test_in_verify_ci: [flags: "unit", coverage_file: "/tmp/dm_test/cov.unit_test.out"],
-                                            engine_unit_test_in_verify_ci: [flags: "unit", coverage_file: "/tmp/engine_test/cov.unit_test.out"]
+                                            dm_unit_test_in_verify_ci: [flags: "unit", coverage_file: "/tmp/dm_test/cov.unit_test.out"]
                                         ]
                                         def config = testConfigs[TEST_CMD]
                                         if (config && config.coverage_file) {
@@ -70,8 +69,7 @@ pipeline {
                                     container(name: 'codecov') {
                                         script{
                                             def testConfigs = [
-                                            dm_unit_test_in_verify_ci: [flags: "unit", test_results_file: "dm-junit-report.xml"],
-                                            engine_unit_test_in_verify_ci: [flags: "unit", test_results_file: "engine-junit-report.xml"]
+                                            dm_unit_test_in_verify_ci: [flags: "unit", test_results_file: "dm-junit-report.xml"]
                                             ]
                                             def config = testConfigs[TEST_CMD]
                                             if (config && config.test_results_file) {

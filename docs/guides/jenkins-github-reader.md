@@ -1,6 +1,11 @@
 # Tencent Jenkins private checkouts
 
-Use this only in a reviewed build template that needs private GitHub dependencies.
+Shared checkouts normalize GitHub SSH URLs to HTTPS. Public repositories
+use anonymous access and private GitHub repositories use Broker credentials.
+Use an anonymous HTTPS URL for other Git hosts. Do not pass `credentialsId`
+to `prow.checkoutPeer` or rely on an SSH agent.
+
+Use the reader identity only in a reviewed build template that needs private GitHub dependencies.
 Keep separate test Pods and public jobs on their ordinary identity.
 
 ```yaml
@@ -11,9 +16,12 @@ spec:
   serviceAccountName: github-reader
 ```
 
-TiDB uses `golang` for checkout. TiFlash uses `runner` for private ticse submodules in `merged_build`,
+TiDB normally uses `golang` for checkout. The three TiDB PR integration
+jobs below use `checkout`. TiFlash uses `runner` for private ticse submodules in `merged_build`,
 `merged_build_next_gen` and `merged_unit_test`, as well as in integration
-`pod-build.yaml` and unit `pod.yaml`. Leave `pod-test.yaml`, `jnlp`, and
+`pod-build.yaml` and unit `pod.yaml`. This includes both
+`release-9.0-beta` checkout Pods. Jenkins redirects the legacy SSH submodule
+URL to `pingcap/ticse` before Broker authentication. Leave `pod-test.yaml`, `jnlp`, and
 `utils` without a reader token. Check all stages referencing a template
 before opting in to avoid granting the same identity to later test Pods.
 
@@ -43,6 +51,29 @@ Both tiflash-scripts jobs run in jenkins-tiflow. Use the UID 1000
 agent without a reader mount. Verify read issuance for the private main
 repository and confirm the test agents have no broker-token volume.
 
+### TiDB PR integration jobs
+
+On latest, `pull_integration_common_test`, `pull_integration_ddl_test` and
+`pull_integration_mysql_test` share `pingcap/tidb/common/checkout/pod.yaml`.
+The reader Pod only fetches `PingCAP-QE/tidb-test` in `checkout` and stashes
+the source without Git metadata. Keep PR code, caches and build commands
+out of this stage.
+
+The next stage uses `pingcap/tidb/common/build/pod.yaml` to check out the
+public TiDB PR and build it in `golang`, download components in `utils`,
+and prepare the test stash. Each matrix uses its job-local `pod-test.yaml`.
+Build and test Pods run under the default ServiceAccount with token
+automount disabled. Each stage has a separate workspace.
+
+### TiDB release-9.0-beta pull_build
+
+The ordinary build Pod checks out the public PR and reads the enterprise
+gitlink from the merged tree. The shared checkout Pod receives the commit
+ID and fetches the extension from a fixed repository. It also fetches
+the plugin when plugin tests are enabled. Only source files return via
+build-local stashes. Keep the PR workspace, caches and build steps out of
+the reader Pod. Verify private checkout on a production build after merge.
+
 ### TiDB MySQL matrix jobs
 
 For latest and release-7.5 `ghpr_mysql_test`, latest
@@ -56,7 +87,9 @@ Pod IP and check that matrix Pods retain the default SA.
 
 ### TiCSE realcluster
 
-The legacy cloud-storage-engine job checks out pingcap/ticse in the
+Only `pingcap/ticse` triggers the realcluster presubmit. Keep the
+`tidbcloud/cloud-storage-engine` Jenkins job path for existing build links
+and history. The job checks out `pingcap/ticse` in the
 `checkout` container of `pod-main.yaml`. It uses the same image as `utils`
 for modern Git support. The CentOS 7 builder has Git 1.8.3.1, which lacks
 `--prune-tags` and `GIT_CONFIG_COUNT`. Keep the reader mount out of
@@ -84,3 +117,15 @@ receives the Broker token. The single-agent ghpr_build keeps that identity
 through the build. Separate test agents use the job-local pod.yaml without
 reader access. Check both agent specs and correlate checkout with a
 jenkins-tidb/github-reader contents-read event for PingCAP-QE/tidb-test.
+
+## TiProxy integration jobs
+
+TiProxy matrix jobs use `pingcap/tiproxy/common/checkout/pod.yaml` for
+checkout and preparation. Only `checkout` receives the reader token for
+`PingCAP-QE/tidb-test`. The `golang` container builds TiProxy and `utils`
+downloads binaries. Every matrix, including both SQLLogic groups, uses
+the job-local `pod.yaml` to run tests from the stash without the reader.
+The single-agent `pull_mysql_connector_test` keeps its own reader template.
+Keep the two reader grants in `.ci/pod-privilege-policy-allowlist.txt`
+anchored to those exact files. A directory wildcard could authorize a
+test Pod to request the same identity.
