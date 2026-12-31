@@ -15,10 +15,6 @@ spec:
     - name: git-ref
       type: string
       default: ""
-    - name: release-tag-ref
-      description: Full ref supplied by the tag creation route, independent of the checkout ref.
-      type: string
-      default: ""
     - name: git-refspec
       type: string
       default: ""
@@ -88,12 +84,13 @@ spec:
         - run
         - --allow-read
         - --allow-write
-        - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@ca9143681ae9537b601cb02a2d29dd97213ced55/scripts/flow/build/versioning-strategy.ts
+        - https://cdn.jsdelivr.net/gh/PingCAP-QE/ci@57679c2958d988d3a436f3fd78e152ef7d36f827/scripts/flow/build/versioning-strategy.ts
       args:
         - --git_version_file=/workspace/raw-version.txt
         - --contain_branches_file=/workspace/branches.txt
-        # A branch or PR may have a tag-shaped checkout ref.
-        - --git_ref=$(params.release-tag-ref)
+        # The checkout name alone cannot distinguish a tag from a branch.
+        - --git_ref=$(params.git-ref)
+        - --git_refspec=$(params.git-refspec)
         - --save_build_git_tag_file=/workspace/new-tag
         - --save_release_version_file=/workspace/release-version.txt
     - name: validate-version

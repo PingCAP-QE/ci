@@ -10,10 +10,6 @@ spec:
     - name: git-ref
       type: string
       default: master
-    - name: release-tag-ref
-      description: Full ref from a tag creation event. Empty for all other builds.
-      type: string
-      default: ""
     - name: git-refspec
       default: +refs/heads/*:refs/heads/*
       type: string
@@ -138,8 +134,6 @@ spec:
           value: $(params.git-ref)
         - name: git-refspec
           value: $(params.git-refspec)
-        - name: release-tag-ref
-          value: $(params.release-tag-ref)
       workspaces:
         - name: source
           workspace: source

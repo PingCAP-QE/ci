@@ -12,8 +12,6 @@ spec:
       description: The git revision
     - name: git-ref
       description: The git branch
-    - name: release-tag-ref
-      default: ""
     - name: component
       description: component name, tidb|tikv|pd|tiflow|tiflash, etc...
     - name: os
@@ -83,8 +81,6 @@ spec:
             value: $(tt.params.git-revision)
           - name: git-ref
             value: $(tt.params.git-ref)
-          - name: release-tag-ref
-            value: $(tt.params.release-tag-ref)
           - name: component
             value: $(tt.params.component)
           - name: profile

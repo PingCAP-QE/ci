@@ -309,48 +309,46 @@ Deno.test("a Serverless product still names its own repository", () => {
   );
 });
 
-Deno.test("only tag routes supply a qualified release ref", () => {
-  const name = "release-tag-ref";
+Deno.test("tag routes supply an explicit tag refspec and keep the bare checkout name", () => {
   const binding = load<{ spec: { params: { name: string; value: string }[] } }>(
     "tekton/v1/triggers/bindings/github-tag-create.yaml",
   );
   const value = (key: string) =>
     binding.spec.params.find((p) => p.name === key)?.value;
   assertEquals(value("git-ref"), "$(body.ref)");
-  assertEquals(value(name), "refs/tags/$(body.ref)");
-
-  for (const path of yamlFiles("tekton/v1/triggers/bindings/")) {
-    if (!path.endsWith("/github-tag-create.yaml")) {
-      assert(!Deno.readTextFileSync(path).includes(name), path);
-    }
-  }
+  assertEquals(
+    value("tag-refspec"),
+    " +refs/tags/$(body.ref):refs/tags/$(body.ref)",
+  );
   for (const path of yamlFiles(triggerDirectory)) {
     const text = Deno.readTextFileSync(path);
     if (text.includes("ref: github-tag-create")) {
       assert(/type: (fake-)?github-tag-create\b/.test(text), path);
     }
-    if (text.includes(name)) {
-      assert(
-        path.endsWith("/fake-github-tag-create-single-platform.yaml"),
-        path,
+  }
+
+  for (const suffix of ["", "-single-platform"]) {
+    const trigger = load<Trigger>(
+      fakeGithubDirectory + "fake-github-tag-create" + suffix + ".yaml",
+    );
+    const body = manualPayload("pingcap/tidb", "tag-create", "dev");
+    body.ref = "v8.5.3";
+    const headers = {
+      "ce-type": manualEventType("tag-create"),
+      "ce-paramplatform": suffix ? "linux/amd64" : "",
+    };
+    assert(filter(trigger, body, headers));
+    assert(filter(trigger, { ...body, ref: "v8.5.3-fips" }, headers));
+    assert(!filter(trigger, { ...body, ref_type: "branch" }, headers));
+    assert(!filter(trigger, { ...body, ref: "v8.5.3-rc extra" }, headers));
+    if (suffix) {
+      assertEquals(overlay(trigger, "source", body, headers, "ref"), body.ref);
+      assertEquals(
+        overlay(trigger, "source", body, headers, "refspec"),
+        "+refs/tags/v8.5.3:refs/tags/v8.5.3",
       );
     }
   }
-  const trigger = load<Trigger>(
-    fakeGithubDirectory + "fake-github-tag-create-single-platform.yaml",
-  );
-  const body = manualPayload("pingcap/tidb", "tag-create", "dev");
-  body.ref = "v8.5.3";
-  const headers = {
-    "ce-type": manualEventType("tag-create"),
-    "ce-paramplatform": "linux/amd64",
-  };
-  assert(filter(trigger, body, headers));
-  assertEquals(overlay(trigger, "source", body, headers, "ref"), body.ref);
-  assertEquals(
-    trigger.spec.bindings?.find((p) => p.name === name)?.value,
-    "refs/tags/$(extensions.source.ref)",
-  );
 });
 
 Deno.test("devbuild pushes reject tag refs on both Linux routes", () => {
@@ -369,33 +367,31 @@ Deno.test("devbuild pushes reject tag refs on both Linux routes", () => {
   }
 });
 
-Deno.test("Linux version resolution defaults to no release ref and forwards only the tag binding", () => {
+Deno.test("shared tag builds keep the branch fetch and only extend Linux refspecs", () => {
   type Param = { name: string; default?: string; value?: string };
   type Run = { spec: { pipelineRef: { name: string }; params: Param[] } };
-  const tag = (params: Param[]) =>
-    params.find((p) => p.name === "release-tag-ref");
-  for (const template of ["linux", "all-platforms-mac", "single-platform"]) {
+  for (const template of ["linux", "all-platforms-mac"]) {
     const { spec } = load<
       { spec: { params: Param[]; resourcetemplates: Run[] } }
     >(
       `tekton/v1/triggers/templates/_/build-component-${template}.yaml`,
     );
-    assertEquals(tag(spec.params)?.default, "");
+    assertEquals(
+      spec.params.find((p) => p.name === "tag-refspec")?.default,
+      "",
+    );
+    assertEquals(
+      spec.params.find((p) => p.name === "git-refspec")?.default,
+      "+refs/heads/*:refs/heads/*",
+    );
     for (const run of spec.resourcetemplates) {
-      if (run.spec.pipelineRef.name.endsWith("-darwin-mac")) continue;
-      assertEquals(tag(run.spec.params)?.value, "$(tt.params.release-tag-ref)");
+      const linux = !run.spec.pipelineRef.name.endsWith("-darwin-mac");
+      assertEquals(
+        run.spec.params.find((p) => p.name === "git-refspec")?.value,
+        linux
+          ? "$(tt.params.git-refspec)$(tt.params.tag-refspec)"
+          : "$(tt.params.git-refspec)",
+      );
     }
   }
-  const pipeline = load<{
-    spec: { params: Param[]; tasks: { name: string; params: Param[] }[] };
-  }>("tekton/v1/pipelines/pingcap-build-package-linux.yaml");
-  assertEquals(tag(pipeline.spec.params)?.default, "");
-  const version = pipeline.spec.tasks.find((t) =>
-    t.name === "get-release-ver"
-  )!;
-  assertEquals(tag(version.params)?.value, "$(params.release-tag-ref)");
-  const task = load<{ spec: { params: Param[] } }>(
-    "tekton/v1/tasks/pingcap-get-set-release-version.yaml",
-  );
-  assertEquals(tag(task.spec.params)?.default, "");
 });

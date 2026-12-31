@@ -89,7 +89,7 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
   );
   assertEquals(
     compute.args.join(" "),
-    "--git_version_file=/workspace/raw-version.txt --contain_branches_file=/workspace/branches.txt --git_ref=$(params.release-tag-ref) --save_build_git_tag_file=/workspace/new-tag --save_release_version_file=/workspace/release-version.txt",
+    "--git_version_file=/workspace/raw-version.txt --contain_branches_file=/workspace/branches.txt --git_ref=$(params.git-ref) --git_refspec=$(params.git-refspec) --save_build_git_tag_file=/workspace/new-tag --save_release_version_file=/workspace/release-version.txt",
   );
   assertEquals(compute.when, [{
     input: "$(params.component)",
@@ -102,7 +102,7 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
     branch: string;
     baseline: string;
     ref: string;
-    releaseTagRef?: string;
+    refspec?: string;
     remote?: string;
     commit?: boolean;
     version: string;
@@ -173,26 +173,32 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
       tag: "v8.5.3",
     },
   );
-  // A checkout ref alone, even one shaped like a tag, carries no release authority.
-  for (const ref of ["v8.5.3", "refs/tags/v8.5.3", "pull/42"]) {
+  const heads = "+refs/heads/*:refs/heads/*";
+  const tag = "+refs/tags/v8.5.3:refs/tags/v8.5.3";
+  for (
+    const [ref, refspec, version] of [
+      ["v8.5.3", tag, "v8.5.3"],
+      ["v8.5.3", heads + " " + tag, "v8.5.3"],
+      ["v8.5.3", heads, "v8.5.4-pre"],
+      ["v8.5.3", "+refs/heads/v8.5.3:refs/heads/v8.5.3", "v8.5.4-pre"],
+      ["refs/tags/v8.5.3", "refs/pull/42/head:pull/42", "v8.5.4-pre"],
+      ["refs/tags/v8.5.3", "", "v8.5.4-pre"],
+      ["v8.5.3", "+refs/tags/*:refs/tags/*", "v8.5.4-pre"],
+      ["v8.5.4", tag, "v8.5.4-pre"],
+      ["v8.5.3", tag + " " + tag, "v8.5.4-pre"],
+    ]
+  ) {
     cases.push({
       product: "tidb",
       branch: "release-8.5",
       baseline: "v8.5.3",
       ref,
-      version: "v8.5.4-pre",
+      refspec,
+      version,
     });
   }
-  cases.push({
-    product: "tidb",
-    branch: "release-8.5",
-    baseline: "v8.5.3",
-    ref: "v8.5.3",
-    releaseTagRef: "refs/tags/v8.5.3",
-    version: "v8.5.3",
-  });
   for (const tc of cases) {
-    const label = tc.releaseTagRef ? `tag/${tc.ref}` : tc.ref;
+    const label = tc.refspec ? `${tc.ref} ${tc.refspec}` : tc.ref;
     await t.step(`${tc.product}/${label}`, () => {
       const tmp = Deno.makeTempDirSync();
       try {
@@ -252,7 +258,7 @@ Deno.test("Serverless keeps raw Git versions and the legacy version CLI", async 
             new URL("scripts/flow/build/versioning-strategy.ts", root).pathname,
             ...compute.args.map((arg) =>
               arg.replaceAll("$(params.git-ref)", tc.ref)
-                .replaceAll("$(params.release-tag-ref)", tc.releaseTagRef ?? "")
+                .replaceAll("$(params.git-refspec)", tc.refspec ?? "")
                 .replaceAll("/workspace/", `${output}/`)
             ),
           ]);

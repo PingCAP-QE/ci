@@ -34,7 +34,7 @@ spec:
             extensions.scenario == 'dev' &&
             header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64']) :
             (body.repository.full_name in ['pingcap-inc/tici', 'pingcap-inc/enterprise-plugin', 'pingcap/ng-monitoring', 'pingcap/ticdc', 'pingcap/ticse', 'pingcap/tidb', 'pingcap/tidb-binlog', 'pingcap/tidb-dashboard', 'pingcap/tidb-operator', 'pingcap/tidb-tools', 'pingcap/tiflash', 'pingcap/tiflow', 'pingcap/tiproxy', 'tikv/pd', 'tikv/tikv'] &&
-            body.ref.matches('^v[0-9]+[.][0-9]+[.][0-9]+(-.+)?$') &&
+            body.ref.matches('^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z._+/-]+)?$') &&
             header.canonical('ce-paramPlatform') in ['linux/amd64', 'linux/arm64'])
             )
         - name: overlays
@@ -166,7 +166,6 @@ spec:
   bindings:
     - { name: git-url, value: "https://github.com/$(body.repository.full_name).git" }
     - { name: git-ref, value: $(extensions.source.ref) }
-    - { name: release-tag-ref, value: "refs/tags/$(extensions.source.ref)" }
     - { name: git-revision, value: $(extensions.source.revision) }
     - { name: git-refspec, value: $(extensions.source.refspec) }
     - ref: gcp-dev-build-params
