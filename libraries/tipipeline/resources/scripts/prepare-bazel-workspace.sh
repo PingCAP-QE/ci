@@ -97,6 +97,42 @@ if [ -z "${BAZEL_STRIP_URLS:-}" ]; then
     exit 0
 fi
 
+# The old pingcapmirror bucket no longer exists. Legacy TiDB go_repository
+# rules pin the module zip by SHA-256. strip_prefix identifies the actual
+# module (including replacements), even in previously cleaned workspaces.
+if [[ -f DEPS.bzl ]] && grep -Fq 'https://storage.googleapis.com/pingcapmirror/gomod/' DEPS.bzl; then
+    cache=""
+    if [[ ${GOPROXY:-} == 'http://goproxy.cache.svc|'* ]]; then
+        cache=http://goproxy.cache.svc
+    fi
+    tmp=$(mktemp ./DEPS.bzl.XXXXXX)
+    trap 'rm -f "$tmp"' EXIT
+    LC_ALL=C awk -F'"' -v cache="$cache" '
+        /^[[:space:]]*go_repository\([[:space:]]*$/ { repo = 1; pinned = 0; archive = "" }
+        /^[[:space:]]*\)/ { repo = 0 }
+        repo && /^[[:space:]]*sha256 *= *"/ { pinned = length($2) == 64 && $2 ~ /^[0-9a-f]+$/ }
+        repo && /^[[:space:]]*strip_prefix *= *"/ && $2 ~ /^[A-Za-z0-9._~\/-]+@v[0-9][A-Za-z0-9.+-]*$/ {
+            # Go proxy paths escape each uppercase letter as ! followed by lowercase.
+            archive = $2
+            while (match(archive, /[A-Z]/)) {
+                archive = substr(archive, 1, RSTART-1) "!" tolower(substr(archive, RSTART, 1)) substr(archive, RSTART+1)
+            }
+            sub(/@/, "/@v/", archive)
+            archive = "/" archive ".zip"
+        }
+        repo && pinned && archive && NF == 3 && $1 ~ /^[[:space:]]*$/ && $3 ~ /^,?[[:space:]]*$/ &&
+            index($2, "https://storage.googleapis.com/pingcapmirror/gomod/") == 1 {
+            if (cache) print $1 "\"" cache archive "\","
+            print $1 "\"https://proxy.golang.org" archive "\"" $3
+            next
+        }
+        { print }
+    ' DEPS.bzl > "$tmp"
+    chmod 644 "$tmp"
+    mv "$tmp" DEPS.bzl
+    trap - EXIT
+fi
+
 if [ "${BAZEL_GUARDED:-false}" = "true" ] && ! grep -qE "${BAZEL_STRIP_URLS}" WORKSPACE DEPS.bzl 2>/dev/null; then
     echo "No legacy bazel deps URL found in WORKSPACE/DEPS.bzl, skip cleanup"
     exit 0
