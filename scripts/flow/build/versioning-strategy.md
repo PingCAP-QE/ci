@@ -6,11 +6,12 @@ The table below maps the input git version and branches to the expected version 
 ## Triggering Ref
 
 Only a tag creation whose full ref matches the version from `git describe`
-can keep a GA or FIPS version. Tekton supplies `--git_ref=refs/tags/<tag>`
-from the tag route and leaves it empty for other events. The checkout ref
-remains independent. A branch or PR at the same commit gets a candidate
-version, including on nextgen branches. A different tag at the same commit
-cannot authorize the described release either.
+can keep a GA or FIPS version. Tekton passes the bare checkout name and the
+fetch refspec. Tag creation fetches `+refs/tags/<tag>:refs/tags/<tag>`,
+optionally preceded by the standard all-branches fetch. A branch name or
+a wildcard tag fetch alone cannot identify a release. A branch or PR at
+the same commit gets a candidate version, including on nextgen branches.
+A different tag at the same commit cannot authorize the described release.
 
 | Description | Git Show Version | Commit in Branches | Triggering ref | Release version | New Build Tag |
 |-------------|------------------|-------------------|----------------|-----------------|---------------|

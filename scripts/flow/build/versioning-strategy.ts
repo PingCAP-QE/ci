@@ -240,6 +240,7 @@ function main() {
       "contain_branches",
       "contain_branches_file",
       "git_ref",
+      "git_refspec",
       "save_release_version_file",
       "save_build_git_tag_file",
     ],
@@ -263,8 +264,8 @@ function main() {
         --git_version_file=<file>       The file containing the current git version
         --contain_branches=<branch>     The branch to contain
         --contain_branches_file=<file>  The file containing the branches to contain
-        --git_ref=<ref>                 Exact refs/tags/<tag> from tag creation.
-                                        Leave empty for all other builds.
+        --git_ref=<ref>                 Checkout name (bare name for tags)
+        --git_refspec=<refspec>         Fetch refspec from the trigger
         --save_release_version_file=<file>  The file to save the release version (default: release_version.txt)
         --save_build_git_tag_file=<file>    The file to save the build git tag (default: build_git_tag.txt)
     `);
@@ -275,10 +276,16 @@ function main() {
     Deno.readTextFileSync(flags.git_version_file!);
   const currentBranch = flags.contain_branches ||
     Deno.readTextFileSync(flags.contain_branches_file!);
+  // Single-platform tag builds fetch just the tag. Shared tag builds
+  // also fetch all branches for branch containment checks.
+  const tag = `refs/tags/${flags.git_ref}`;
+  const tagSpec = `+${tag}:${tag}`;
+  const isTag = flags.git_refspec === tagSpec ||
+    flags.git_refspec === `+refs/heads/*:refs/heads/* ${tagSpec}`;
   const ret = compute(
     rawVersion,
     currentBranch.split("\n"),
-    flags.git_ref ?? "",
+    isTag ? tag : "",
   );
 
   // Save results for next step
