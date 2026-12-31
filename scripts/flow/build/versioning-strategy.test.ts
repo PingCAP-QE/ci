@@ -472,3 +472,23 @@ Deno.test("compute", () => {
     console.groupEnd();
   }
 });
+
+Deno.test("only the matching release tag may keep a GA or FIPS version", () => {
+  for (
+    const [version, branch, candidate] of [
+      ["v8.5.0", "release-8.5", "v8.5.1-pre"],
+      ["v8.5.0-fips", "release-8.5", "v8.5.1-pre"],
+      ["v26.3.0", "release-nextgen-20260301", "v26.3.1-pre"],
+      ["v26.3.0", "release-nextgen-26.3.0-20260817", "v26.3.1-pre"],
+    ]
+  ) {
+    assertEquals(compute(version, [branch], `refs/tags/${version}`), {
+      releaseVersion: version,
+    });
+    for (const ref of ["", version, "refs/tags/v1.0.0", "refs/heads/main"]) {
+      assertEquals(compute(version, [branch], ref), {
+        releaseVersion: candidate,
+      }, `${branch}: ${ref}`);
+    }
+  }
+});
