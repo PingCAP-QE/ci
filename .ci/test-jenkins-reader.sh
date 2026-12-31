@@ -115,20 +115,31 @@ for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
 done
 
-# The release build keeps the merged PR in the ordinary Pod. Only a gitlink
-# SHA goes to the reader Pod, which returns the private sources via stash.
-release_build=jenkins/jobs/pingcap/tidb/release-9.0-beta/pull_build
-yq -e '.spec.serviceAccountName == null and .spec.automountServiceAccountToken == false' "$release_build/pod.yaml" >/dev/null
-grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$release_build/Jenkinsfile"
-awk '
-  /stage[(]/ { reader = /Checkout private dependencies/ }
-  /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE/ { if (!reader) exit 1; pods++ }
-  /component[.]checkout/ { if (!reader) exit 1; fetches++ }
-  /stash name:/ && /excludes: .*git/ { if (!reader) exit 1; sources++ }
-  /unstash / { if (reader) exit 1; restores++ }
-  reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
-  END { if (pods != 1 || fetches != 2 || sources != 2 || restores != 2) exit 1 }
-' "$release_build/Jenkinsfile"
+# The ordinary Pod merges public code. The reader fetches a pinned extension
+# and, on build jobs only, the plugin. Only source stashes return to the job.
+for job in release-8.1/ghpr_{build,check,unit_test} \
+           release-9.0-beta/pull_{build,check,unit_test,unit_test_ddlv1}; do
+  dir="$tidb/$job"
+  pipeline="$dir/Jenkinsfile"
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
+    .spec.automountServiceAccountToken == false and
+    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod.yaml" >/dev/null
+  grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$pipeline"
+  grep -Fq 'git ls-tree HEAD -- pkg/extension/enterprise' "$pipeline"
+  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$pipeline"
+  grep -Fq "component.checkoutSingle('https://github.com/pingcap-inc/enterprise-extensions.git', extensionSha)" "$pipeline"
+  expected=1
+  if [[ "$job" == *_build ]]; then expected=2; fi
+  awk -v expected="$expected" '
+    /stage[(]/ { reader = /Checkout private dependencies/ }
+    /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE/ { if (!reader) exit 1; pods++ }
+    /component[.]checkout/ { if (!reader) exit 1; fetches++ }
+    /stash name:/ && /excludes: .*git/ { if (!reader) exit 1; sources++ }
+    /unstash / { if (reader) exit 1; restores++ }
+    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
+    END { if (pods != 1 || fetches != expected || sources != expected || restores != expected) exit 1 }
+  ' "$pipeline" || { echo "Invalid release checkout in $pipeline" >&2; exit 1; }
+done
 
 # Only the first agent checks out the private tidb-test repository.
 repo=jenkins/jobs/pingcap-qe/tidb-test
