@@ -17,11 +17,7 @@ spec:
 ```
 
 TiDB normally uses `golang` for checkout. The three TiDB PR integration
-jobs below use `checkout`. TiFlash uses `runner` for private ticse submodules in `merged_build`,
-`merged_build_next_gen` and `merged_unit_test`, as well as in integration
-`pod-build.yaml` and unit `pod.yaml`. This includes both
-`release-9.0-beta` checkout Pods. Jenkins redirects the legacy SSH submodule
-URL to `pingcap/ticse` before Broker authentication. Leave `pod-test.yaml`, `jnlp`, and
+jobs below use `checkout`. Leave `pod-test.yaml`, `jnlp`, and
 `utils` without a reader token. Check all stages referencing a template
 before opting in to avoid granting the same identity to later test Pods.
 
@@ -65,14 +61,13 @@ and prepare the test stash. Each matrix uses its job-local `pod-test.yaml`.
 Build and test Pods run under the default ServiceAccount with token
 automount disabled. Each stage has a separate workspace.
 
-### TiDB release-9.0-beta pull_build
+### TiDB release-8.1 and release-9.0-beta
 
-The ordinary build Pod checks out the public PR and reads the enterprise
-gitlink from the merged tree. The shared checkout Pod receives the commit
-ID and fetches the extension from a fixed repository. It also fetches
-the plugin when plugin tests are enabled. Only source files return via
-build-local stashes. Keep the PR workspace, caches and build steps out of
-the reader Pod. Verify private checkout on a production build after merge.
+Build and regular unit jobs use the same reader template pattern as 8.5.
+The `golang` container has reader access throughout the build, including
+when running PR code. Keep recursive checkout for enterprise tests and
+use `prow.gitCacheIncludes()` and `prow.getCacheKey` for the plugin cache.
+Both check jobs and the beta DDL v1 job use ordinary Pods and skip submodules.
 
 ### TiDB MySQL matrix jobs
 
@@ -85,15 +80,20 @@ for private submodules in `golang`. On release-7.5, `ghpr_build`, `ghpr_check` a
 reader for private submodules. Verify Broker issuance against the checkout
 Pod IP and check that matrix Pods retain the default SA.
 
-### TiCSE realcluster
+### Public TiCSE checkouts
+
+TiFlash fetches the public TiCSE submodule anonymously, including on
+`release-9.0-beta`. Keep the Jenkins URL rewrite from the old
+`tidbcloud/cloud-storage-engine` SSH URL to `pingcap/ticse`.
+TiFlash build and unit test Pods and the TiCSE realcluster main Pod use
+the default ServiceAccount with token automount disabled.
 
 Only `pingcap/ticse` triggers the realcluster presubmit. Keep the
 `tidbcloud/cloud-storage-engine` Jenkins job path for existing build links
 and history. The job checks out `pingcap/ticse` in the
 `checkout` container of `pod-main.yaml`. It uses the same image as `utils`
 for modern Git support. The CentOS 7 builder has Git 1.8.3.1, which lacks
-`--prune-tags` and `GIT_CONFIG_COUNT`. Keep the reader mount out of
-`builder`, `utils`, `jnlp` and the separate matrix test Pods.
+`--prune-tags` and `GIT_CONFIG_COUNT`. Keep the separate matrix test Pods free of reader credentials.
 
 ### TiDB merged jobs
 

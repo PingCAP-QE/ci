@@ -8,13 +8,12 @@ while IFS= read -r file; do
   yq -o=json '.' "$file" | jq -e --arg file "$file" '
     (.metadata.annotations["ci.pingcap.net/sa-token-containers"] | split(",")) as $names |
     .spec.serviceAccountName == "github-reader" and
-    (($file | contains("/tiflash/") | not) or $names == ["runner"]) and
     (.spec | has("automountServiceAccountToken") | not) and
     (.spec.volumes // [] | all(.name != "broker-token" and (has("projected") | not))) and
     (if $file == "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml" then $names == ["checkout"]
      elif ($file | test("/(tidb|tidb-test|enterprise-extensions)/")) then $names == ["golang"]
      else true end) and
-    (($file | test("/(cloud-storage-engine|tiflash-scripts)/") | not) or $names == ["checkout"]) and
+    (($file | contains("/tiflash-scripts/") | not) or $names == ["checkout"]) and
     ($names | length > 0 and length == (unique | length)) and
     ($names | all(. != "jnlp" and . != "utils")) and
     ($names - [.spec.containers[].name] == [])
@@ -38,9 +37,27 @@ for dir in "$private"/tiflash-scripts/latest/pull_{regression,schrodinger}_test;
       .securityContext.runAsGroup == 1000 and any(.env[]; .name == "HOME" and .value == "/tmp"))' >/dev/null
 done
 
-for pod in latest/{merged_build,merged_build_next_gen,merged_unit_test}/pod.yaml \
+# Public TiCSE checkouts and TiFlash submodules need no reader identity.
+check_public_checkout() {
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
+    .spec.automountServiceAccountToken == false and
+    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$1" >/dev/null
+  awk -F '\t' -v pod="$1" '
+    $1 == "serviceAccount" && $3 == "github-reader" && pod ~ $2 {
+      print "Unexpected reader allowlist entry for " pod > "/dev/stderr"
+      exit 1
+    }
+  ' .ci/pod-privilege-policy-allowlist.txt
+}
+for pod in latest/{merged_build,merged_build_next_gen,merged_unit_test,pull_unit_test,pull_unit_next_gen}/pod.yaml \
+           latest/{pull_integration_test,pull_integration_next_gen,pull_integration_next_gen_columnar}/pod-build.yaml \
            release-9.0-beta/{pull_unit_test/pod.yaml,pull_integration_test/pod-build.yaml}; do
-  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tiflash/$pod" >/dev/null
+  check_public_checkout "jenkins/jobs/pingcap/tiflash/$pod"
+done
+
+# TiDB plugin builds and enterprise unit tests use the golang reader.
+for job in release-6.5/ghpr_build release-7.1/ghpr_{build,unit_test} latest/merged_unit_test; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tidb/$job/pod.yaml" >/dev/null
 done
 
 # MySQL matrix agents consume stashes and must not reuse the checkout identity.
@@ -57,7 +74,7 @@ yq -e '(.presubmits | length) == 1 and
   .presubmits["pingcap/ticse"][0].name == "tidbcloud/cloud-storage-engine/pull_integration_realcluster_test_next_gen" and
   .presubmits["pingcap/ticse"][0].labels.master == "0"' \
   prow-jobs/tidbcloud/cloud-storage-engine/latest-presubmits-next-gen.yaml >/dev/null
-yq -e '.spec.serviceAccountName == "github-reader"' "$ticse/pod-main.yaml" >/dev/null
+check_public_checkout "$ticse/pod-main.yaml"
 grep -Fq "container('checkout')" "$ticse/Jenkinsfile"
 
 for job in pull_unit_test pull_unit_test_ddlv1; do
@@ -143,20 +160,15 @@ for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
 done
 
-# The release build keeps the merged PR in the ordinary Pod. Only a gitlink
-# SHA goes to the reader Pod, which returns the private sources via stash.
-release_build=jenkins/jobs/pingcap/tidb/release-9.0-beta/pull_build
-yq -e '.spec.serviceAccountName == null and .spec.automountServiceAccountToken == false' "$release_build/pod.yaml" >/dev/null
-grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$release_build/Jenkinsfile"
-awk '
-  /stage[(]/ { reader = /Checkout private dependencies/ }
-  /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE/ { if (!reader) exit 1; pods++ }
-  /component[.]checkout/ { if (!reader) exit 1; fetches++ }
-  /stash name:/ && /excludes: .*git/ { if (!reader) exit 1; sources++ }
-  /unstash / { if (reader) exit 1; restores++ }
-  reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
-  END { if (pods != 1 || fetches != 2 || sources != 2 || restores != 2) exit 1 }
-' "$release_build/Jenkinsfile"
+# Match the 8.5 build and unit templates. Public checks do not need the reader.
+for job in release-8.1/ghpr_{build,unit_test} release-9.0-beta/pull_{build,unit_test}; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "$tidb/$job/pod.yaml" >/dev/null
+  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS, 5, true)' "$tidb/$job/Jenkinsfile"
+done
+for job in release-8.1/ghpr_check release-9.0-beta/pull_{check,unit_test_ddlv1}; do
+  yq -e '.spec.serviceAccountName == null' "$tidb/$job/pod.yaml" >/dev/null
+  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$tidb/$job/Jenkinsfile"
+done
 
 # Only the first agent checks out the private tidb-test repository.
 repo=jenkins/jobs/pingcap-qe/tidb-test

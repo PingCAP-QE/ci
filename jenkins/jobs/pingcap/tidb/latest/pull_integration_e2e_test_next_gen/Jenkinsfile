@@ -38,7 +38,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, 5, true)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }

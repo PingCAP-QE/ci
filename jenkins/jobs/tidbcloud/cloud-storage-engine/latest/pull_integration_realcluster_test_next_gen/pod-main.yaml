@@ -1,10 +1,7 @@
 apiVersion: v1
 kind: Pod
-metadata:
-  annotations:
-    ci.pingcap.net/sa-token-containers: checkout
 spec:
-  serviceAccountName: github-reader
+  automountServiceAccountToken: false
   securityContext:
     fsGroup: 1000
   containers:
