@@ -15,9 +15,11 @@ def checkoutRefsWithCacheLock(refs, int timeout = 5, boolean withSubmodule = fal
 }
 
 def checkoutRefsWithCache(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
-    final cacheKey = getCacheKey('git', refs)
-    final restoreKeys = getRestoreKeys('git', refs)
-    cache(path: "./", includes: '**/*', key: cacheKey, restoreKeys: restoreKeys) {
+    // includes limits what we save. Isolate both lookup paths from existing full workspaces.
+    final namespace = 'packs/'
+    final cacheKey = namespace + getCacheKey('git', refs)
+    final restoreKeys = getRestoreKeys('git', refs).collect { namespace + it }
+    cache(path: "./", includes: gitCacheIncludes(), key: cacheKey, restoreKeys: restoreKeys) {
         retry(2) {
             checkoutRefs(refs, timeout, withSubmodule, gitBaseUrl)
         }
@@ -486,7 +488,7 @@ def updateSubmodules(refs) {
 // ============================================================
 
 // Reuse packed Git objects and their refs after gc. A new checkout builds its
-// own worktree, hooks, config and index. Never include the whole peer workspace.
+// own worktree, hooks, config and index. Never include the whole workspace.
 def gitCacheIncludes() {
     return '.git/objects/pack/pack-*.pack,.git/objects/pack/pack-*.idx,.git/packed-refs'
 }
