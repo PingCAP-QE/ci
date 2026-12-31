@@ -144,7 +144,7 @@ postsubmits:
         automountServiceAccountToken: true
         containers:
           - name: main
-            image: denoland/deno:2.9.8
+            image: denoland/deno:2.9.10
             command:
               - deno
               - run
