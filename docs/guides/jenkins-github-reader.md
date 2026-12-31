@@ -75,11 +75,13 @@ Follow `latest/ghpr_mysql_test` for jobs with a combined checkout and
 preparation agent. Only `golang` in `pod.yaml` receives the reader token.
 The token is available to PR build steps in that container. Use the
 ordinary `pod-test.yaml` for every matrix, including both SQLLogic groups.
-Keep Node.js root access on test workers only. MySQL client jobs share a
+MySQL client jobs share a
 Pod but run tests in the separate `mysql-client-test` container.
 
-The three integration jobs with a standalone checkout above keep that
-stage. TiKV integration jobs also use the standalone TiDB checkout Pod
+The three integration jobs above and Node.js PR jobs use a standalone
+checkout to keep the reader off their build and test workers. Node.js PR
+workers retain the approved root setting on their original `pod.yaml`.
+TiKV integration jobs also use the standalone TiDB checkout Pod
 in `jenkins-tidb` and unstash the source in `jenkins-tikv`.
 
 On release-8.5, `pull_unit_test` and `pull_unit_test_ddlv1` use the reader

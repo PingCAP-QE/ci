@@ -122,7 +122,7 @@ for pipeline in "$tidb"/*/*/Jenkinsfile; do
   dir=${pipeline%/*}
   # The standalone checkout jobs are covered above.
   case "$dir" in
-    "$tidb"/latest/pull_integration_common_test|"$tidb"/latest/pull_integration_ddl_test|"$tidb"/latest/pull_integration_mysql_test) continue ;;
+    "$tidb"/*/pull_integration_nodejs_test|"$tidb"/latest/pull_integration_common_test|"$tidb"/latest/pull_integration_ddl_test|"$tidb"/latest/pull_integration_mysql_test) continue ;;
   esac
   yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
   if [[ "$dir" == */pull_mysql_client_test* ]]; then
@@ -145,10 +145,14 @@ for pipeline in "$tidb"/*/*/Jenkinsfile; do
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
 done
 
-# TiKV workers cannot use the TiDB namespace's reader for their main Pod.
-for pipeline in jenkins/jobs/tikv/tikv/*/pull_integration_test/Jenkinsfile; do
+# Keep the reader off root Node.js workers and outside the TiKV namespace.
+for pipeline in "$tidb"/*/pull_integration_nodejs_test/Jenkinsfile jenkins/jobs/tikv/tikv/*/pull_integration_test/Jenkinsfile; do
   grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
-  grep -Fq "namespace 'jenkins-tidb'" "$pipeline"
+  if [[ "$pipeline" == jenkins/jobs/tikv/* ]]; then
+    grep -Fq "namespace 'jenkins-tidb'" "$pipeline"
+  else
+    yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "${pipeline%/*}/pod.yaml" >/dev/null
+  fi
   grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
   awk '
     /stage[(]/ { reader = /Checkout tidb-test/ }
