@@ -65,19 +65,13 @@ and prepare the test stash. Each matrix uses its job-local `pod-test.yaml`.
 Build and test Pods run under the default ServiceAccount with token
 automount disabled. Each stage has a separate workspace.
 
-### TiDB release-8.1 and release-9.0-beta enterprise checkouts
+### TiDB release-8.1 and release-9.0-beta
 
-Only release-8.1 `ghpr_build` and `ghpr_unit_test`, and release-9.0-beta
-`pull_build` and `pull_unit_test` need private sources. Both check jobs
-and the beta DDL v1 unit job use the public checkout without submodules.
-
-Merge the PR with the normal isolated cache and call
-`component.tidbExtensionSha()` on the build agent. Keep the checkout Pod declaration in the
-Jenkinsfile so Replay can identify and exclude production reader jobs.
-Inside that Pod, `component.stashTidbEnterprise` fetches the pinned extension from a
-fixed repository and optionally the plugin for build jobs. Only source
-files return to the regular agent. Verify a cold checkout and enterprise
-tests on ordinary builds after merge.
+Build and regular unit jobs use the same reader template pattern as 8.5.
+The `golang` container has reader access throughout the build, including
+when running PR code. Keep recursive checkout for enterprise tests and
+use `prow.gitCacheIncludes()` and `prow.getCacheKey` for the plugin cache.
+Both check jobs and the beta DDL v1 job use ordinary Pods and skip submodules.
 
 ### TiDB MySQL matrix jobs
 

@@ -5,11 +5,7 @@
 final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-8.1/ghpr_build/pod.yaml"
-final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
-
-final TEST_PLUGIN = !(REFS.base_ref ==~ /^feature[\/_].*/ || REFS.base_ref ==~ /^release-fts-[0-9]+$/)
-def extensionSha
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -31,30 +27,14 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS)
-                        extensionSha = component.tidbExtensionSha()
+                        prow.checkoutRefsWithCacheLock(REFS, 5, true)
                     }
                 }
-            }
-        }
-        stage('Checkout private dependencies') {
-            agent {
-                kubernetes {
-                    namespace K8S_NAMESPACE
-                    yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
-                    retries 2
-                    defaultContainer 'checkout'
-                }
-            }
-            options { skipDefaultCheckout() }
-            steps {
-                script { component.stashTidbEnterprise(extensionSha, TEST_PLUGIN ? REFS : null) }
             }
         }
         stage('Prepare bazel workspace') {
             steps {
                 dir(REFS.repo) {
-                    dir('pkg/extension/enterprise') { unstash 'extension-source' }
                     script { bazel.prepareWorkspace() }
                 }
             }
@@ -81,9 +61,17 @@ pipeline {
             }
         }
         stage("Test plugin") {
-            when { expression { TEST_PLUGIN } }
+            when { not { expression { REFS.base_ref ==~ /^feature[\/_].*/ || REFS.base_ref ==~ /^release-fts-[0-9]+$/ } } } // skip for feature and release-fts branches.
             steps {
-                dir('enterprise-plugin') { unstash 'plugin-source' }
+                dir('enterprise-plugin') {
+                    cache(path: "./", includes: prow.gitCacheIncludes(), key: prow.getCacheKey('git', REFS, 'pingcap-inc/enterprise-plugin')) {
+                        retry(2) {
+                            script {
+                                component.checkout('git@github.com:pingcap-inc/enterprise-plugin.git', 'plugin', REFS.base_ref, REFS.pulls[0].title)
+                            }
+                        }
+                    }
+                }
                 sh label: 'Test plugins', script: """
                     mkdir -p plugin-so
 

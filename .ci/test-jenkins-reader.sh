@@ -115,46 +115,21 @@ for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
 done
 
-# Release checks and DDL v1 run entirely on the public source. Keep the
-# reader visible to Replay only for builds and enterprise unit tests.
-for job in release-8.1/ghpr_{build,check,unit_test} \
-           release-9.0-beta/pull_{build,check,unit_test,unit_test_ddlv1}; do
-  dir="$tidb/$job"
-  pipeline="$dir/Jenkinsfile"
-  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
-    .spec.automountServiceAccountToken == false and
-    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod.yaml" >/dev/null
-  if [[ "$job" == *_check || "$job" == *_ddlv1 ]]; then
-    grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$pipeline"
-    if grep -Eq 'component[.]stashTidbEnterprise|CHECKOUT_POD_TEMPLATE_FILE|component[.]checkout' "$pipeline"; then
-      echo "Unexpected private checkout in $pipeline" >&2
-      exit 1
-    fi
-    continue
-  fi
-  grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$pipeline"
-  grep -Fq 'extensionSha = component.tidbExtensionSha()' "$pipeline"
-  grep -Fq "unstash 'extension-source'" "$pipeline"
-  if [[ "$job" == *_build ]]; then
-    grep -Fq 'component.stashTidbEnterprise(extensionSha, TEST_PLUGIN ? REFS : null)' "$pipeline"
-    grep -Fq "unstash 'plugin-source'" "$pipeline"
-  else
-    grep -Fq 'component.stashTidbEnterprise(extensionSha)' "$pipeline"
-  fi
-  awk '
-    /stage[(]/ { reader = /Checkout private dependencies/ }
-    /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE/ { if (!reader) exit 1; pods++ }
-    /component[.]stashTidbEnterprise[(]/ { if (!reader) exit 1; fetches++ }
-    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]|component[.]tidbExtensionSha/ { exit 1 }
-    END { if (pods != 1 || fetches != 1) exit 1 }
-  ' "$pipeline" || { echo "Invalid release checkout in $pipeline" >&2; exit 1; }
+# Match the 8.5 build and unit templates. Public checks do not need the reader.
+for job in release-8.1/ghpr_{build,unit_test} release-9.0-beta/pull_{build,unit_test}; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "$tidb/$job/pod.yaml" >/dev/null
+  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS, 5, true)' "$tidb/$job/Jenkinsfile"
+done
+for job in release-8.1/ghpr_check release-9.0-beta/pull_{check,unit_test_ddlv1}; do
+  yq -e '.spec.serviceAccountName == null' "$tidb/$job/pod.yaml" >/dev/null
+  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$tidb/$job/Jenkinsfile"
 done
 
 # Only the first agent checks out the private tidb-test repository.
 repo=jenkins/jobs/pingcap-qe/tidb-test
 for pipeline in "$repo"/*/*/Jenkinsfile; do
   template=pod.yaml
-  if grep -Fq 'container("utils")' "$pipeline"; then template="pod-utils.yaml"; fi
+  if grep -Fq 'container("utils")' "$pipeline"; then template=pod-utils.yaml; fi
   checkout="$repo/common/checkout/$template"
   grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
   yq -e '.spec.serviceAccountName == "github-reader"' "$checkout" >/dev/null

@@ -32,38 +32,6 @@ class TestComponent {
             new File("libraries/tipipeline/vars/component.groovy"))
     }
 
-    static class EnterpriseCheckout {
-        @Test
-        void onlyAcceptGitlinks() {
-            def entry = "160000 commit ${'a' * 40}\tpkg/extension/enterprise"
-            def lib = loadScriptWithBindings(sh: { opts -> entry }, error: { msg -> throw new IllegalArgumentException(msg) })
-            assertEquals('a' * 40, lib.tidbExtensionSha())
-            entry = entry.replace('pkg/', '')
-            assertEquals('a' * 40, lib.tidbExtensionSha(true))
-            entry = "160000 commit ${'a' * 40}\tpkg/extension/enterprise"
-            for (bad in ['', entry.replace('160000 commit', '100644 blob'), entry.replace('a' * 40, 'HEAD')]) {
-                entry = bad
-                try { lib.tidbExtensionSha(); fail('Invalid gitlink accepted') } catch (IllegalArgumentException expected) {}
-            }
-        }
-
-        @Test
-        void fetchOnlyRequestedSources() {
-            def calls = []
-            def lib = loadScriptWithBindings(
-                dir: { name, body -> body() }, retry: { count, body -> body() },
-                prow: [checkoutPeer: { spec -> calls << [spec.url, spec.branch.toString()] }],
-                stash: { opts -> assertEquals('.git/**', opts.excludes); calls << opts.name })
-            def sha = 'b' * 40
-            def extension = [['https://github.com/pingcap-inc/enterprise-extensions.git', sha], 'extension-source']
-            lib.stashTidbEnterprise(sha)
-            assertEquals(extension, calls)
-            calls.clear()
-            lib.stashTidbEnterprise(sha, [base_ref: 'master', pulls: [[title: 'test | plugin=pr/42']]])
-            assertEquals(extension + [['https://github.com/pingcap-inc/enterprise-plugin.git', 'origin/pr/42/head'], 'plugin-source'], calls)
-        }
-    }
-
     // ============================================================
     // parseCIParamsFromPRTitle
     // ============================================================
