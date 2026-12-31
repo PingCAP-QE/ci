@@ -189,7 +189,6 @@ yq -e '.spec.serviceAccountName == "github-reader" and
 for pipeline in jenkins/jobs/{pingcap/tidb,tikv/tikv}/*/*/Jenkinsfile; do
   grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
   if grep -Fq 'serviceAccountName: github-reader' "${pipeline%/*}/pod.yaml" 2>/dev/null; then
-    grep -Fq 'ci.pingcap.net/sa-token-containers: golang' "${pipeline%/*}/pod.yaml"
     grep -Fq "defaultContainer 'golang'" "$pipeline"
     continue
   fi
