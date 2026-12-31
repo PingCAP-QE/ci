@@ -113,6 +113,15 @@ pipelineJob("${fullRepo}/${jobName}") {
 }
 EOF
       ;;
+    cache_helper|cache_prefix|legacy_cache_key)
+      make_new_job "${root}" acme widget latest build yes
+      local pipeline="${root}/jenkins/jobs/acme/widget/latest/build/Jenkinsfile"
+      case "${name}" in
+        cache_helper) echo "cache(key: prow.getCacheKey('git', REFS), restoreKeys: prow.getRestoreKeys('git', REFS)) {}" >>"${pipeline}" ;;
+        cache_prefix) printf "cache(key: key,\n  restoreKeys : ['shared/']) {}\n" >>"${pipeline}" ;;
+        legacy_cache_key) echo 'cache(key: "git/acme/widget/rev-${REFS.base_sha}") {}' >>"${pipeline}" ;;
+      esac
+      ;;
     dangling_pod)
       make_new_job "${root}" acme widget latest build missing
       ;;
@@ -185,6 +194,9 @@ check_case() {
 }
 
 check_case valid_new_layout 0
+check_case cache_helper 0
+check_case cache_prefix 1
+check_case legacy_cache_key 1
 check_case job_without_pod 0
 check_case dangling_scriptpath 1
 check_case dangling_pod 1

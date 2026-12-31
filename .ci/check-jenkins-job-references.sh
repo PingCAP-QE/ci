@@ -251,6 +251,20 @@ while IFS= read -r dsl; do
   done < <(grep -oE '[A-Za-z_]*POD[A-Za-z_]*TEMPLATE[A-Za-z_]*[[:space:]]*=[[:space:]]*("[^"]*"|'"'"'[^'"'"']*'"'"')' "${pipeline_abs}" 2>/dev/null || true)
 done < <(find "${jobs_dir}" -type f -name '*.groovy' | LC_ALL=C sort)
 
+# Keep workspace cache restore policy in the shared library. Scan even
+# unreferenced Jenkinsfiles, including multi-line cache calls.
+if [[ "${layout}" == "new" ]]; then
+  find "${jobs_dir}" -type f -name Jenkinsfile -exec awk '
+    /restoreKeys[[:space:]]*:/ && !/restoreKeys[[:space:]]*:[[:space:]]*prow[.]getRestoreKeys[(]/ ||
+    /git\/[^[:space:]]+\/rev-/ {
+      print FILENAME ":" FNR
+    }
+  ' {} + >"${work}/unsafe-caches"
+  while IFS= read -r location; do
+    error "${location#"${root}/"}: use prow.getCacheKey and prow.getRestoreKeys for workspace caches"
+  done <"${work}/unsafe-caches"
+fi
+
 # Orphan detection.
 if [[ "${layout}" == "new" ]]; then
   while IFS= read -r f; do
@@ -302,7 +316,7 @@ fi
 log "Checked ${jobs_checked} job(s) and ${refs_checked} reference(s) in ${layout} layout."
 
 if [[ "${errors}" -gt 0 ]]; then
-  echo "FAIL: ${errors} dangling reference(s) found." >&2
+  echo "FAIL: ${errors} Jenkins job validation error(s) found." >&2
   exit 1
 fi
 if [[ "${warnings}" -gt 0 && "${strict}" -eq 1 ]]; then

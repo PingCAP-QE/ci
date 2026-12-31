@@ -481,12 +481,52 @@ def updateSubmodules(refs) {
     }
 }
 
-// Unique cache save key by refs.
-//
-// The key encodes the build kind, the target branch and the shas, so a pull
-// request never shares a key with the branch it targets or with another pull
-// request.
+// ============================================================
+// Cache keys and restore policy
+// ============================================================
+
+// Reuse packed Git objects and their refs after gc. A new checkout builds its
+// own worktree, hooks, config and index. Never include the whole peer workspace.
+def gitCacheIncludes() {
+    return '.git/objects/pack/pack-*.pack,.git/objects/pack/pack-*.idx,.git/packed-refs'
+}
+
+// JOB_NAME identifies the caller, even when several jobs fetch the same peer.
+// The peer is a literal owner/repo in the Jenkinsfile, never a PR title or ref.
+// Use a fresh namespace so no build can restore a legacy workspace.
+private String gitCachePrefix(refs, String peer) {
+    assertRefsMatchJob(refs)
+    if (peer && (!(peer ==~ /[A-Za-z0-9_-][A-Za-z0-9._-]*\/[A-Za-z0-9_-][A-Za-z0-9._-]*/) || peer.contains('..'))) {
+        throw new IllegalArgumentException('Expected a peer repository in owner/repo form')
+    }
+    final branch = refs.base_ref
+    if (!branch || !(branch ==~ /[A-Za-z0-9._\/-]+/) || branch.contains('..')) {
+        throw new IllegalArgumentException('Expected a target branch for the Git cache')
+    }
+    // Keep the branch in one path segment so "main/branch-next" cannot
+    // match the restore prefix for "main". The grammar above excludes @.
+    final source = peer ? "peer/${peer}" : 'primary'
+    return "git-v2/${env.JOB_NAME}/${source}/${branch.replace('/', '@')}/".toString()
+}
+
 def getCacheKey(prefixFolder, refs, part = '') {
+    if (prefixFolder == 'git') {
+        final prefix = gitCachePrefix(refs, part)
+        if (!(refs.base_sha ==~ /[0-9a-f]{7,40}/)) {
+            throw new IllegalArgumentException('Expected a base SHA for the Git cache')
+        }
+        if (!refs.pulls) {
+            return "${prefix}branch-${refs.base_sha}".toString()
+        }
+        // Include every PR in a batch, even when two PRs share a head commit.
+        final pulls = refs.pulls.collect { pull ->
+            if (!(pull.number?.toString() ==~ /[1-9][0-9]*/) || !(pull.sha ==~ /[0-9a-f]{7,40}/)) {
+                throw new IllegalArgumentException('Expected a PR number and SHA for the Git cache')
+            }
+            "${pull.number}-${pull.sha}"
+        }.join('/')
+        return "${prefix}pr-${refs.base_sha}/${pulls}/workspace".toString()
+    }
     final prefix = ([prefixFolder, refs.org, refs.repo, part] - '').join('/')
     final baseSha = refs.base_sha[0..<7]
     if (refs.pulls && refs.pulls.size() > 0) {
@@ -497,13 +537,12 @@ def getCacheKey(prefixFolder, refs, part = '') {
     return "${prefix}/branch-${refs.base_ref}-${baseSha}".toString()
 }
 
-// Restore only from branch builds of the same target branch.
-//
-// The workspace cache holds `**/*`, including `.git`, so restoring a cache
-// written by a different pull request would hand that pull request's workspace
-// (and its git state) to this build. Branch builds are the reviewed, merged
-// content, so they are the only restore source.
+// PR workspaces are exact-key only. Branch jobs may seed the next build
+// of the same job, source repository and target branch.
 def getRestoreKeys(prefixFolder, refs, part = '') {
+    if (prefixFolder == 'git') {
+        return refs.pulls ? [] : [gitCachePrefix(refs, part) + 'branch-']
+    }
     final prefix = ([prefixFolder, refs.org, refs.repo, part] - '').join('/')
     return ["${prefix}/branch-${refs.base_ref}-".toString()]
 }
