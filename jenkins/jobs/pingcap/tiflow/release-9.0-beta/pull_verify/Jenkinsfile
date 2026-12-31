@@ -33,6 +33,7 @@ pipeline {
                     script {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
+                    stash name: 'checkout-source', useDefaultExcludes: false, excludes: '.git/config,.git/config.worktree,.git/hooks/**,.git/info/**'
                 }
             }
         }
@@ -61,11 +62,10 @@ pipeline {
                         options { timeout(time: 40, unit: 'MINUTES') }
                         steps {
                             dir(REFS.repo) {
-                                cache(path: "./", includes: '**/*', key: prow.getCacheKey('git', REFS)) {
-                                    sh label: "${TEST_CMD}", script: """
-                                        make ${TEST_CMD}
-                                    """
-                                }
+                                unstash 'checkout-source'
+                                sh label: "${TEST_CMD}", script: """
+                                    make ${TEST_CMD}
+                                """
                             }
                         }
                         post {
