@@ -37,7 +37,7 @@ pipeline {
                     rm -rf /home/jenkins/tikv-src
                 """
                 dir("tikv") {
-                    cache(path: "./", includes: prow.gitCacheIncludes(), key: prow.getCacheKey('git-packs', REFS), restoreKeys: prow.getRestoreKeys('git-packs', REFS)) {
+                    cache(path: "./", includes: prow.gitCacheIncludes(), key: 'packs/' + prow.getCacheKey('git', REFS), restoreKeys: prow.getRestoreKeys('git', REFS).collect { 'packs/' + it }) {
                         retry(2) {
                             script {
                                 prow.checkoutRefs(REFS)

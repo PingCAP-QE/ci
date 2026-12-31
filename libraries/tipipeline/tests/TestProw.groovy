@@ -96,9 +96,6 @@ class TestProw {
                 script.checkoutRefsWithCache(input)
                 def options = caches.last()
                 assertEquals(kind, script.gitCacheIncludes(), options.includes)
-                // Inline checkout blocks and the shared checkout must address the same cache.
-                assertEquals(kind, script.getCacheKey('git-packs', input), options.key)
-                assertEquals(kind, script.getRestoreKeys('git-packs', input), options.restoreKeys)
                 assertEquals(kind, 'packs/' + script.getCacheKey('git', input), options.key)
                 def expected = script.getRestoreKeys('git', input).collect { 'packs/' + it }
                 assertEquals(kind, expected, options.restoreKeys)
