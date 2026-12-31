@@ -166,6 +166,7 @@ spec:
   bindings:
     - { name: git-url, value: "https://github.com/$(body.repository.full_name).git" }
     - { name: git-ref, value: $(extensions.source.ref) }
+    - { name: release-tag-ref, value: "refs/tags/$(extensions.source.ref)" }
     - { name: git-revision, value: $(extensions.source.revision) }
     - { name: git-refspec, value: $(extensions.source.refspec) }
     - ref: gcp-dev-build-params
