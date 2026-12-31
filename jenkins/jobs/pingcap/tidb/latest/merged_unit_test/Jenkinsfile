@@ -73,13 +73,19 @@ pipeline {
         }
         stage('Test Enterprise Extensions') {
             when {
-                // Only run the tests when there are changes in the `pkg/extension` folder.
+                // A postsubmit checks out base_sha as HEAD. Compare with the previous master tip.
                 expression {
-                    def changesInExtensionDir = false
+                    def diffStatus
                     dir(REFS.repo) {
-                        changesInExtensionDir = sh(script: "git diff --name-only ${REFS.base_sha} HEAD | grep -qE '^pkg/extension/'", returnStatus: true) == 0
+                        diffStatus = sh(
+                            script: 'git diff --quiet --ignore-submodules=none HEAD^1 HEAD -- pkg/extension/',
+                            returnStatus: true
+                        )
                     }
-                    return changesInExtensionDir
+                    if (diffStatus > 1) {
+                        error("Failed to check pkg/extension changes (git diff exited ${diffStatus})")
+                    }
+                    return diffStatus == 1
                 }
             }
             steps {
