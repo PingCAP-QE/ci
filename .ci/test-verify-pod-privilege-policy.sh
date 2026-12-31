@@ -27,7 +27,7 @@ write_file() {
   printf '%s\n' "${body}" >"${file}"
 }
 
-# run_case <name> <expect> <path> <body> [allowlist-entry]
+# run_case <name> <expect> <path> <body> [allowlist-entry] [today]
 #
 # The first commit seeds a plain Pod template, the second commit writes the
 # case under test, so the script sees exactly one changed file.
@@ -37,6 +37,7 @@ run_case() {
   local path="$3"
   local body="$4"
   local allowlist_entry="${5:-}"
+  local today="${6:-2028-02-29}"
 
   local tmp
   tmp="$(mktemp -d)"
@@ -70,7 +71,7 @@ spec:
   head_sha="$(git rev-parse HEAD)"
 
   set +e
-  PULL_BASE_SHA="${base_sha}" PULL_PULL_SHA="${head_sha}" bash "${SCRIPT_PATH}" >/tmp/privilege_policy_test.out 2>&1
+  PULL_BASE_SHA="${base_sha}" PULL_PULL_SHA="${head_sha}" bash "${SCRIPT_PATH}" --today "${today}" >/tmp/privilege_policy_test.out 2>&1
   local rc=$?
   set -e
 
@@ -423,6 +424,16 @@ run_case "allowlist_wrong_path" "fail" "${POD_PATH}" "${PRIVILEGED_POD}" \
   'privileged\t^jenkins/jobs/pingcap/other/job/pod\.yaml$\tdockerd\t2999-12-31\tdoes not match' || failed=1
 run_case "expired_allowlist_entry" "fail" "${POD_PATH}" "${PRIVILEGED_POD}" \
   "privileged\t${POD_REGEX}\tdockerd\t2000-01-01\texpired" || failed=1
+run_case "valid_through_review_date" "pass" "${POD_PATH}" "${PRIVILEGED_POD}" \
+  "privileged\t${POD_REGEX}\tdockerd\t2028-02-29\tleap day" || failed=1
+for invalid in never 2999-1-01 2999-12-31extra 2999-13-01 2999-04-31 2100-02-29 ""; do
+  run_case "invalid_review_date_${invalid:-empty}" "fail" "${POD_PATH}" "${PRIVILEGED_POD}" \
+    "privileged\t${POD_REGEX}\tdockerd\t${invalid}\ttest exemption" || failed=1
+done
+run_case "invalid_unmatched_entry_without_pod_changes" "fail" "README.md" "docs" \
+  "privileged\t${POD_REGEX}\tdockerd\tnever\tinvalid" || failed=1
+run_case "invalid_today" "fail" "${POD_PATH}" "${PRIVILEGED_POD}" \
+  "privileged\t${POD_REGEX}\tdockerd\t2999-12-31\ttest exemption" "2027-02-29" || failed=1
 run_case "allowlist_wrong_check_name" "fail" "${POD_PATH}" "${PRIVILEGED_POD}" \
   "privleged\t${POD_REGEX}\tdockerd\t2999-12-31\ttypo" || failed=1
 run_case "allowlist_legacy_four_columns" "fail" "${POD_PATH}" "${PRIVILEGED_POD}" \

@@ -20,6 +20,6 @@ resources:
   - release/pingcap-compose-offline-pkgs.yaml
   - release/pingcap-create-github-releases.yaml
   - release/pingcap-upload-offline-package.yaml
-  - release/tag-and-deliver-rc2ga-on-oci-artifacts.yaml
+  - release/tag-rc2ga-on-oci-artifacts.yaml
   - release/wait-delivery-images.yaml
   - release/wait-delivery-tiup.yaml

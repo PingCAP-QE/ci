@@ -8,6 +8,7 @@
 # <subject> is the container name (a volume name for hostPath, <pod> for a
 # Pod-level securityContext), the Secret name for `secret`, the
 # ServiceAccount name for `serviceAccount`, or * for any subject.
+# All five fields are required. Use a valid YYYY-MM-DD review date (UTC).
 # Entries whose review date has passed stop exempting: renewing one means
 # "go and check this Pod still needs it", removing one means the privilege
 # is gone.
@@ -60,7 +61,6 @@ privileged	^jenkins/jobs/pingcap\-inc/tidb/release\-8\.5/pull_unit_test_ddlv1/po
 privileged	^jenkins/jobs/tidbcloud/cloud\-storage\-engine/dedicated/pull_integration_realcluster_test_next_gen/pod\-test\.yaml$	golang	2027-05-31	dind sidecar: docker-in-docker needs privileged to create containers and mount storage
 privileged	^prow\-jobs/pingcap/tidb\-operator/latest\-presubmits\.yaml$	dind-daemon	2027-05-31	dind sidecar: docker-in-docker needs privileged to create containers and mount storage
 privileged	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	dind-daemon	2027-05-31	dind sidecar: docker-in-docker needs privileged to create containers and mount storage
-privileged	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	<unnamed>	2027-05-31	image builder: builds container images in-cluster and needs privileged for the container runtime
 
 # --- hostPath volumes ---
 hostPath	^prow\-jobs/pingcap/tidb\-operator/release\-1\.x\-presubmits\.yaml$	cgroup	2027-05-31	kind/DinD needs the host path /sys/fs/cgroup
@@ -92,12 +92,8 @@ secret	^prow\-jobs/pingcap/docs\-cn/latest\-postsubmits\.yaml$	docs-cn	2027-05-3
 secret	^prow\-jobs/pingcap/docs\-tidb\-operator/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/docs/latest\-postsubmits\.yaml$	docs-cn	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/pingcap/tidb/common\-postsubmits\.yaml$	ci-job-params-mono	2027-05-31	pre-existing binding, reviewed 2026-11-10
-serviceAccount	^prow\-jobs/ti\-community\-infra/prow/presubmits\.yaml$	prow-pusher	2027-05-31	pre-existing binding, reviewed 2026-11-10
 serviceAccount	^prow\-jobs/tikv/client\-go/latest\-presubmits\-nextgen\.yaml$	tidbx-puller	2027-05-31	pre-existing binding, reviewed 2026-11-10
 secret	^prow\-jobs/tikv/tikv/latest\-postsubmits\.yaml$	codecov-tokens	2027-05-31	pre-existing binding, reviewed 2026-11-10
-secret	^prow\-jobs/pingcap\-inc/ticdc/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
-secret	^prow\-jobs/pingcap\-inc/tiflow/release\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
-secret	^prow\-jobs/pingcap/tiflash/latest\-presubmits\.yaml$	github-ssh-secret	2027-05-31	Prow decoration injects this credential into the job pod; pre-existing binding, reviewed 2026-11-12
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	jenkins-replay	2027-05-31	Kyverno restricts this unprivileged identity to the controller-created Jenkins replay presubmit
 serviceAccount	^prow\-jobs/pingcap\-qe/ci/presubmits\.yaml$	pod-yaml-reader	2027-05-31	pod-yaml presubmit resolves images with crane as a reader of exactly four Artifact Registry repositories; standing identity grant, not debt
 serviceAccount	^prow\-jobs/pingcap/tidb\-operator/latest\-presubmits\.yaml$	ti-operator-ready-for-review	2027-05-31	`gh pr ready` mints one pingcap/tidb-operator pull_requests:write token from the broker; no RBAC is bound to this SA
@@ -130,8 +126,10 @@ serviceAccount	^prow\-jobs/ti\-community\-infra/configs/postsubmits\.yaml$	prow-
 serviceAccount	^jenkins/jobs/pingcap/tiflash/latest/(merged_build|merged_build_next_gen|merged_unit_test)/pod\.yaml$	github-reader	2027-05-31	Read pingcap/ticse in runner only
 serviceAccount	^jenkins/jobs/(pingcap|pingcap-inc)/tidb/[^/]+/[^/]+/pod\.yaml$	github-reader	2027-05-31	TiDB checkout worker, project read-only identity
 serviceAccount	^jenkins/jobs/(pingcap-inc/(ticdc|tiflow)|pingcap/tiflash)/[^/]+/[^/]+/pod-build\.yaml$	github-reader	2027-05-31	Build worker only, separate test pods remain ordinary
-serviceAccount	^jenkins/jobs/pingcap/tiflash/latest/pull_unit_[^/]+/pod\.yaml$	github-reader	2027-05-31	TiFlash unit build worker checks out private submodules
+serviceAccount	^jenkins/jobs/pingcap/tiflash/(latest/pull_unit_[^/]+|release-9\.0-beta/pull_unit_test)/pod\.yaml$	github-reader	2027-05-31	TiFlash unit build worker checks out private submodules
 serviceAccount	^jenkins/jobs/tidbcloud/cloud-storage-engine/latest/pull_integration_realcluster_test_next_gen/pod-main\.yaml$	github-reader	2027-05-31	Read pingcap/ticse in checkout only
 serviceAccount	^jenkins/jobs/pingcap-inc/enterprise-extensions/latest/pr_verify/pod\.yaml$	github-reader	2027-05-31	Private main checkout in golang
 serviceAccount	^jenkins/jobs/pingcap-inc/tiflash-scripts/latest/(pull_regression_test|pull_schrodinger_test)/pod\.yaml$	github-reader	2027-05-31	Private main checkout in checkout
 serviceAccount	^jenkins/jobs/pingcap-qe/tidb-test/common/checkout/pod(-utils)?\.yaml$	github-reader	2027-05-31	Private tidb-test checkout in golang only
+serviceAccount	^jenkins/jobs/pingcap/tiproxy/latest/pull_mysql_connector_test/pod\.yaml$	github-reader	2027-05-31	Read PingCAP-QE/tidb-test in checkout only
+serviceAccount	^jenkins/jobs/pingcap/tiproxy/common/checkout/pod\.yaml$	github-reader	2027-05-31	Read PingCAP-QE/tidb-test in checkout only, matrix Pods use the default identity

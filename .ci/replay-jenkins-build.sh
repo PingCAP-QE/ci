@@ -44,7 +44,7 @@ Options:
   --wait                   Wait for replay build to finish.
   --timeout <seconds>      Max wait seconds for queue/build completion. Default: 3600.
   --poll-interval <sec>    Poll interval in seconds. Default: 15.
-  --max-replays <count>    Max replay count in --auto-changed mode. Default: 20.
+  --max-replays <count>    Sample larger change sets up to this limit. Default: 20.
   --parallel <count>       Max concurrent replays in --auto-changed mode. Default: 1.
   --fast-fail              Exit with failure as soon as one replay fails, instead
                            of waiting for all of them.
@@ -340,6 +340,7 @@ collect_referenced_pod_files() {
 # so a reference outside the sibling set cannot dodge the check.
 enforce_pod_policy() {
     local script_file="$1"
+    REPLAY_READER=false
     local dir
     dir="$(dirname "$script_file")"
 
@@ -430,9 +431,20 @@ enforce_pod_policy() {
     awk -F '\t' '$1 != "serviceAccount" || $3 != "github-reader"' \
         "${policy_dir}/pod-privilege-policy-allowlist.txt" > "${policy_dir}/replay-allowlist.txt" ||
         fatal "cannot prepare replay policy"
-    local policy_rc=0
+    local policy_rc=0 allowlist="${policy_dir}/replay-allowlist.txt"
+    # Only the automatic preflight may classify an approved production reader.
+    # Validate its entire template against the base policy, then exclude it.
+    if [[ "${2:-}" == preflight ]]; then
+        local accounts
+        accounts="$(yq e 'explode(.) | .spec | .serviceAccountName, .serviceAccount' "${rel_paths[@]}")" ||
+            fatal "cannot resolve service accounts for ${script_file}"
+        if grep -qx github-reader <<<"$accounts"; then
+            REPLAY_READER=true
+            allowlist="${policy_dir}/pod-privilege-policy-allowlist.txt"
+        fi
+    fi
     bash "${policy_dir}/verify-pod-privilege-policy.sh" \
-        --allowlist "${policy_dir}/replay-allowlist.txt" "${rel_paths[@]}" || policy_rc=1
+        --allowlist "$allowlist" "${rel_paths[@]}" || policy_rc=1
     if [[ "${policy_rc}" -eq 0 ]]; then
         sh "${policy_dir}/verify-k8s-pod-yaml.sh" "${rel_paths[@]}" || policy_rc=1
     fi
@@ -749,6 +761,7 @@ collect_library_jobs() {
         [[ -f "$script_file" ]] || fatal "job listed in ${LIBRARY_JOBS_FILE} not found: ${script_file}"
         LIBRARY_JOBS+=("$script_file")
     done < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$LIBRARY_JOBS_FILE" | awk 'NF')
+    (( ${#LIBRARY_JOBS[@]} > 0 )) || fatal "no replay jobs in ${LIBRARY_JOBS_FILE}"
 }
 
 # Rewrite the library annotations of a replay script to the pinned revisions.
@@ -786,30 +799,33 @@ pin_library_versions() {
     (( applied > 0 )) || fatal "no library pin was applied to ${script_file}"
 }
 
-# A pinned replay only means something if the run really loaded that version, so
-# read the console back instead of trusting the submission.
+# Jenkins logs @Library resolution at startup. Poll the prefix while it
+# is small, then stop fetching logs once every requested revision is seen.
 verify_library_pinned() {
-    local build_url="$1"
+    local build_url="$1" log_file pin name ref loaded
     shift
-
-    local log_file
-    log_file="$(mktemp)"
-    if ! api_get "${build_url}/consoleText" >"$log_file" 2>/dev/null; then
+    log_file="$(mktemp)" || fatal "cannot create replay log file"
+    if ! api_get "${build_url}/logText/progressiveText?start=0" >"$log_file"; then
         rm -f "$log_file"
-        fatal "cannot read ${build_url}/consoleText to confirm the library version"
+        return 1
     fi
-
-    local pin name ref
     for pin in "$@"; do
         name="${pin%%=*}"
         ref="${pin#*=}"
-        if ! grep -q "Loading library ${name}@${ref}" "$log_file"; then
+        loaded="$(awk -v prefix="Loading library ${name}@" 'index($0, prefix) == 1 {
+            sub(/\r$/, ""); sub(/:[^[:space:]]*$/, ""); print; exit
+        }' "$log_file")"
+        if [[ -z "$loaded" ]]; then
             rm -f "$log_file"
-            fatal "the replay did not load ${name}@${ref}: it ran some other revision of the library (see ${build_url}/consoleText). A pull request from a fork cannot be pinned by commit — push the branch to PingCAP-QE/ci."
+            return 1
         fi
-        log "confirmed library ${name}@${ref} in the replay"
+        if [[ "$loaded" != "Loading library ${name}@${ref}" ]]; then
+            rm -f "$log_file"
+            fatal "the replay did not load ${name}@${ref}"
+        fi
     done
     rm -f "$log_file"
+    log "confirmed library pins in the replay: $*"
 }
 
 setup_auth_and_crumb() {
@@ -909,6 +925,7 @@ wait_build_result() {
     local timeout_sec="$2"
     local poll_sec="$3"
 
+    local pins_confirmed=false
     local started
     started="$(date +%s)"
 
@@ -926,6 +943,14 @@ wait_build_result() {
         building="$(jq -r '.building // false' <<<"$build_json")"
         local result
         result="$(jq -r '.result // empty' <<<"$build_json")"
+
+        if (( ${#LIBRARY_PINS[@]} )) && [[ "$pins_confirmed" == false ]]; then
+            if verify_library_pinned "$build_url" "${LIBRARY_PINS[@]}"; then
+                pins_confirmed=true
+            elif [[ "$result" == SUCCESS ]]; then
+                fatal "cannot confirm library pins for ${build_url}"
+            fi
+        fi
 
         if [[ "$building" == "true" || -z "$result" || "$result" == "null" ]]; then
             sleep "$poll_sec"
@@ -1116,10 +1141,6 @@ replay_one() {
             return 1
         fi
         printf '🎉 replay success: %s\n' "$replay_build_url"
-        # The library version is a claim about what ran; read it back.
-        if (( ${#LIBRARY_PINS[@]} > 0 )); then
-            verify_library_pinned "$replay_build_url" "${LIBRARY_PINS[@]}"
-        fi
     fi
     REPLAY_LAST_RESULT="submitted"
 }
@@ -1442,8 +1463,53 @@ print_summary() {
     log "$summary"
 }
 
+# Order fixed library jobs first, then take one job per repository per
+# round. Prefer latest and newer release branches within each repository.
+select_replays() {
+    local script ranked
+    local -a eligible=()
+    for script in "${changed_scripts[@]}"; do
+        enforce_pod_policy "$script" preflight
+        if [[ "$REPLAY_READER" == true ]]; then
+            [[ " ${LIBRARY_JOBS[*]} " != *" $script "* ]] || fatal "ineligible library sample: $script"
+            record_summary skipped
+            log "exclude production reader: $script"
+        else
+            eligible+=("$script")
+        fi
+    done
+    if (( ${#eligible[@]} <= MAX_REPLAYS )); then
+        changed_scripts=("${eligible[@]}")
+        return 0
+    fi
+    sampled=true
+    (( ${#LIBRARY_JOBS[@]} <= MAX_REPLAYS )) || fatal "library samples exceed --max-replays"
+    ranked="$(printf '%s\n' "${eligible[@]}" | jq -Rrs --args '
+        $ARGS.positional as $fixed |
+        split("\n") | map(select(length > 0)) |
+        if ($fixed - .) != [] then error("ineligible library sample") else . end |
+        def priority: if IN($fixed[]) then 0 else 1 end;
+        def branch: split("/")[4];
+        def version: [branch | scan("[0-9]+") | -(tonumber)];
+        group_by(split("/")[2:4]) |
+        map(sort_by(priority, branch != "latest", version, .) | to_entries) |
+        add | sort_by((.value | priority), .key, .value) | .[].value
+    ' "${LIBRARY_JOBS[@]}")" || fatal "cannot rank replay samples"
+
+    changed_scripts=()
+    while IFS= read -r script; do
+        if (( ${#changed_scripts[@]} < MAX_REPLAYS )); then
+            log "sample replay: $script"
+            changed_scripts+=("$script")
+        else
+            log "outside replay budget: $script"
+        fi
+    done <<<"$ranked"
+    (( ${#changed_scripts[@]} )) || fatal "no eligible replay samples"
+}
+
 run_main_flow() {
-    local failed=0
+    local failed=0 sampled=false
     local base_sha=""
     local head_sha=""
 
@@ -1520,8 +1586,10 @@ run_main_flow() {
         for script in "${changed_scripts[@]}"; do
             vlog "changed pipeline file: ${script}"
         done
-        if (( ${#changed_scripts[@]} > MAX_REPLAYS )); then
-            fatal "replay file count ${#changed_scripts[@]} exceeds --max-replays ${MAX_REPLAYS}"
+        select_replays
+        if (( ${#changed_scripts[@]} == 0 )); then
+            print_summary
+            return 0
         fi
 
         if (( PARALLEL > 1 )); then
@@ -1549,6 +1617,9 @@ run_main_flow() {
     fi
 
     print_summary
+    if [[ "$sampled" == true ]] && (( SUMMARY_SUBMITTED + SUMMARY_DRY_RUN == 0 )); then
+        fatal "no sampled replay ran"
+    fi
     return "$failed"
 }
 
@@ -1559,4 +1630,6 @@ main() {
     run_main_flow
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

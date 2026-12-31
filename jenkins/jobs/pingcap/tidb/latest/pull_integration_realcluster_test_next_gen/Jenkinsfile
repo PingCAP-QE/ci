@@ -12,7 +12,6 @@ final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_PD = (REFS.base_ref ==~ /release-nextgen-.*/ ? component.computeNextgenPeerBranch(REFS.base_ref) : "master-nextgen")
 final OCI_TAG_TIKV = (REFS.base_ref ==~ /release-nextgen-.*/ ? component.computeNextgenPeerBranch(REFS.base_ref) : "cloud-engine-nextgen")
 final OCI_TAG_TIFLASH = (REFS.base_ref ==~ /release-nextgen-.*/ ? component.computeNextgenPeerBranch(REFS.base_ref) : "master-nextgen")
-final GIT_CREDENTIALS_ID = ''
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -39,7 +38,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }
@@ -47,7 +46,7 @@ pipeline {
         stage('Prepare bazel workspace') {
             steps {
                 dir(REFS.repo) {
-                    script { bazel.prepareWorkspace(remoteCache: [mode: 'disable']) }
+                    script { bazel.prepareWorkspace(remoteCache: [mode: 'download-only']) }
                 }
             }
         }

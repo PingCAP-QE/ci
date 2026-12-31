@@ -7,7 +7,7 @@ import static org.junit.Assert.*
 
 /**
  * Table-driven unit tests for bazel.groovy utility functions and the
- * resources/bazel/prepare-workspace.sh script.
+ * resources/scripts/prepare-bazel-workspace.sh script.
  *
  * Usage:
  *   groovy libraries/tipipeline/tests/TestBazel.groovy
@@ -141,10 +141,12 @@ class TestBazel {
         }
 
         @Test
-        void shouldDisableRemoteCache() {
-            def env = workspaceEnv([cloud: 'gcp', remoteCache: [mode: 'disable']])
-            assert env.BAZEL_REMOTE_CACHE_MODE == 'disable'
-            assert env.BAZEL_REMOTE_CACHE_URL == ''
+        void shouldPassCacheModesWithoutAnExplicitEndpoint() {
+            ['disable', 'download-only'].each { mode ->
+                def env = workspaceEnv([cloud: 'gcp', remoteCache: [mode: mode]])
+                assert env.BAZEL_REMOTE_CACHE_MODE == mode : "expected mode ${mode}"
+                assert env.BAZEL_REMOTE_CACHE_URL == '' : "unexpected endpoint for ${mode}"
+            }
         }
 
         @Test
@@ -198,10 +200,10 @@ class TestBazel {
     }
 
     // ============================================================
-    // scripts/pingcap/tidb/prepare-bazel-workspace.sh (functional)
+    // libraries/tipipeline/resources/scripts/prepare-bazel-workspace.sh (functional)
     // ============================================================
     static class PrepareWorkspaceScript {
-        private static final File RESOURCE = new File('scripts/pingcap/tidb/prepare-bazel-workspace.sh')
+        private static final File RESOURCE = new File('libraries/tipipeline/resources/scripts/prepare-bazel-workspace.sh')
 
         private File workDir
         private File makefile
@@ -341,12 +343,41 @@ class TestBazel {
         }
 
         @Test
+        void shouldKeepRemoteDownloaderAndDisableResultCaching() {
+            def bazelrc = new File(workDir, '.bazelrc')
+            def flags = [
+                'build --noremote_accept_cached',
+                'build --noremote_upload_local_results',
+                'test --nocache_test_results',
+            ]
+            def cases = [
+                [initial: 'try-import /data/bazel\n', strip: stripPattern()],
+                [initial: 'try-import /data/bazel', strip: ''],
+                [initial: 'build --jobs=4\n', strip: stripPattern()],
+                [initial: null, strip: ''],
+            ]
+            cases.each { c ->
+                if (c.initial == null) {
+                    bazelrc.delete()
+                } else {
+                    bazelrc.text = c.initial
+                }
+                2.times {
+                    runScript([BAZEL_STRIP_URLS: c.strip, BAZEL_REMOTE_CACHE_MODE: 'download-only'])
+                    assert bazelrc.readLines() == (c.initial ?: '').readLines() + flags :
+                        "expected the original settings and exactly three overrides, got ${bazelrc.text}"
+                }
+            }
+        }
+
+        @Test
         void shouldSetRemoteCacheUrlInBazelrc() {
             def bazelrc = new File(workDir, '.bazelrc')
-            bazelrc.text = 'build --remote_cache=old://cache\n'
+            bazelrc.text = 'try-import /data/bazel\nbuild --remote_cache=old://cache\n'
             runScript([BAZEL_STRIP_URLS: stripPattern(), BAZEL_REMOTE_CACHE_MODE: 'set',
                        BAZEL_REMOTE_CACHE_URL: 'https://cache.azure.example:8443'])
             def content = bazelrc.text
+            assert !content.contains('try-import /data/bazel') : 'set should replace the cluster cache settings'
             assert !content.contains('old://cache') : 'old remote cache url should be removed'
             ['build', 'test', 'run'].each { scope ->
                 assert content.contains("${scope} --remote_cache=https://cache.azure.example:8443") :

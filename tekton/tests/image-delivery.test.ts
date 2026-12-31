@@ -2,7 +2,12 @@ import { assertEquals } from "jsr:@std/assert@1.0.11";
 import { evaluate, load } from "./trigger-test-utils.ts";
 
 const service = "http://v2-tibuild-v2.tibuild.svc";
-type Param = { name: string; default?: string; value?: string };
+type Param = {
+  enum?: string[];
+  name: string;
+  default?: string;
+  value?: string;
+};
 
 Deno.test("Linux image delivery requires a publisher and the multi_arch_tags: substring", async (test) => {
   const { spec } = load<{
@@ -69,35 +74,25 @@ Deno.test("Linux image delivery requires a publisher and the multi_arch_tags: su
   }
 });
 
-Deno.test("build and GA image delivery always submit and wait through TiBuild", () => {
-  for (
-    const path of [
-      "delivery/pingcap-deliver-images",
-      "release/tag-and-deliver-rc2ga-on-oci-artifacts",
-    ]
-  ) {
-    const { spec } = load<{
-      spec: {
-        params: Param[];
-        steps: { ref?: { name: string }; when?: unknown; params?: Param[] }[];
-      };
-    }>(`tekton/v1/tasks/${path}.yaml`);
-    assertEquals(
-      spec.params.find((p) => p.name === "publisher-url")?.default,
-      service,
-    );
-    const actions = spec.steps.filter((step) => step.ref);
-    assertEquals(actions.map((step) => step.ref?.name), [
-      "submit-publish-images",
-      "wait-publish-units",
-    ]);
-    for (const step of actions) {
-      assertEquals(step.when, undefined);
-      assertEquals(
-        step.params?.find((p) => p.name === "publisher-url")?.value,
-        "$(params.publisher-url)",
-      );
-    }
+Deno.test("image delivery always submits and waits through TiBuild", () => {
+  const { spec } = load<{
+    spec: {
+      params: Param[];
+      steps: { ref?: { name: string }; when?: unknown; params?: Param[] }[];
+    };
+  }>("tekton/v1/tasks/delivery/pingcap-deliver-images.yaml");
+  assertEquals(
+    spec.params.find((p) => p.name === "publisher-url")?.default,
+    service,
+  );
+  const actions = spec.steps.filter((step) => step.ref);
+  assertEquals(actions.map((step) => step.ref?.name), [
+    "submit-publish-images",
+    "wait-publish-units",
+  ]);
+  for (const step of actions) {
+    assertEquals(step.when, undefined);
+    assertEquals(publisher(step.params ?? []), "$(params.publisher-url)");
   }
 });
 
@@ -128,7 +123,7 @@ Deno.test("Linux and GA pipelines forward the same publisher to delivery tasks",
   for (
     const [pipeline, names] of [
       ["pingcap-build-package-linux", ["deliver-binaries", "deliver-images"]],
-      ["pingcap-release-ga", ["ga-tag-oci-artifacts"]],
+      ["pingcap-release-ga", ["deliver-binaries", "deliver-images"]],
     ] as const
   ) {
     const { spec } = load<
@@ -140,5 +135,122 @@ Deno.test("Linux and GA pipelines forward the same publisher to delivery tasks",
       const task = spec.tasks.find((task) => task.name === name)!;
       assertEquals(publisher(task.params), "$(params.publisher-url)", name);
     }
+  }
+});
+
+Deno.test("GA separates tagging from TiBuild and gates release on both deliveries", () => {
+  type Task = {
+    name: string;
+    taskRef: { name: string };
+    params: Param[];
+    runAfter?: string[];
+    when?: unknown;
+    onError?: string;
+  };
+  const { spec } = load<{ spec: { tasks: Task[]; params: Param[] } }>(
+    "tekton/v1/pipelines/pingcap-release-ga.yaml",
+  );
+  const task = (name: string) => spec.tasks.find((t) => t.name === name)!;
+  const endpoint = spec.params.find((p) => p.name === "publisher-url")!;
+  assertEquals(endpoint.default, service);
+  assertEquals(endpoint.enum, [service, service + "/"]);
+  const binaries = load<{ spec: { params: Param[] } }>(
+    "tekton/v1/tasks/delivery/pingcap-deliver-binaries.yaml",
+  );
+  assertEquals(
+    binaries.spec.params.find((p) => p.name === "src-type")?.enum?.includes(
+      "oci-urls",
+    ),
+    true,
+  );
+  const tag = task("ga-tag-oci-artifacts");
+  assertEquals(tag.taskRef.name, "tag-rc2ga-on-oci-artifacts");
+  assertEquals(publisher(tag.params), undefined);
+  const manifest = load<
+    { spec: { results: { name: string }[]; steps: { script: string }[] } }
+  >(
+    "tekton/v1/tasks/release/tag-rc2ga-on-oci-artifacts.yaml",
+  );
+  assertEquals(manifest.spec.results.map((r) => r.name), [
+    "packages",
+    "images",
+  ]);
+  assertEquals(manifest.spec.steps.length, 1);
+  const script = manifest.spec.steps[0].script;
+  assertEquals(/serviceaccount|publish\/|publisher-url/.test(script), false);
+  for (
+    const [name, result, format] of [
+      ["deliver-binaries", "packages", "oci-urls"],
+      ["deliver-images", "images", "images-info"],
+    ]
+  ) {
+    const delivery = task(name);
+    assertEquals(delivery.taskRef.name, "pingcap-" + name);
+    assertEquals(delivery.when, undefined);
+    assertEquals(delivery.onError, undefined);
+    assertEquals(script.includes("$(results." + result + ".path)"), true);
+    const params = Object.fromEntries(
+      delivery.params.map((p) => [p.name, p.value]),
+    );
+    assertEquals(
+      params.src,
+      "$(tasks.ga-tag-oci-artifacts.results." + result + ")",
+    );
+    assertEquals(params["src-type"], format);
+    assertEquals(params["notify-webhook-url"], "");
+    if (name === "deliver-images") {
+      assertEquals(params["publish-wait-timeout-seconds"], "3600");
+      assertEquals(delivery.runAfter, ["deliver-binaries"]);
+    }
+  }
+  for (
+    const next of [
+      "create-releases",
+      "wait-delivery-tiup",
+      "wait-delivery-images",
+    ]
+  ) {
+    assertEquals(task(next).runAfter, ["deliver-images"]);
+  }
+});
+
+Deno.test("GA validates the entire package batch and stops on delivery errors", () => {
+  const { spec } = load<{ spec: { steps: { script: string }[] } }>(
+    "tekton/v1/tasks/delivery/pingcap-deliver-binaries.yaml",
+  );
+  const dir = Deno.makeTempDirSync();
+  try {
+    const first = "registry:5000/product/pkg:v1_linux_amd64";
+    const second = "registry:5000/product/pkg:v1_linux_arm64";
+    const run = (refs: string[], fail = false) => {
+      Deno.writeTextFileSync(dir + "/calls", "");
+      // Record each JSON body instead of contacting a publisher.
+      const script = `curl() {
+        while [[ "$1" != -d ]]; do shift; done
+        jq -er '.artifact_url' "\${2#@}" >> calls
+        return ${fail ? 22 : 0}
+      }
+      ` + spec.steps[0].script.replaceAll("/workspace/", "./");
+      Deno.writeTextFileSync(dir + "/deliver", script);
+      const result = new Deno.Command("sh", {
+        args: ["-c", "bash deliver"],
+        cwd: dir,
+        env: {
+          SRC_TYPE: "oci-urls",
+          SRC: JSON.stringify(refs),
+          PUBLISHER_URL: service,
+        },
+      }).outputSync();
+      return [result.success, Deno.readTextFileSync(dir + "/calls").trim()];
+    };
+    assertEquals(run([first, second]), [true, first + "\n" + second]);
+    assertEquals(run([]), [false, ""]);
+    assertEquals(run([first, "registry:5000/product/missing-tag"]), [
+      false,
+      "",
+    ]);
+    assertEquals(run([first, second], true), [false, first]);
+  } finally {
+    Deno.removeSync(dir, { recursive: true });
   }
 });

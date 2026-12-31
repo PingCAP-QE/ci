@@ -61,17 +61,39 @@ flowchart TD
    - Include links to your successful test jobs in the PR comments
    - After review and approval, your changes will be merged to production
 
+## Jenkins GitHub checkout
+
+Pass the job refs to the shared library. For primary repositories the
+optional arguments are timeout (minutes), submodules and Git base URL,
+in that order. Use the same arguments with or without the cache lock.
+For batch dependencies the library reads the base branch and pull titles
+from `REFS`. Remove credential IDs and empty placeholders from old examples.
+
+```groovy
+prow.checkoutRefs(REFS, 10) // timeout in minutes
+prow.checkoutRefsWithCacheLock(REFS, 5, true) // include submodules
+component.checkoutSupportBatch('https://github.com/PingCAP-QE/tidb-test.git', 'tidb-test', REFS)
+```
+
+GitHub SSH URLs are normalized to HTTPS. Public repositories use anonymous
+Git, including through the configured CDN. Use `checkoutRefs` for both
+public and private repositories. The library selects authentication before
+rewriting the URL.
+
+For private checkout, configure the existing broker route and grant the
+job's reader ServiceAccount read access to the repository. Run checkout in
+the container with the projected token. Authentication failures never retry
+with a static key or PAT.
+
 ## Submodules
 
-A job fetches submodules when its `Jenkinsfile` calls
-`prow.checkoutRefsWithCacheLock(..., withSubmodule = true)`.
+Set the boolean after the timeout to `true` to fetch submodules.
 
 - **With the Git token broker** (`GIT_BROKER_ENABLED=true` — the case on every
   Jenkins instance today): every SSH submodule URL is rewritten to HTTPS and the
   broker mints a token per repository. `.gitmodules` is not parsed, and the
   pipeline keeps no allowlist of its own.
-- **Without a broker**: the update keeps the inherited SSH credential, seeds
-  GitHub's published host keys, and logs that it is the legacy path.
+- **Without a broker**: recursive checkout fails closed.
 
 Which repositories a pull request may fetch is therefore decided by the broker
 policy for the job's caller namespace (`jenkins-tidb`, `jenkins-tiflow`, …) —
@@ -200,6 +222,21 @@ Notes:
 - At the end, the script prints summary counts, for example:
   - `replay summary: submitted=3, skipped=2, failed=0`
 
+#### Large Replay batches
+
+Automatic Replay checks every candidate against the reviewed base policy.
+It counts approved production `github-reader` jobs as skipped, even when
+all candidates use that identity. An unapproved template, another policy
+violation or a required library job using the reader still fails the run.
+Replay runs all eligible jobs up to `--max-replays` (20 by default) and
+samples larger eligible sets. Direct Replay still rejects reader jobs.
+
+Required shared-library samples take the first slots. Remaining slots go to
+one job per repository per round, preferring `latest`, then higher release
+versions and stable path order. The log lists selected and excluded paths.
+An oversized batch fails if no eligible sample exists or every sample skips.
+A dry-run reports the selection without querying Jenkins build history.
+
 #### Replaying a shared-library change
 
 A change under `libraries/` carries no pipeline script, and a replay replaces the
@@ -210,13 +247,13 @@ version (`main`) and pass while running code the pull request never touched.
 1. It reads the changed libraries from the diff and pins each one to the head
    commit, rewriting `@Library('tipipeline')` to
    `@Library('tipipeline@<head>')` in the replayed script.
-2. It replays the jobs listed in `.ci/replay-library-jobs.txt` (those that load
-   the library and hold real credentials), in addition to any changed
-   Jenkinsfiles. A library change with no such list fails instead of replaying
-   nothing.
-3. After a successful replay it reads `consoleText` back and requires
-   `Loading library tipipeline@<head>`, so a pin that silently did not take
-   effect fails the check. `--library-version` therefore requires `--wait`.
+2. It also replays the public checkout in `.ci/replay-library-jobs.txt`.
+   Keep at least one successful job that loads the library without
+   `github-reader`. Replay excludes that production grant. Cover private
+   checkout routing in library tests and verify issuance after deployment.
+3. While polling the build it reads the progressive log until it confirms
+   `Loading library tipipeline@<head>`. Both a matching revision and a
+   successful build are required. `--library-version` therefore requires `--wait`.
 
 ```bash
 .ci/replay-jenkins-build.sh \

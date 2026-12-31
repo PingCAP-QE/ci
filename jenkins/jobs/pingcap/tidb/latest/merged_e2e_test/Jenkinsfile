@@ -6,7 +6,6 @@
 final K8S_NAMESPACE = "jenkins-tidb"
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/latest/merged_e2e_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
-final GIT_CREDENTIALS_ID = ''
 
 pipeline {
     agent {
@@ -29,7 +28,7 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, timeout = 5, credentialsId = GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }

@@ -4,6 +4,26 @@ import { Database } from "./core/Database.ts";
 import { main } from "./main.ts";
 import { EmailClient } from "./utils/EmailClient.ts";
 
+Deno.test("the reporter requires verified TLS for both database inputs", () => {
+  const loader = new ConfigLoader();
+  const { config } = loader.parse([]);
+  for (
+    const dbUrl of [
+      "mysql://user:pass@db.example:3306/flaky?ssl=false",
+      undefined,
+    ]
+  ) {
+    const db = loader.determineDbConfig({
+      ...config,
+      dbUrl,
+      dbHost: "db.example",
+      dbUser: "user",
+      dbName: "flaky",
+    });
+    assertEquals(db.ssl, { rejectUnauthorized: true, verifyIdentity: true });
+  }
+});
+
 Deno.test("PD release report sends an explicit empty HTML body", async () => {
   const db = Database.prototype;
   const originals = {

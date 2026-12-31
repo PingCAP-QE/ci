@@ -3,7 +3,6 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-pd"
-final GIT_CREDENTIALS_ID = ''
 final POD_TEMPLATE_FILE = "jenkins/jobs/tikv/pd/latest/pull_integration_realcluster_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_TIDB = component.computeArtifactOciTagFromPR('tidb', REFS.base_ref, REFS.pulls[0].title, 'master')
@@ -34,7 +33,7 @@ pipeline {
             steps {
                 dir("pd") {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, 5, GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }

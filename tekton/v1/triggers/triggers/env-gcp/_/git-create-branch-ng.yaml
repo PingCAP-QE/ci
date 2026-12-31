@@ -24,7 +24,6 @@ spec:
             'pingcap/tiflash',
             'pingcap/tiflow',
             'pingcap/tiproxy',
-            'tidbcloud/cloud-storage-engine',
             'tikv/pd',
             ]
             &&

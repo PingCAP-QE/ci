@@ -161,6 +161,62 @@ class TestComponentCheckoutStep {
         return captured
     }
 
+    private void seedCachedSettings(File directory) {
+        git(directory, 'init')
+        git(directory, 'config', 'core.hooksPath', '.git/hooks')
+        git(directory, 'config', 'core.fsmonitor', 'false')
+        git(directory, 'config', 'include.path', 'stale')
+        git(directory, 'config', 'filter.stale.clean', 'false')
+        new File(directory, '.git/info/attributes').text = 'version filter=stale\n'
+        ['post-checkout', 'post-merge'].each { name ->
+            final hook = new File(directory, ".git/hooks/${name}")
+            hook.text = '#!/bin/sh\ntouch ../unexpected-hook\n'
+            hook.setExecutable(true)
+        }
+    }
+
+    private void assertCleanCheckout(File directory) {
+        assertFalse(new File(root, 'unexpected-hook').exists())
+        assertFalse(new File(directory, '.git/info/attributes').exists())
+        assertFalse(new File(directory, '.git/hooks').listFiles()?.any { !it.name.endsWith('.sample') } ?: false)
+        assertFalse((git(directory, 'config', '--local', '--list') =~ /(?i)core[.](hookspath|fsmonitor)|include[.]|filter[.]/).find())
+    }
+
+    @Test
+    void shouldRestoreOnlyGitPacksAndRefsForTheSamePullRequest() {
+        prow.binding.env.JOB_NAME = 'tikv/copr-test/pull_integration_test'
+        final refs = [org: 'tikv', repo: 'copr-test', base_ref: 'main', base_sha: firstCommit,
+                          pulls: [[number: 1, sha: secondCommit]]]
+        final peer = 'pingcap/tidb'
+        final directory = new File(root, 'writer')
+        checkout(directory, 'release-8.5')
+        seedCachedSettings(directory)
+        final key = prow.getCacheKey('git', refs, peer)
+        final entry = new File(root, key)
+        final patterns = prow.gitCacheIncludes().split(',').collect {
+            java.nio.file.FileSystems.default.getPathMatcher("glob:${it}")
+        }
+        directory.eachFileRecurse { file ->
+            final relative = directory.toPath().relativize(file.toPath())
+            if (file.isFile() && patterns.any { it.matches(relative) }) {
+                final target = entry.toPath().resolve(relative)
+                target.parent.toFile().mkdirs()
+                java.nio.file.Files.copy(file.toPath(), target)
+            }
+        }
+        assertTrue(new File(entry, '.git/packed-refs').isFile())
+        assertTrue(new File(entry, '.git/objects/pack').list().any { it.endsWith('.pack') })
+        ['.git/config', '.git/info', '.git/hooks', 'version'].each { name ->
+            assertFalse(name, new File(entry, name).exists())
+        }
+        final other = refs + [pulls: [[number: 2, sha: secondCommit]]]
+        assertFalse(new File(root, prow.getCacheKey('git', other, peer)).exists())
+        assertEquals([], prow.getRestoreKeys('git', other, peer))
+        checkout(entry, 'release-8.5')
+        assertEquals(secondCommit, git(entry, 'rev-parse', 'HEAD'))
+        assertCleanCheckout(entry)
+    }
+
     @Test
     void shouldRefreshCachedBranchesToTheFetchedRemoteCommit() {
         final cases = [
@@ -179,7 +235,9 @@ class TestComponentCheckoutStep {
             assertEquals("${c.name}: cached checkout", c.cached, git(directory, 'rev-parse', 'HEAD'))
 
             git(remote, 'update-ref', remoteRef, c.fetched)
+            seedCachedSettings(directory)
             checkout(directory, c.branch)
+            assertCleanCheckout(directory)
 
             assertEquals("${c.name}: fetch must update the remote-tracking ref", c.fetched,
                 git(directory, 'rev-parse', "refs/remotes/origin/${c.branch}".toString()))
@@ -301,6 +359,7 @@ class TestComponentCheckoutStep {
         cases.eachWithIndex { c, index ->
             final directory = new File(root, "pr-merge-${index}")
             directory.mkdirs()
+            seedCachedSettings(directory)
             bindCheckoutSteps(directory) { int rc, String output ->
                 assertEquals("${c.name}: checkout failed:\n${output}", 0, rc)
             }
@@ -313,6 +372,7 @@ class TestComponentCheckoutStep {
                 timeout : 1,
             ]))
 
+            assertCleanCheckout(directory)
             assertEquals("${c.name}: PR head must be the merge's second parent",
                 secondCommit, git(directory, 'rev-parse', 'HEAD^2'))
         }

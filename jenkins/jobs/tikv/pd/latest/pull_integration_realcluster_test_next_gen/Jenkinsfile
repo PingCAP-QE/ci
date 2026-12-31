@@ -4,7 +4,6 @@
 
 final BRANCH_ALIAS = 'latest'
 final K8S_NAMESPACE = "jenkins-tidb"
-final GIT_CREDENTIALS_ID = ''
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final GIT_FULL_REPO_NAME = "${REFS.org}/${REFS.repo}"
 final MAIN_POD_TEMPLATE_FILE = "jenkins/jobs/${GIT_FULL_REPO_NAME}/${BRANCH_ALIAS}/${JOB_BASE_NAME}/pod-main.yaml"
@@ -41,13 +40,13 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, 5, GIT_CREDENTIALS_ID)
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
                 dir('tidb') {
                     retry(2) {
                         script {
-                            component.checkout('https://github.com/pingcap/tidb.git', 'tidb', TARGET_BRANCH_TIDB, REFS.pulls[0].title, '')
+                            component.checkout('https://github.com/pingcap/tidb.git', 'tidb', TARGET_BRANCH_TIDB, REFS.pulls[0].title)
                         }
                     }
                 }
@@ -56,7 +55,7 @@ pipeline {
         stage('Prepare bazel workspace') {
             steps {
                 dir('tidb') {
-                    script { bazel.prepareWorkspace(remoteCache: [mode: 'disable']) }
+                    script { bazel.prepareWorkspace(remoteCache: [mode: 'download-only']) }
                 }
             }
         }

@@ -84,47 +84,66 @@ class TestProw {
         }
 
         @Test
-        void shouldBuildPullRequestCacheKeys() {
-            def pullRefs = refs()
-
-            assertEquals(
-                'git/pingcap/tidb/pr-main-abcdef1-1234567',
-                script.getCacheKey('git', pullRefs))
-            assertEquals([
-                'git/pingcap/tidb/branch-main-',
-            ], script.getRestoreKeys('git', pullRefs))
+        void shouldOnlyReuseTheExactPullRequestWorkspace() {
+            final peer = 'tikv/pd'
+            final key = script.getCacheKey('git', refs(), peer)
+            assertEquals('git-v2/pingcap/tidb/latest/pull_unit_test/peer/tikv/pd/main/pr-abcdef1234567890/123-1234567890abcdef/workspace', key)
+            assertEquals([], script.getRestoreKeys('git', refs(), peer))
+            assertEquals([], script.getRestoreKeys('git', refs()))
+            assertEquals(key, script.getCacheKey('git', refs() + [pulls: [refs().pulls[0] + [title: 'pd=pr/12']]], peer))
+            final cases = [
+                'primary': script.getCacheKey('git', refs()),
+                'peer': script.getCacheKey('git', refs(), 'another/pd'),
+                'same head, other PR': script.getCacheKey('git', refs() + [pulls: [[number: 124, sha: refs().pulls[0].sha]]], peer),
+                'same short SHA': script.getCacheKey('git', refs() + [pulls: [[number: 123, sha: '1234567abc']]], peer),
+                'batch': script.getCacheKey('git', refs() + [pulls: refs().pulls + [[number: 125, sha: '9876543']]], peer),
+                'other branch': script.getCacheKey('git', refs() + [base_ref: 'next'], peer),
+                'other base': script.getCacheKey('git', refs() + [base_sha: 'abcdef133'], peer),
+                'branch build': script.getCacheKey('git', refs() + [pulls: []], peer),
+                'other job': loadProw(env: [JOB_NAME: 'pingcap/tidb/pull_check']).getCacheKey('git', refs(), peer),
+                'other caller': loadProw(env: [JOB_NAME: 'tikv/tidb/latest/pull_unit_test'])
+                    .getCacheKey('git', refs() + [org: 'tikv'], peer),
+                'legacy': 'git/tikv/pd/rev-1234567890abcdef',
+            ]
+            cases.each { name, other ->
+                assertNotEquals(name, key, other)
+                assertFalse(name, other.startsWith(key))
+            }
         }
 
         @Test
-        void shouldBuildBranchCacheKeysWithoutPullRequests() {
-            def branchRefs = refs() + [pulls: []]
-
-            assertEquals(
-                'git/pingcap/tidb/branch-main-abcdef1',
-                script.getCacheKey('git', branchRefs))
-            assertEquals(
-                ['git/pingcap/tidb/branch-main-'],
-                script.getRestoreKeys('git', branchRefs))
+        void shouldOnlySeedBranchBuildsOfTheSameJobAndBranch() {
+            def branch = refs() + [pulls: []]
+            final prefix = script.getRestoreKeys('git', branch, 'tikv/pd')[0]
+            assertTrue(script.getCacheKey('git', branch, 'tikv/pd').startsWith(prefix))
+            assertFalse(script.getCacheKey('git', refs(), 'tikv/pd').startsWith(prefix))
+            assertFalse(script.getCacheKey('git', branch).startsWith(prefix))
+            ['main-next', 'main/branch-next'].each { name ->
+                assertFalse(script.getCacheKey('git', branch + [base_ref: name], 'tikv/pd').startsWith(prefix))
+            }
         }
 
         @Test
-        void shouldOnlyRestorePullRequestCachesFromBranchBuilds() {
-            def pullRefs = refs()
-            def restoreKeys = script.getRestoreKeys('git', pullRefs)
-            def cacheKey = script.getCacheKey('git', pullRefs)
-
-            assertTrue('restore keys must be scoped to branch builds',
-                restoreKeys.every { it ==~ /.*\/branch-[^\/]+-$/ })
-            assertFalse('a pull request cache must not start with its own restore prefix',
-                cacheKey.startsWith(restoreKeys[0]))
+        void shouldRejectUnscopedGitCacheIdentities() {
+            [[refs(), '../pd'], [refs(), 'foo/bar/baz'], [refs() + [base_ref: '../main'], ''],
+             [refs() + [pulls: [[sha: '1234567']]], ''], [refs() + [pulls: [[number: 1]]], '']].each { input, peer ->
+                try {
+                    script.getCacheKey('git', input, peer)
+                    fail("accepted invalid cache identity: ${input} ${peer}")
+                } catch (IllegalArgumentException expected) {
+                    assertTrue(expected.message.contains('Expected'))
+                }
+            }
         }
 
         @Test
-        void shouldRestoreBranchCachesFromTheSameBranch() {
-            def branchRefs = refs() + [pulls: []]
-
-            assertTrue(script.getCacheKey('git', branchRefs)
-                .startsWith(script.getRestoreKeys('git', branchRefs)[0]))
+        void shouldPreserveNonWorkspaceKeys() {
+            ['binary', 'test-assets'].each { kind ->
+                assertEquals("${kind}/pingcap/tidb/part/pr-main-abcdef1-1234567".toString(),
+                    script.getCacheKey(kind, refs(), 'part'))
+                assertEquals(["${kind}/pingcap/tidb/part/branch-main-".toString()],
+                    script.getRestoreKeys(kind, refs(), 'part'))
+            }
         }
     }
 
@@ -138,7 +157,7 @@ class TestProw {
                     body()
                 })
 
-            script.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
+            script.checkoutRefs(refs(), 7, false, 'https://github.example')
 
             def env = checkoutEnvs(events)
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.example/pingcap/tidb.git'))
@@ -172,7 +191,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(
+                script.checkoutRefs(
                     refs() + [base_sha: 'abcdef1; rm -rf /'], 7, false, 'https://github.example')
                 fail('expected the base sha to be refused')
             } catch (IllegalStateException expected) {
@@ -188,7 +207,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(refs() + [repo: 'tiflow'], 7, false, 'https://github.example')
+                script.checkoutRefs(refs() + [repo: 'tiflow'], 7, false, 'https://github.example')
                 fail('expected the mismatched repository to be refused')
             } catch (IllegalStateException expected) {
                 assertTrue(expected.message.contains('is bound to pingcap/tidb'))
@@ -205,7 +224,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(refs() + [repo: 'tiflow'], 7, false, 'https://github.example')
+                script.checkoutRefs(refs() + [repo: 'tiflow'], 7, false, 'https://github.example')
                 fail('expected the mismatched repository to be refused')
             } catch (IllegalStateException expected) {
                 assertTrue(expected.message.contains('is bound to pingcap/tidb'))
@@ -219,7 +238,7 @@ class TestProw {
                 env: [JOB_NAME: 'pingcap/tidb/ghpr_build'],
                 sh: { Map args -> events << args })
 
-            script.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
+            script.checkoutRefs(refs(), 7, false, 'https://github.example')
 
             assertEquals('one checkout shell call', 1, events.size())
         }
@@ -232,7 +251,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
+                script.checkoutRefs(refs(), 7, false, 'https://github.example')
                 fail('expected a job name with no repository to be refused')
             } catch (IllegalStateException expected) {
                 assertTrue(expected.message.contains('cannot be verified'))
@@ -247,7 +266,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
+                script.checkoutRefs(refs(), 7, false, 'https://github.example')
                 fail('expected the missing job name to be refused')
             } catch (IllegalStateException expected) {
                 assertTrue(expected.message.contains('JOB_NAME is not set'))
@@ -261,7 +280,7 @@ class TestProw {
                 env: [JOB_NAME: 'pingcap-qe/tidb-test/latest/pull_unit_test'],
                 sh: { Map args -> events << args })
 
-            script.checkoutPublicRefs(
+            script.checkoutRefs(
                 refs() + [org: 'PingCAP-QE', repo: 'tidb-test'], 7, false, 'https://github.example')
 
             assertEquals('one checkout shell call', 1, events.size())
@@ -274,7 +293,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(
+                script.checkoutRefs(
                     refs() + [base_ref: 'main$(id)'], 7, false, 'https://github.example')
                 fail('expected the base ref to be refused')
             } catch (IllegalStateException expected) {
@@ -289,7 +308,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(
+                script.checkoutRefs(
                     refs() + [org: 'pingcap/../evil'], 7, false, 'https://github.example')
                 fail('expected the org name to be refused')
             } catch (IllegalStateException expected) {
@@ -304,7 +323,7 @@ class TestProw {
                 error: { String message -> throw new IllegalStateException(message) })
 
             try {
-                script.checkoutPublicRefs(
+                script.checkoutRefs(
                     refs() + [repo: 'tidb$(id)'], 7, false, 'https://github.example')
                 fail('expected the repo name to be refused')
             } catch (IllegalStateException expected) {
@@ -334,7 +353,7 @@ class TestProw {
                 def script = loadProw(
                     env: jobEnv,
                     sshagent: { Map args, Closure body ->
-                        events << args.credentials
+                        events << 'sshagent'
                         body()
                     },
                     withEnv: { List environment, Closure body ->
@@ -344,11 +363,11 @@ class TestProw {
                     sh: { Map args -> events << args.label },
                     error: { String message -> throw new IllegalStateException(message) })
 
-                script.checkoutRefs(requested, 'github-bot-ssh', 5)
+                script.checkoutRefs(requested)
 
-                assertTrue("${c}: retain the explicit credential", events.contains(['github-bot-ssh']))
+                assertFalse("${c}: never load SSH", events.contains('sshagent'))
                 assertTrue("${c}: checkout the requested repository", events.contains(
-                    "TIPIPELINE_CHECKOUT_REMOTE=git@github.com:${c.org}/${c.repo}.git".toString()))
+                    "TIPIPELINE_CHECKOUT_REMOTE=https://github.com/${c.org}/${c.repo}.git".toString()))
                 assertTrue("${c}: retain the base SHA", events.contains('TIPIPELINE_CHECKOUT_SHA=abcdef1234567890'))
                 assertTrue("${c}: retain the pull SHA", events.contains('TIPIPELINE_CHECKOUT_MERGE_SHAS=1234567890abcdef'))
                 assertTrue("${c}: reach the checkout step", events.contains('Checkout and merge pull request(s) to target if exist'))
@@ -384,7 +403,7 @@ class TestProw {
                     sh: { Map args -> events << args },
                     error: { String message -> throw new IllegalStateException(message) })
                 try {
-                    script.checkoutPublicRefs(refs() + [org: c.org, repo: c.repo])
+                    script.checkoutRefs(refs() + [org: c.org, repo: c.repo])
                     fail("${c}: expected the repository mismatch to be refused")
                 } catch (IllegalStateException expected) {
                     assertTrue("${c}: reject at the job binding", expected.message.contains('is bound to'))
@@ -408,7 +427,6 @@ class TestProw {
                 libraryResource: { String path -> '#!/bin/sh\nexit 0\n' },
                 writeFile: { Map args -> events << "write:${args.file}".toString() },
                 readFile: { Map args -> "url = git@github.com:pingcap-inc/enterprise-extensions.git\n" },
-                sshagent: { Map args, Closure body -> body() },
                 withEnv: { List envs, Closure body ->
                     events << ('env:' + envs.collect { it.toString() }.join(' '))
                     body()
@@ -418,8 +436,40 @@ class TestProw {
             script.checkoutRefs([org: 'pingcap', repo: 'tidb', base_ref: 'release-8.5',
                                  base_sha: 'abcdef1234567890',
                                  pulls: [[number: 12, sha: '1234567890abcdef']]],
-                'github-bot-ssh', 7, true)
+                7, true)
             return events
+        }
+
+        @Test
+        void shouldRejectCredentialSlotsInPrimaryCheckout() {
+            def script = loadProw([:])
+            assertTrue(script.respondsTo('checkoutRefs', refs(), 'old-id', 5).isEmpty())
+            assertTrue(script.respondsTo('checkoutRefsWithCacheLock', refs(), 5, 'old-id').isEmpty())
+        }
+
+        @Test
+        void shouldPreserveTimeoutAndSubmodulesWithAndWithoutCache() {
+            def events = []
+            def script = loadProw(
+                env: [WORKSPACE: '/tmp/ws', GIT_BROKER_ENABLED: 'true', GIT_BROKER_URL: 'https://broker.example'],
+                lock: { String key, Closure body -> body() },
+                cache: { Map args, Closure body -> body() },
+                retry: { int attempts, Closure body -> body() },
+                writeFile: { Map args -> },
+                withEnv: { List vars, Closure body -> events.addAll(vars*.toString()); body() },
+                sh: { Map args -> events << args.label })
+            [
+                [10, false, { script.checkoutRefs(refs(), 10) }],
+                [5, false,  { script.checkoutRefs(refs()) }],
+                [30, true,  { script.checkoutRefs(refs(), 30, true) }],
+                [5, true,   { script.checkoutRefsWithCacheLock(refs(), 5, true) }],
+                [5, false,  { script.checkoutRefsWithCacheLock(refs()) }],
+            ].each { timeout, recursive, run ->
+                events.clear()
+                run()
+                assertTrue(events.contains("TIPIPELINE_CHECKOUT_TIMEOUT=${timeout}".toString()))
+                assertEquals(recursive, events.contains('Update submodules'))
+            }
         }
 
         @Test
@@ -455,67 +505,6 @@ class TestProw {
                 fail('expected a missing broker error')
             } catch (IllegalStateException ex) {
                 assertTrue(ex.message.contains('broker'))
-            }
-        }
-    }
-
-    static class PrivateCheckout {
-        @Test
-        void shouldSkipGithubHostKeyScanWhenCdnIsEnabled() {
-            def events = []
-            def script = loadProw(
-                env: [GIT_CDN_ENABLED: 'true'],
-                sshagent: { Map args, Closure body ->
-                    events << "sshagent:${args.credentials}".toString()
-                    body()
-                },
-                withEnv: { List environment, Closure body ->
-                    events.addAll(environment.collect { it.toString() })
-                    body()
-                },
-                sh: { Map args -> events << (args.script ?: '').toString() },
-            )
-
-            script.checkoutPrivateRefs(
-                refs(), 'github-sre-bot-ssh', 7, false, 'github.com')
-
-            assertEquals('sshagent:[github-sre-bot-ssh]', events[0])
-            assertTrue(checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:pingcap/tidb.git'))
-            assertFalse('no host key scan on the cdn path',
-                events.any { it.contains('Seed SSH host keys') })
-        }
-
-        @Test
-        void shouldSeedGithubHostKeysFromThePublishedList() {
-            def events = []
-            def script = loadProw(
-                env: [:],
-                sshagent: { Map args, Closure body -> body() },
-                sh: { Map args -> events << (args.script ?: '').toString() },
-            )
-
-            script.checkoutPrivateRefs(refs(), 'github-bot-ssh', 7, false, 'github.com')
-
-            def seed = events.find { it.contains('api.github.com/meta') }
-            assertNotNull('host keys must come from the published list', seed)
-            assertTrue('every key is recorded for the host', seed.contains("sed 's/^/github.com /'"))
-            assertFalse('no trust-on-first-use scan', events.any { it.contains('ssh-keyscan') })
-        }
-
-        @Test
-        void shouldRefuseANonPlainHostName() {
-            def script = loadProw(
-                env: [:],
-                sshagent: { Map args, Closure body -> body() },
-                sh: { Map args -> },
-                error: { String message -> throw new IllegalStateException(message) })
-
-            try {
-                script.seedSshHostKeys('github.com; rm -rf /')
-                fail('expected the host name to be refused')
-            } catch (IllegalStateException expected) {
-                assertTrue(expected.message.contains('not a plain host name'))
             }
         }
     }
@@ -678,7 +667,7 @@ class TestProw {
 
             script.checkoutRefs([org: 'tidbcloud', repo: 'cloud-storage-engine',
                                  base_ref: 'cloud-engine', base_sha: 'abcdef1234567890',
-                                 pulls: []], 'github-bot-ssh', 7)
+                                 pulls: []], 7)
 
             assertTrue('no ssh agent on the broker path', events.every { !it.startsWith('sshagent:') })
             assertTrue('https remote used', checkoutEnvs(events).contains(
@@ -686,32 +675,34 @@ class TestProw {
         }
 
         @Test
-        void shouldKeepSshUrlForCdnInstances() {
+        void shouldUseHttpsForCdnInstances() {
             def events = []
             def script = loadWithBroker([GIT_BROKER_ORGS: 'tidbcloud', GIT_CDN_ENABLED: 'true'], events,
                 'tidbcloud/cloud-storage-engine/cloud-engine/pull_integration_test')
 
             script.checkoutRefs([org: 'tidbcloud', repo: 'cloud-storage-engine',
                                  base_ref: 'cloud-engine', base_sha: 'abcdef1234567890',
-                                 pulls: []], 'github-bot-ssh', 7)
+                                 pulls: []], 7)
 
             assertTrue('cdn rewrite stays available', checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:tidbcloud/cloud-storage-engine.git'))
+                'TIPIPELINE_CHECKOUT_REMOTE=https://github.com/tidbcloud/cloud-storage-engine.git'))
         }
 
         @Test
-        void shouldHonorExplicitSshForOtherOrgs() {
+        void shouldUseAnonymousHttpsForOtherOrgs() {
             def events = []
             def script = loadWithBroker([GIT_BROKER_ORGS: 'tidbcloud'], events)
 
             script.checkoutRefs([org: 'pingcap', repo: 'tidb', base_ref: 'main',
                                  base_sha: 'abcdef1234567890', pulls: []],
-                'github-bot-ssh', 7)
+                7)
 
-            assertTrue('ssh agent still used for non-allowlisted orgs',
-                events.any { it == 'sshagent:[github-bot-ssh]' })
-            assertTrue('ssh remote kept', checkoutEnvs(events).contains(
-                'TIPIPELINE_CHECKOUT_REMOTE=git@github.com:pingcap/tidb.git'))
+            assertTrue(events.contains('GIT_TERMINAL_PROMPT=0'))
+            assertTrue(events.contains("GIT_CONFIG_PARAMETERS='credential.helper='"))
+            assertFalse('no legacy agent',
+                events.any { it.startsWith('sshagent:') })
+            assertTrue('anonymous HTTPS', checkoutEnvs(events).contains(
+                'TIPIPELINE_CHECKOUT_REMOTE=https://github.com/pingcap/tidb.git'))
         }
 
         @Test
@@ -857,14 +848,14 @@ class TestProw {
         void shouldAdaptRefsToASpec() {
             def script = loadProw()
 
-            def spec = script.refsToSpec(refs(), ' github-bot-ssh ', 7, false, 'https://github.example')
+            def spec = script.refsToSpec(refs(), 7, false, 'https://github.example')
 
             assertEquals('pingcap', spec.org)
             assertEquals('tidb', spec.repo)
             assertEquals('main', spec.base_ref)
             assertEquals('abcdef1234567890', spec.base_sha)
             assertEquals([[number: 123, sha: '1234567890abcdef']], spec.pulls)
-            assertEquals('github-bot-ssh', spec.credentialsId)
+            assertFalse(spec.containsKey('credentialsId'))
             assertEquals(7, spec.timeout)
             assertEquals(false, spec.submodules)
             assertEquals('https://github.example', spec.gitBaseUrl)
@@ -883,7 +874,7 @@ class TestProw {
 
             script.checkoutSpec(script.refsToSpec(
                 [org: 'PingCAP-QE', repo: 'tidb-test', base_ref: 'release-8.5',
-                 base_sha: 'abcdef1234567890', pulls: []], '', 7, false, 'https://github.com')
+                 base_sha: 'abcdef1234567890', pulls: []], 7, false, 'https://github.com')
                 + [bindToJob: false])
 
             def env = checkoutEnvs(events)
@@ -901,7 +892,7 @@ class TestProw {
             try {
                 script.checkoutSpec(script.refsToSpec(
                     [org: 'PingCAP-QE', repo: 'tidb-test', base_ref: 'release-8.5',
-                     base_sha: 'abcdef1234567890', pulls: []], '', 7, false, 'https://github.com'))
+                     base_sha: 'abcdef1234567890', pulls: []], 7, false, 'https://github.com'))
                 fail('expected the peer repository to be refused')
             } catch (IllegalStateException expected) {
                 assertTrue(expected.message.contains('is bound to pingcap/tidb'))
@@ -922,27 +913,6 @@ class TestProw {
             }
         }
 
-        @Test
-        void shouldPassTheSameInputsForRefsAndPublicCheckout() {
-            def viaRefs = []
-            def viaPublic = []
-            def refsScript = loadProw(
-                withEnv: { List environment, Closure body ->
-                    viaRefs.addAll(environment.collect { it.toString() })
-                    body()
-                })
-            def publicScript = loadProw(
-                withEnv: { List environment, Closure body ->
-                    viaPublic.addAll(environment.collect { it.toString() })
-                    body()
-                })
-
-            refsScript.checkoutRefs(refs(), '', 7, false, 'https://github.example')
-            publicScript.checkoutPublicRefs(refs(), 7, false, 'https://github.example')
-
-            assertEquals('both entry points must drive one implementation',
-                checkoutEnvs(viaPublic), checkoutEnvs(viaRefs))
-        }
     }
 
     /**
@@ -1019,7 +989,6 @@ class TestProw {
             script.checkoutPeer([url          : 'git@github.com:PingCAP-QE/tidb-test.git',
                                  fetch        : ['+refs/heads/*:refs/remotes/origin/*'],
                                  branch       : branch,
-                                 credentialsId: '',
                                  timeout      : 5])
             return checkoutEnvs(events)
         }
@@ -1063,18 +1032,12 @@ class TestProw {
         }
     }
 
-    /**
-     * The peer checkout is the one reference of a dependency repository that
-     * component.groovy checks out: through the Git plugin, or through plain git
-     * with a minted App token when the repository is brokered.
-     */
     static class PeerCheckout {
         private static Map spec(Map overrides = [:]) {
             return [
                 url          : 'git@github.com:PingCAP-QE/tidb-test.git',
                 branch       : 'release-8.5',
                 refspec      : '+refs/heads/*:refs/remotes/origin/*',
-                credentialsId: 'github-sre-bot-ssh',
                 timeout      : 7,
             ] + overrides
         }
@@ -1084,10 +1047,6 @@ class TestProw {
             def events = []
             def script = loadProw(
                 env     : [:],
-                sshagent: { Map args, Closure body ->
-                    events << "sshagent:${args.credentials}".toString()
-                    body()
-                },
                 withEnv : { List environment, Closure body ->
                     events.addAll(environment.collect { it.toString() })
                     body()
@@ -1095,9 +1054,10 @@ class TestProw {
 
             script.checkoutPeer(spec())
 
-            assertTrue(events.contains('sshagent:[github-sre-bot-ssh]'))
+            assertTrue(events.contains('GIT_SSH_COMMAND=false'))
+            assertTrue(events.contains('GIT_ASKPASS=/bin/false'))
             final env = checkoutEnvs(events)
-            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=git@github.com:PingCAP-QE/tidb-test.git'))
+            assertTrue(env.contains('TIPIPELINE_CHECKOUT_REMOTE=https://github.com/PingCAP-QE/tidb-test.git'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_FETCH=+refs/heads/*:refs/remotes/origin/*'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_BRANCH=release-8.5'))
             assertTrue(env.contains('TIPIPELINE_CHECKOUT_TIMEOUT=7'))
@@ -1199,7 +1159,6 @@ class TestProw {
                                  fetch        : ['+refs/heads/*:refs/remotes/origin/*',
                                                  '+refs/pull/*/head:refs/remotes/origin/pr/*'],
                                  branch       : '4b492c4e16f1a647742f2e0e2ad7033246f8df10',
-                                 credentialsId: '',
                                  timeout      : 5])
 
             final env = checkoutEnvs(events)

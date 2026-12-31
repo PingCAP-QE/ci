@@ -28,6 +28,7 @@ resources:
   - _/github-tag-build-community-linux-fts.yaml
   - _/notify/notified-successful-image-delivery-tidbx.yaml
   - _/notify/update-tcms-when-tidbx-image-distributed-to-clouds.yaml
+  - _/tibuild-refresh.yaml
   - pingcap-inc/ticdc/git-create-tag.yaml
   - pingcap-inc/ticdc/git-push.yaml
   - pingcap-inc/tici/git-create-tag-darwin-amd64.yaml
@@ -46,6 +47,7 @@ resources:
   - pingcap/ticdc/git-create-tag-darwin-amd64.yaml
   - pingcap/ticdc/git-create-tag-darwin-arm64.yaml
   - pingcap/ticdc/git-create-tag.yaml
+  - pingcap/ticdc/git-push-test-tools.yaml
   - pingcap/tidb-binlog/git-push.yaml
   - pingcap/tidb-ctl/git-create-tag.yaml
   - pingcap/tidb-ctl/git-push.yaml

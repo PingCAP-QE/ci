@@ -16,9 +16,7 @@ Deno.test("GSA simulated PR events reuse the Linux build with a CI-owned destina
     const body = payload("pingcap/tidb-ghsa-aaaa-bbbb-cccc", kind);
     body.tibuild = { scenario: "gsa" };
     const header = {
-      "ce-type": `net.pingcap.tibuild.gsa.${
-        kind === "pr" ? "pull_request" : "push"
-      }`,
+      "ce-type": "net.pingcap.tibuild.devbuild.pull_request",
       "ce-paramplatform": "linux/amd64",
     };
     assert(filter(trigger, body, header));
@@ -85,7 +83,7 @@ Deno.test("GSA simulated PR events reuse the Linux build with a CI-owned destina
 Deno.test("GSA simulated events reject unrelated repositories, forged routing and mutable revisions", () => {
   const trigger = load<Trigger>(path);
   const header = {
-    "ce-type": "net.pingcap.tibuild.gsa.pull_request",
+    "ce-type": "net.pingcap.tibuild.devbuild.pull_request",
     "ce-paramplatform": "linux/amd64",
   };
   const valid = () => ({
@@ -95,6 +93,8 @@ Deno.test("GSA simulated events reject unrelated repositories, forged routing an
   for (
     const repo of [
       "pingcap/tidb",
+      "tidbcloud/cloud-storage-engine-ghsa-aaaa-bbbb-cccc",
+      "tidbcloud/tiflash-cse-ghsa-aaaa-bbbb-cccc",
       "attacker/tidb-ghsa-aaaa-bbbb-cccc",
       "pingcap/tidb-ghsa-aaaa-bbbb-cccc-evil",
     ]
@@ -149,14 +149,13 @@ Deno.test("GSA reuses hotfix repository, resource and profile mapping across pro
       "pingcap/tiflow",
       "pingcap/tiproxy",
       "pingcap/ticse",
-      "tidbcloud/cloud-storage-engine",
     ]
   ) {
     for (const platform of ["linux/amd64", "linux/arm64"]) {
       const body = payload(repo + "-ghsa-aaaa-bbbb-cccc", "pr");
       body.tibuild = { scenario: "gsa" };
       const headers = {
-        "ce-type": "net.pingcap.tibuild.gsa.pull_request",
+        "ce-type": "net.pingcap.tibuild.devbuild.pull_request",
         "ce-paramplatform": platform,
         "ce-paramprofile": "enterprise",
         "ce-parambuilderimage": "builder.example.com/team/image:pinned",
@@ -171,17 +170,14 @@ Deno.test("GSA reuses hotfix repository, resource and profile mapping across pro
       assertEquals(builder(), builderImage);
       const ordinary = payload(repo, "pr");
       ordinary.tibuild = { scenario: "hotfix", builderImage };
-      const oldHeaders = {
-        ...headers,
-        "ce-type": "net.pingcap.tibuild.hotfix.pull_request",
-      };
+      assert(filter(hotfix, ordinary, headers));
       assertEquals(
         overlay(trigger, "component", body, headers),
-        overlay(hotfix, "component", ordinary, oldHeaders),
+        overlay(hotfix, "component", ordinary, headers),
       );
       assertEquals(
         overlay(trigger, "resource-config", body, headers),
-        overlay(hotfix, "resource-config", ordinary, oldHeaders),
+        overlay(hotfix, "resource-config", ordinary, headers),
       );
       for (
         const key of [
@@ -195,7 +191,7 @@ Deno.test("GSA reuses hotfix repository, resource and profile mapping across pro
       ) {
         assertEquals(
           overlay(trigger, "custom-params", body, headers, key),
-          overlay(hotfix, "custom-params", ordinary, oldHeaders, key),
+          overlay(hotfix, "custom-params", ordinary, headers, key),
           repo + key,
         );
       }
@@ -211,7 +207,7 @@ Deno.test("GSA accepts only pull-request events", () => {
     body.tibuild = { scenario: "gsa" };
     assertFalse(
       filter(trigger, body, {
-        "ce-type": "net.pingcap.tibuild.gsa." + type,
+        "ce-type": "net.pingcap.tibuild.devbuild." + type,
         "ce-paramplatform": "linux/arm64",
       }),
     );

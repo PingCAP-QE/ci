@@ -7,25 +7,34 @@ import groovy.transform.Field
 @Field private static final String GITHUB_URL_PATTERN =
     /^(?:git@github\.com:|https:\/\/github\.com\/|ssh:\/\/git@github\.com\/)([^\/\s]+)\/([^\/\s]+?)(\.git)?$/
 
-def checkoutRefsWithCacheLock(refs, timeout = 5, credentialsId = '', withSubmodule = false, gitBaseUrl = 'https://github.com') {
+def checkoutRefsWithCacheLock(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
     final lockResource = getCacheKey('git', refs)
     lock(lockResource) {
-        checkoutRefsWithCache(refs, timeout, credentialsId, withSubmodule, gitBaseUrl)
+        checkoutRefsWithCache(refs, timeout, withSubmodule, gitBaseUrl)
     }
 }
 
-def checkoutRefsWithCache(refs, timeout = 5, credentialsId = '', withSubmodule = false, gitBaseUrl = 'https://github.com') {
+def checkoutRefsWithCache(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
     final cacheKey = getCacheKey('git', refs)
     final restoreKeys = getRestoreKeys('git', refs)
     cache(path: "./", includes: '**/*', key: cacheKey, restoreKeys: restoreKeys) {
         retry(2) {
-            checkoutRefs(refs, credentialsId, timeout, withSubmodule, gitBaseUrl)
+            checkoutRefs(refs, timeout, withSubmodule, gitBaseUrl)
         }
     }
 }
 
-def checkoutRefs(refs, credentialsId = '', timeout = 5, withSubmodule = false, gitBaseUrl = 'https://github.com') {
-    checkoutSpec(refsToSpec(refs, credentialsId, timeout, withSubmodule, gitBaseUrl))
+def checkoutRefs(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
+    checkoutSpec(refsToSpec(refs, timeout, withSubmodule, gitBaseUrl))
+}
+
+private List gitHttpsEnv() {
+    return [
+        'GIT_TERMINAL_PROMPT=0',
+        // Jenkins withEnv unsets KEY=. Keep Git's empty helper reset inside a nonempty value.
+        "GIT_CONFIG_PARAMETERS=" + ((env.GIT_CONFIG_PARAMETERS ?: '') + " 'credential.helper='").trim(),
+        'GIT_SSH_COMMAND=false',
+    ]
 }
 
 /*
@@ -63,9 +72,8 @@ def withGitAskPassFromBroker(Map cfg = [:], Closure body) {
     try {
         writeFile(file: askPassScript, text: libraryResource('scripts/git_askpass_broker.sh'))
         sh label: 'Prepare Git HTTP credential helper (token broker)', script: "chmod 700 '${askPassScript}'"
-        withEnv([
+        withEnv(gitHttpsEnv() + [
             "GIT_ASKPASS=${askPassScript}",
-            'GIT_TERMINAL_PROMPT=0',
             "TIPIPELINE_BROKER_URL=${brokerUrl}",
             "TIPIPELINE_BROKER_PERMISSIONS=${permissions}",
             // Rewrite SSH dependency URLs to HTTPS, which the token can
@@ -78,20 +86,12 @@ def withGitAskPassFromBroker(Map cfg = [:], Closure body) {
             "GIT_CONFIG_VALUE_${baseConfigCount + 1}=true",
             "GIT_CONFIG_KEY_${baseConfigCount + 2}=url.https://github.com/.insteadOf",
             "GIT_CONFIG_VALUE_${baseConfigCount + 2}=ssh://git@github.com/",
-            // Jenkins withEnv unsets KEY=. Keep Git's empty helper reset inside a nonempty value.
-            "GIT_CONFIG_PARAMETERS=" + ((env.GIT_CONFIG_PARAMETERS ?: '') + " 'credential.helper='").trim(),
-            'GIT_SSH_COMMAND=false',
         ]) {
             body()
         }
     } finally {
         sh label: 'Remove Git HTTP credential helper (token broker)', script: "rm -f '${askPassScript}'"
     }
-}
-
-def checkoutPublicRefs(refs, timeout = 5, withSubmodule = false, gitBaseUrl = 'https://github.com') {
-    _checkoutSpecImpl(refsToSpec(refs, '', timeout, withSubmodule, gitBaseUrl)
-        + [remoteUrl: publicRemoteUrl(refs, gitBaseUrl)])
 }
 
 // Whether the git base url param is a full URL or a hostname.
@@ -160,14 +160,13 @@ def brokerRepoSlug(String gitUrl) {
 // adapts Prow's JOB_SPEC refs; the peer-component checkouts in component.groovy
 // build the same shape, so one validated shell script serves both instead of
 // one copy per caller.
-def refsToSpec(refs, credentialsId = '', timeout = 5, withSubmodule = false, gitBaseUrl = 'https://github.com') {
+def refsToSpec(refs, int timeout = 5, boolean withSubmodule = false, String gitBaseUrl = 'https://github.com') {
     return [
         org          : refs.org,
         repo         : refs.repo,
         base_ref     : refs.base_ref,
         base_sha     : refs.base_sha,
         pulls        : refs.pulls ?: [],
-        credentialsId: credentialsId?.toString()?.trim() ?: '',
         timeout      : timeout,
         submodules   : withSubmodule,
         gitBaseUrl   : gitBaseUrl ?: 'https://github.com',
@@ -177,64 +176,28 @@ def refsToSpec(refs, credentialsId = '', timeout = 5, withSubmodule = false, git
     ]
 }
 
-// Run the checkout described by `spec`.
-//
-// Broker routes take precedence over explicit SSH credentials. Other HTTP requests are anonymous.
+// Select authentication before CDN rewriting.
 def checkoutSpec(Map spec) {
-    final explicitCredentialsId = spec.credentialsId?.toString()?.trim() ?: ''
-    final explicitUrl = spec.url?.toString()?.trim() ?: ''
-    final cdnEnabled = isGitCdnEnabled()
-    // Repositories owned by an App-installed organization can authenticate with
-    // broker-minted installation tokens instead of the ti-chi-bot SSH key.
-    // Keep the URL form unchanged (SSH on TKE so git-cdn still applies, HTTPS on
-    // GCP where agents talk to GitHub directly) and only swap the credential
-    // source, so the checkout cache keys and CDN behaviour stay identical.
-    if (useBrokerCredentials(spec)) {
-        final remoteUrl = explicitUrl ?: (cdnEnabled
-            ? "git@github.com:${spec.org}/${spec.repo}.git".toString()
-            : publicRemoteUrl(spec, spec.gitBaseUrl))
-        withGitAskPassFromBroker {
-            _checkoutSpecImpl(spec + [remoteUrl: remoteUrl])
-        }
-        return
+    final url = spec.url?.toString()?.trim() ?: publicRemoteUrl(spec, spec.gitBaseUrl ?: 'https://github.com')
+    final slug = githubRepoSlug(url)
+
+    // Primary refs use the controller's Git insteadOf rules. Peer URLs may
+    // also come from component checkout paths that skip checkoutPeer.
+    final https = slug ? "https://github.com/${slug}.git".toString() : url
+    final checkout = spec + [remoteUrl: spec.url ? gitCdnRewriteUrl(https) : https]
+    if (slug && useBrokerCredentials(spec)) {
+        return withGitAskPassFromBroker { _checkoutSpecImpl(checkout) }
     }
 
-    // Keep the existing URL selection: an explicit credential means that the
-    // repository uses SSH. TKE can rewrite that URL to the CDN, while GCP
-    // continues to use the SSH agent directly.
-    if (explicitCredentialsId) {
-        _checkoutSpecSsh(spec)
-    } else {
-        _checkoutSpecImpl(spec + [remoteUrl: explicitUrl ?: publicRemoteUrl(spec, spec.gitBaseUrl)])
-    }
-}
-
-// SSH transport: load the credential into an agent and, except on TKE (where
-// git-cdn serves the fetch over HTTPS), verify the host keys first.
-private def _checkoutSpecSsh(Map spec) {
-    def knownHost = spec.gitBaseUrl?.trim()
-    if (knownHost?.startsWith('http')) {
-        knownHost = knownHost.replaceFirst('^https?://', '')
-        knownHost = knownHost.replaceFirst('/.*$', '')
-    }
-    knownHost = knownHost?.trim() ?: 'github.com'
-    final remoteUrl = spec.url?.toString()?.trim() ?: "git@${knownHost}:${spec.org}/${spec.repo}.git"
-    sshagent(credentials: [spec.credentialsId]) {
-        if (!isGitCdnEnabled() || knownHost != 'github.com') {
-            seedSshHostKeys(knownHost)
-        }
-        _checkoutSpecImpl(spec + [remoteUrl: remoteUrl])
+    withEnv(gitHttpsEnv() + ['GIT_ASKPASS=/bin/false']) {
+        _checkoutSpecImpl(checkout)
     }
 }
 
 // ============================================================
 // Peer checkout (a dependency repository)
 // ============================================================
-// The peer-component checkouts in component.groovy used to build the GitSCM map
-// three times and the brokered plain-git script a fourth time. They describe
-// what they need as a spec now:
-//   url, branch, refspec (or fetch), credentialsId, timeout
-// and the same renderer as the JOB_SPEC path checks it out.
+// Check out a dependency by URL, branch and refspec (or fetch list).
 def checkoutPeer(Map spec) {
     final gitUrl = spec.url?.toString()?.trim()
     if (!gitUrl) {
@@ -252,31 +215,23 @@ def checkoutPeer(Map spec) {
     if (!refspecs) {
         error('refusing to check out: the peer checkout spec carries no refspec')
     }
-    final cdnUrl = gitCdnRewriteUrl(gitUrl)
     // A branch is checked out as a local branch so a cached workspace keeps
     // tracking it; a commit or an explicit remote ref (a pull request head) is
     // checked out detached, with an explicit resolution step in the shell.
     final isRemoteRef = branch.startsWith('origin/')
     final isCommit = branch ==~ /^[0-9a-f]{7,40}$/
     final localBranch = (isRemoteRef || isCommit) ? null : branch
-    // A rewritten HTTP remote does not use the SSH agent.
-    final rewritten = cdnUrl != gitUrl
     final peer = peerSpec([
         url          : gitUrl,
         fetch        : refspecs,
         checkout     : branch,
         localBranch  : localBranch,
-        credentialsId: rewritten ? '' : (spec.credentialsId ?: ''),
         timeout      : spec.timeout,
     ])
-    // Route by the original GitHub repository before fetching the CDN URL.
-    return checkoutSpec(peer + [url: cdnUrl])
+    return checkoutSpec(peer)
 }
 
-// Normalise a peer checkout into the spec the checkout renderer understands.
-// `url` may be any transport; org/repo are derived from it when it names a
-// GitHub repository, and left empty otherwise (the credential authorises the
-// fetch, and the caller already supplied the url).
+// Only GitHub peers have an org/repo for Broker routing.
 def peerSpec(Map cfg) {
     final url = cfg.url?.toString()?.trim()
     if (!url) {
@@ -288,8 +243,6 @@ def peerSpec(Map cfg) {
         org          : parts.size() > 1 ? parts[0] : '',
         repo         : parts.size() > 1 ? parts[1] : '',
         url          : url,
-        gitBaseUrl   : cfg.gitBaseUrl ?: 'https://github.com',
-        credentialsId: cfg.credentialsId?.toString()?.trim() ?: '',
         timeout      : cfg.timeout ?: 5,
         fetch        : cfg.fetch ?: ['+refs/heads/*:refs/remotes/origin/*'],
         checkout     : cfg.checkout,
@@ -305,8 +258,7 @@ def peerSpec(Map cfg) {
 // `GIT_BROKER_ORGS` is the organization allowlist (defaults to the
 // SAML-enforcing tidbcloud org). `GIT_BROKER_REPOS` narrows the migration to
 // single repositories of an organization that is not fully migrated, using
-// `owner/repo` entries or `owner/*` wildcards. Everything else keeps the SSH
-// key until it is migrated deliberately.
+// `owner/repo` entries or `owner/*` wildcards. Other GitHub requests are anonymous.
 def useBrokerCredentials(refs) {
     if (!env.GIT_BROKER_ENABLED?.trim()?.toBoolean()) {
         return false
@@ -334,47 +286,6 @@ def splitBrokerAllowlist(def value) {
         .split(',')
         .collect { it.trim().toLowerCase() }
         .findAll { it }
-}
-
-/*
-* Checkout refs from private repository.
-*
-* depended on plugins:
-*  - ssh-agent
-*/
-def checkoutPrivateRefs(refs, credentialsId, timeout = 5, withSubmodule = false, gitSshHost = 'github.com') {
-    _checkoutSpecSsh(refsToSpec(refs, credentialsId, timeout, withSubmodule, gitSshHost))
-}
-
-// Record a host's SSH host keys before the checkout loads the deploy key.
-//
-// `ssh-keyscan` answers from the network: the first answer is trusted without
-// any proof, so a party on the path can supply its own key and then read
-// everything the agent signs with the bot's key. GitHub publishes its host keys
-// over TLS at https://api.github.com/meta; fetch them from there instead and
-// let ssh require a match.
-def seedSshHostKeys(String host) {
-    final safeHost = host?.trim() ?: ''
-    if (!(safeHost ==~ /^[A-Za-z0-9.-]+$/)) {
-        error("refusing to seed SSH host keys for '${host}': not a plain host name")
-    }
-    sh label: "Seed SSH host keys for ${safeHost}", script: """#!/usr/bin/env bash
-        set -eu
-        mkdir -p ~/.ssh && chmod 0700 ~/.ssh
-        keys="\$(mktemp)"
-        curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 5 --max-time 30 \
-            https://api.github.com/meta \
-            | tr ',' '\\n' \
-            | grep -oE '"(ssh-[a-z0-9]|ecdsa-sha2)[^"]*"' \
-            | tr -d '"' \
-            | sed 's/^/${safeHost} /' > "\${keys}"
-        if [ ! -s "\${keys}" ]; then
-            echo "ERROR: could not read GitHub's published SSH host keys for ${safeHost}" >&2
-            exit 1
-        fi
-        cat "\${keys}" >> ~/.ssh/known_hosts
-        rm -f "\${keys}"
-    """
 }
 
 // Every job in this repository lives in `<org>/<repo>/<job>` (a `latest` alias)
@@ -434,9 +345,7 @@ def _checkoutSpecImpl(Map spec) {
     if (!remoteUrl) {
         error('refusing to check out: the checkout spec carries no remote url')
     }
-    // A peer spec whose url does not name a GitHub repository carries no
-    // org/repo; it is authorised by its credential instead, so only validate
-    // what is present.
+    // Non-GitHub peer URLs have no org/repo fields.
     final org = spec.org?.toString()?.trim()
     if (org && !(org ==~ namePattern)) {
         error("refusing to check out: org '${spec.org}' is not a plain GitHub organization name")
@@ -572,12 +481,52 @@ def updateSubmodules(refs) {
     }
 }
 
-// Unique cache save key by refs.
-//
-// The key encodes the build kind, the target branch and the shas, so a pull
-// request never shares a key with the branch it targets or with another pull
-// request.
+// ============================================================
+// Cache keys and restore policy
+// ============================================================
+
+// Reuse packed Git objects and their refs after gc. A new checkout builds its
+// own worktree, hooks, config and index. Never include the whole peer workspace.
+def gitCacheIncludes() {
+    return '.git/objects/pack/pack-*.pack,.git/objects/pack/pack-*.idx,.git/packed-refs'
+}
+
+// JOB_NAME identifies the caller, even when several jobs fetch the same peer.
+// The peer is a literal owner/repo in the Jenkinsfile, never a PR title or ref.
+// Use a fresh namespace so no build can restore a legacy workspace.
+private String gitCachePrefix(refs, String peer) {
+    assertRefsMatchJob(refs)
+    if (peer && (!(peer ==~ /[A-Za-z0-9_-][A-Za-z0-9._-]*\/[A-Za-z0-9_-][A-Za-z0-9._-]*/) || peer.contains('..'))) {
+        throw new IllegalArgumentException('Expected a peer repository in owner/repo form')
+    }
+    final branch = refs.base_ref
+    if (!branch || !(branch ==~ /[A-Za-z0-9._\/-]+/) || branch.contains('..')) {
+        throw new IllegalArgumentException('Expected a target branch for the Git cache')
+    }
+    // Keep the branch in one path segment so "main/branch-next" cannot
+    // match the restore prefix for "main". The grammar above excludes @.
+    final source = peer ? "peer/${peer}" : 'primary'
+    return "git-v2/${env.JOB_NAME}/${source}/${branch.replace('/', '@')}/".toString()
+}
+
 def getCacheKey(prefixFolder, refs, part = '') {
+    if (prefixFolder == 'git') {
+        final prefix = gitCachePrefix(refs, part)
+        if (!(refs.base_sha ==~ /[0-9a-f]{7,40}/)) {
+            throw new IllegalArgumentException('Expected a base SHA for the Git cache')
+        }
+        if (!refs.pulls) {
+            return "${prefix}branch-${refs.base_sha}".toString()
+        }
+        // Include every PR in a batch, even when two PRs share a head commit.
+        final pulls = refs.pulls.collect { pull ->
+            if (!(pull.number?.toString() ==~ /[1-9][0-9]*/) || !(pull.sha ==~ /[0-9a-f]{7,40}/)) {
+                throw new IllegalArgumentException('Expected a PR number and SHA for the Git cache')
+            }
+            "${pull.number}-${pull.sha}"
+        }.join('/')
+        return "${prefix}pr-${refs.base_sha}/${pulls}/workspace".toString()
+    }
     final prefix = ([prefixFolder, refs.org, refs.repo, part] - '').join('/')
     final baseSha = refs.base_sha[0..<7]
     if (refs.pulls && refs.pulls.size() > 0) {
@@ -588,13 +537,12 @@ def getCacheKey(prefixFolder, refs, part = '') {
     return "${prefix}/branch-${refs.base_ref}-${baseSha}".toString()
 }
 
-// Restore only from branch builds of the same target branch.
-//
-// The workspace cache holds `**/*`, including `.git`, so restoring a cache
-// written by a different pull request would hand that pull request's workspace
-// (and its git state) to this build. Branch builds are the reviewed, merged
-// content, so they are the only restore source.
+// PR workspaces are exact-key only. Branch jobs may seed the next build
+// of the same job, source repository and target branch.
 def getRestoreKeys(prefixFolder, refs, part = '') {
+    if (prefixFolder == 'git') {
+        return refs.pulls ? [] : [gitCachePrefix(refs, part) + 'branch-']
+    }
     final prefix = ([prefixFolder, refs.org, refs.repo, part] - '').join('/')
     return ["${prefix}/branch-${refs.base_ref}-".toString()]
 }
