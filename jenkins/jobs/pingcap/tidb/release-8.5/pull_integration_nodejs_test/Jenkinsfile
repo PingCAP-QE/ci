@@ -56,9 +56,6 @@ pipeline {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
-                dir('tidb-test') {
-                    unstash 'tidb-test-source'
-                }
             }
         }
         stage('Prepare') {
@@ -79,6 +76,7 @@ pipeline {
                 }
                 container('nodejs') {
                     dir('tidb-test') {
+                        unstash 'tidb-test-source'
                         sh label: "prepare", script: """
                             touch ws-${BUILD_TAG}
                             mkdir -p bin

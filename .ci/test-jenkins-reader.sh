@@ -99,6 +99,34 @@ for job in pull_integration_{common,ddl,mysql}_test; do
   ' "$pipeline" || { echo "Invalid reader stage in $pipeline" >&2; exit 1; }
 done
 
+# Keep private peer fetches in the existing source-only checkout Pod.
+for pipeline in jenkins/jobs/{pingcap/tidb,tikv/tikv}/*/*/Jenkinsfile; do
+  grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+  # Older jobs with a dedicated reader template keep their existing placement.
+  case "$pipeline" in
+    "$tidb"/latest/merged_*|"$tidb"/latest/ghpr_mysql_test/*|"$tidb"/latest/pull_mysql_client_test*/*|"$tidb"/latest/pull_mysql_test_next_gen/*|\
+    "$tidb"/release-7.5/ghpr_mysql_test/*|"$tidb"/release-8.5/pull_mysql_test/*)
+      grep -Fq 'serviceAccountName: github-reader' "${pipeline%/*}/pod.yaml"
+      continue ;;
+  esac
+  if grep -Fq 'serviceAccountName: github-reader' "${pipeline%/*}/pod.yaml" 2>/dev/null; then
+    echo "Unexpected reader on build/test Pod for $pipeline" >&2
+    exit 1
+  fi
+  grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
+  awk '
+    /stage[(]/ { reader = /Checkout tidb-test/ }
+    reader && /skipDefaultCheckout[(][)]/ { skip++ }
+    /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE,/ { if (!reader) exit 1; pods++ }
+    /defaultContainer .*checkout/ { if (!reader) exit 1; containers++ }
+    /component[.]checkout.*PingCAP-QE\/tidb-test[.]git/ { if (!reader) exit 1; fetches++ }
+    /stash name: .*tidb-test-source.*excludes: .*git/ { if (!reader) exit 1; sources++ }
+    /unstash .*tidb-test-source/ { if (reader) exit 1; restores++ }
+    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
+    END { if (skip != 1 || pods != 1 || containers != 1 || fetches != 1 || sources != 1 || restores != 1) exit 1 }
+  ' "$pipeline" || { echo "Invalid private peer checkout in $pipeline" >&2; exit 1; }
+done
+
 # Merged TiDB jobs fetch tidb-test once. Every matrix uses the ordinary template.
 for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
   grep -Fq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
@@ -184,40 +212,3 @@ for pipeline in "$tiproxy"/latest/*/Jenkinsfile; do
 done
 yq -e '.spec.serviceAccountName == "github-reader" and
   .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$checkout" >/dev/null
-
-# Private peer checkout may use a reader on the main agent or a dedicated checkout stage.
-# Matrix workers must always use their ordinary template.
-for pipeline in jenkins/jobs/{pingcap/tidb,tikv/tikv}/*/*/Jenkinsfile; do
-  grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
-  reader=$(sed -n 's/^final BUILD_POD_TEMPLATE_FILE = "\(.*\/common\/reader-go.*\/pod.yaml\)"$/\1/p' "$pipeline")
-  if [[ -n "$reader" ]]; then
-    yq -e '.spec.serviceAccountName == "github-reader"' "$reader" >/dev/null
-    yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "${pipeline%/*}/pod.yaml" >/dev/null
-    grep -Fxq "final POD_TEMPLATE_FILE = \"${pipeline%/*}/pod.yaml\"" "$pipeline" ||
-      grep -Fxq "final POD_TEMPLATE_FILE = \"jenkins/jobs/\${GIT_FULL_REPO_NAME}/\${BRANCH_ALIAS}/\${JOB_BASE_NAME}/pod.yaml\"" "$pipeline"
-    awk '
-      /withCiLabels[(]BUILD_POD_TEMPLATE_FILE,/ { if (matrix) exit 1; build++ }
-      /defaultContainer .*golang/ && !matrix { goBuild++ }
-      /component[.]checkout.*tidb-test[.]git/ { if (matrix) exit 1; fetch++ }
-      /matrix *[{]/ { matrix++ }
-      /withCiLabels[(]POD_TEMPLATE_FILE,/ { if (!matrix) exit 1; tests++ }
-      END { if (build != 1 || goBuild != 1 || fetch != 1 || !matrix || tests != matrix) exit 1 }
-    ' "$pipeline" || { echo "Invalid TiDB reader placement in $pipeline" >&2; exit 1; }
-    continue
-  fi
-  if grep -Fq 'serviceAccountName: github-reader' "${pipeline%/*}/pod.yaml" 2>/dev/null; then
-    grep -Fq "defaultContainer 'golang'" "$pipeline"
-    continue
-  fi
-  grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$pipeline"
-  awk '
-    /stage[(]/ { reader = /Checkout tidb-test/ }
-    /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE,/ { if (!reader) exit 1; pods++ }
-    /defaultContainer .*checkout/ { if (!reader) exit 1; containers++ }
-    /component[.]checkout.*PingCAP-QE\/tidb-test[.]git/ { if (!reader) exit 1; fetches++ }
-    /stash name: .*tidb-test-source.*excludes: .*git/ { if (!reader) exit 1; sources++ }
-    /unstash .*tidb-test-source/ { if (reader) exit 1; restores++ }
-    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
-    END { if (pods != 1 || containers != 1 || fetches != 1 || sources != 1 || restores != 1) exit 1 }
-  ' "$pipeline" || { echo "Invalid private peer checkout in $pipeline" >&2; exit 1; }
-done

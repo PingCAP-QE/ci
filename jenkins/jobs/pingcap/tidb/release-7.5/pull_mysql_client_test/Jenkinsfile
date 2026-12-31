@@ -4,6 +4,7 @@
 @Library('tipipeline') _
 
 final K8S_NAMESPACE = "jenkins-tidb"
+final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.5/pull_mysql_client_test/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 
@@ -23,18 +24,32 @@ pipeline {
         parallelsAlwaysFailFast()
     }
     stages {
+        stage('Checkout tidb-test') {
+            agent {
+                kubernetes {
+                    namespace K8S_NAMESPACE
+                    yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
+                    retries 2
+                    defaultContainer 'checkout'
+                }
+            }
+            options { skipDefaultCheckout() }
+            steps {
+                dir('tidb-test') {
+                    retry(2) {
+                        script {
+                            component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title)
+                        }
+                    }
+                    stash name: 'tidb-test-source', includes: '**/*', excludes: '.git/**'
+                }
+            }
+        }
         stage('Checkout') {
             steps {
                 dir(REFS.repo) {
                     script {
                         prow.checkoutRefsWithCacheLock(REFS)
-                    }
-                }
-                dir("tidb-test") {
-                    retry(2) {
-                        script {
-                            component.checkout('git@github.com:PingCAP-QE/tidb-test.git', 'tidb-test', REFS.base_ref, REFS.pulls[0].title)
-                        }
                     }
                 }
             }
@@ -45,6 +60,7 @@ pipeline {
                     sh label: 'tidb-server', script: '[ -f bin/tidb-server ] || make'
                 }
                 dir('tidb-test') {
+                    unstash 'tidb-test-source'
                     sh label: 'prepare', script: """
                         touch ws-${BUILD_TAG}
                         mkdir -p bin/

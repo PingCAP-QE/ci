@@ -53,18 +53,11 @@ pipeline {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
-                dir('tidb-test') {
-                    unstash 'tidb-test-source'
-                }
                 dir(REFS.repo) {
                     script { bazel.prepareWorkspace() }
                     cache(path: "./bin", includes: '**/*', key: "binary/pingcap/tidb/tidb-server/rev-${REFS.base_sha}-${REFS.pulls[0].sha}") {
                         sh label: 'tidb-server', script: 'ls bin/tidb-server || make server'
                     }
-                }
-                dir('tidb-test') {
-                    sh 'touch ws-${BUILD_TAG}'
-                    stash name: 'tidb-test', includes: '**/*'
                 }
             }
         }
@@ -99,7 +92,8 @@ pipeline {
                                     }
                                 }
                                 dir('tidb-test') {
-                                    unstash 'tidb-test'
+                                    unstash 'tidb-test-source'
+                                    sh 'touch ws-${BUILD_TAG}'
                                     sh 'ls mysql_test'
                                     dir('mysql_test') {
                                         sh label: "part ${PART}", script: 'TIDB_SERVER_PATH=${WORKSPACE}/tidb/bin/tidb-server ./test.sh 1 ${PART}'

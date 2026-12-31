@@ -52,9 +52,6 @@ pipeline {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
-                dir('tidb-test') {
-                    unstash 'tidb-test-source'
-                }
             }
         }
         stage('Prepare') {
@@ -63,6 +60,7 @@ pipeline {
                     sh label: 'tidb-server', script: '[ -f bin/tidb-server ] || make'
                 }
                 dir('tidb-test') {
+                    unstash 'tidb-test-source'
                     sh label: 'prepare binary', script: """#!/usr/bin/env bash
                         touch ws-${BUILD_TAG}
                         mkdir -p bin

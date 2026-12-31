@@ -57,11 +57,6 @@ pipeline {
                         sh label: 'tidb-server', script: 'ls bin/tidb-server || make server'
                     }
                 }
-                dir('tidb-test') {
-                    unstash 'tidb-test-source'
-                    sh 'touch ws-${BUILD_TAG}'
-                    stash name: 'tidb-test', includes: '**/*'
-                }
             }
         }
         stage('MySQL Tests') {
@@ -94,7 +89,8 @@ pipeline {
                                 }
                             }
                             dir('tidb-test') {
-                                unstash 'tidb-test'
+                                unstash 'tidb-test-source'
+                                sh 'touch ws-${BUILD_TAG}'
                                 sh 'ls mysql_test' // if cache missed, fail it(should not miss).
                                 dir('mysql_test') {
                                     sh label: "part ${PART}", script: 'TIDB_SERVER_PATH=${WORKSPACE}/tidb/bin/tidb-server ./test.sh 1 ${PART}'

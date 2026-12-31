@@ -52,9 +52,6 @@ pipeline {
                         prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
-                dir('tidb-test') {
-                    unstash 'tidb-test-source'
-                }
             }
         }
         stage('Prepare') {
@@ -65,6 +62,7 @@ pipeline {
                     }
                 }
                 dir('tidb-test') {
+                    unstash 'tidb-test-source'
                     sh label: 'prepare tidb-test', script: """
                         touch ws-${BUILD_TAG}
                         cd sqllogic_test && ./build.sh
