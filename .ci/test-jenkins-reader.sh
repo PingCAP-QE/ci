@@ -55,6 +55,11 @@ for pod in latest/{merged_build,merged_build_next_gen,merged_unit_test,pull_unit
   check_public_checkout "jenkins/jobs/pingcap/tiflash/$pod"
 done
 
+# TiDB plugin builds and enterprise unit tests use the golang reader.
+for job in release-6.5/ghpr_build release-7.1/ghpr_{build,unit_test} latest/merged_unit_test; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "jenkins/jobs/pingcap/tidb/$job/pod.yaml" >/dev/null
+done
+
 # MySQL matrix agents consume stashes and must not reuse the checkout identity.
 for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_mysql_test release-8.5/pull_mysql_test; do
   dir="jenkins/jobs/pingcap/tidb/$job"
