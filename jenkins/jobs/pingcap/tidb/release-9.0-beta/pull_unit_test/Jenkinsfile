@@ -27,7 +27,12 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                script { extensionSha = tidbRelease.checkout(REFS) }
+                dir(REFS.repo) {
+                    script {
+                        prow.checkoutRefsWithCacheLock(REFS)
+                        extensionSha = component.tidbExtensionSha()
+                    }
+                }
             }
         }
         stage('Checkout private dependencies') {
@@ -41,12 +46,15 @@ pipeline {
             }
             options { skipDefaultCheckout() }
             steps {
-                script { tidbRelease.stashDependencies(extensionSha, REFS) }
+                script { component.stashTidbEnterprise(extensionSha) }
             }
         }
         stage('Prepare bazel workspace') {
             steps {
-                script { tidbRelease.prepareWorkspace(REFS) }
+                dir(REFS.repo) {
+                    dir('pkg/extension/enterprise') { unstash 'extension-source' }
+                    script { bazel.prepareWorkspace() }
+                }
             }
         }
 

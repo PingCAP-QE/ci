@@ -126,26 +126,26 @@ for job in release-8.1/ghpr_{build,check,unit_test} \
     .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod.yaml" >/dev/null
   if [[ "$job" == *_check || "$job" == *_ddlv1 ]]; then
     grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$pipeline"
-    if grep -Eq 'tidbRelease|CHECKOUT_POD_TEMPLATE_FILE|component[.]checkout' "$pipeline"; then
+    if grep -Eq 'component[.]stashTidbEnterprise|CHECKOUT_POD_TEMPLATE_FILE|component[.]checkout' "$pipeline"; then
       echo "Unexpected private checkout in $pipeline" >&2
       exit 1
     fi
     continue
   fi
   grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$pipeline"
-  grep -Fq 'extensionSha = tidbRelease.checkout(REFS)' "$pipeline"
-  grep -Fq 'tidbRelease.prepareWorkspace(REFS)' "$pipeline"
+  grep -Fq 'extensionSha = component.tidbExtensionSha()' "$pipeline"
+  grep -Fq "unstash 'extension-source'" "$pipeline"
   if [[ "$job" == *_build ]]; then
-    grep -Fq 'tidbRelease.stashDependencies(extensionSha, REFS, TEST_PLUGIN)' "$pipeline"
-    grep -Fq 'tidbRelease.restorePlugin()' "$pipeline"
+    grep -Fq 'component.stashTidbEnterprise(extensionSha, TEST_PLUGIN ? REFS : null)' "$pipeline"
+    grep -Fq "unstash 'plugin-source'" "$pipeline"
   else
-    grep -Fq 'tidbRelease.stashDependencies(extensionSha, REFS)' "$pipeline"
+    grep -Fq 'component.stashTidbEnterprise(extensionSha)' "$pipeline"
   fi
   awk '
     /stage[(]/ { reader = /Checkout private dependencies/ }
     /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE/ { if (!reader) exit 1; pods++ }
-    /tidbRelease[.]stashDependencies[(]/ { if (!reader) exit 1; fetches++ }
-    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]|tidbRelease[.](checkout|prepareWorkspace|restorePlugin)/ { exit 1 }
+    /component[.]stashTidbEnterprise[(]/ { if (!reader) exit 1; fetches++ }
+    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]|component[.]tidbExtensionSha/ { exit 1 }
     END { if (pods != 1 || fetches != 1) exit 1 }
   ' "$pipeline" || { echo "Invalid release checkout in $pipeline" >&2; exit 1; }
 done
@@ -154,7 +154,7 @@ done
 repo=jenkins/jobs/pingcap-qe/tidb-test
 for pipeline in "$repo"/*/*/Jenkinsfile; do
   template=pod.yaml
-  if grep -Fq 'container("utils")' "$pipeline"; then template=pod-utils.yaml; fi
+  if grep -Fq 'container("utils")' "$pipeline"; then template="pod-utils.yaml"; fi
   checkout="$repo/common/checkout/$template"
   grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
   yq -e '.spec.serviceAccountName == "github-reader"' "$checkout" >/dev/null

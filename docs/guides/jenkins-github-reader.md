@@ -71,11 +71,10 @@ Only release-8.1 `ghpr_build` and `ghpr_unit_test`, and release-9.0-beta
 `pull_build` and `pull_unit_test` need private sources. Both check jobs
 and the beta DDL v1 unit job use the public checkout without submodules.
 
-The [tidbRelease helper](../../libraries/tipipeline/vars/tidbRelease.groovy)
-merges the PR with the normal isolated cache and validates the extension
-gitlink on the build agent. Keep the checkout Pod declaration in the
+Merge the PR with the normal isolated cache and call
+`component.tidbExtensionSha()` on the build agent. Keep the checkout Pod declaration in the
 Jenkinsfile so Replay can identify and exclude production reader jobs.
-Inside that Pod, `stashDependencies` fetches the pinned extension from a
+Inside that Pod, `component.stashTidbEnterprise` fetches the pinned extension from a
 fixed repository and optionally the plugin for build jobs. Only source
 files return to the regular agent. Verify a cold checkout and enterprise
 tests on ordinary builds after merge.
