@@ -186,5 +186,9 @@
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	golang	2026-12-31	memory request/limit not both set (request= limit=16Gi); right-sizing pending
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	kafka	2026-12-31	memory request/limit not both set (request= limit=6Gi); right-sizing pending
 ^jenkins/jobs/pingcap/tiflow/release-9\.0-beta/pull_cdc_integration_kafka_test/pod\.yaml$	mysql	2026-12-31	memory request/limit not both set (request=4Gi limit=); right-sizing pending
-^jenkins/jobs/pingcap/tidb/(latest|release-7\.5)/ghpr_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing 4Gi request and 6Gi limit when separating checkout from MySQL test agents
-^jenkins/jobs/pingcap/tidb/release-8\.5/pull_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing MySQL 4Gi request and 6Gi limit during reader isolation
+^jenkins/jobs/pingcap/tidb/(latest|release-(6\.5|7\.1|7\.5|8\.1))/ghpr_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing 4Gi request and 6Gi limit when separating checkout from MySQL test agents
+^jenkins/jobs/pingcap/tidb/release-(8\.5|9\.0-beta)/pull_mysql_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve existing MySQL 4Gi request and 6Gi limit during reader isolation
+^jenkins/jobs/pingcap/tidb/(latest|release-(6\.5|7\.1|7\.5|8\.1|8\.5|9\.0-beta))/pull_common_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve the existing 12Gi request and 16Gi limit during the reader split
+^jenkins/jobs/pingcap/tidb/(latest|release-(6\.5|7\.1|7\.5|8\.1|8\.5|9\.0-beta))/pull_common_test/pod-test\.yaml$	java	2027-05-31	Preserve the existing 4Gi request and 16Gi limit on the common test worker
+^jenkins/jobs/pingcap/tidb/(latest|release-(6\.5|7\.1|7\.5|8\.1|8\.5|9\.0-beta))/pull_sqllogic_test/pod(-test)?\.yaml$	golang	2027-05-31	Preserve the existing 8Gi request and 16Gi limit during the reader split
+^jenkins/jobs/pingcap/tidb/(latest|release-(7\.1|7\.5|8\.1|8\.5|9\.0-beta))/pull_sqllogic_test/pod-test\.yaml$	download-sqllogic	2027-05-31	Keep the existing test data init container on test workers only pending sizing review

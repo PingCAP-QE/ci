@@ -61,7 +61,7 @@ for job in release-6.5/ghpr_build release-7.1/ghpr_{build,unit_test} latest/merg
 done
 
 # MySQL matrix agents consume stashes and must not reuse the checkout identity.
-for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-7.5/ghpr_mysql_test release-8.5/pull_mysql_test; do
+for job in latest/{ghpr_mysql_test,pull_mysql_test_next_gen} release-{6.5,7.1,7.5,8.1}/ghpr_mysql_test release-{8.5,9.0-beta}/pull_mysql_test; do
   dir="jenkins/jobs/pingcap/tidb/$job"
   yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
   sed -n '/MySQL Tests/,$p' "$dir/Jenkinsfile" | grep -F 'withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)' >/dev/null
@@ -116,20 +116,55 @@ for job in pull_integration_{common,ddl,mysql}_test; do
   ' "$pipeline" || { echo "Invalid reader stage in $pipeline" >&2; exit 1; }
 done
 
-# Merged TiDB jobs fetch tidb-test once. Every matrix uses the ordinary template.
-for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
-  grep -Fq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+# PR and merged jobs prepare tidb-test once. Every matrix uses an ordinary Pod.
+for pipeline in "$tidb"/*/*/Jenkinsfile; do
+  grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
   dir=${pipeline%/*}
+  # The standalone checkout jobs are covered above.
+  case "$dir" in
+    "$tidb"/*/pull_integration_nodejs_test|"$tidb"/latest/pull_integration_common_test|"$tidb"/latest/pull_integration_ddl_test|"$tidb"/latest/pull_integration_mysql_test) continue ;;
+  esac
   yq -e '.spec.serviceAccountName == "github-reader"' "$dir/pod.yaml" >/dev/null
-  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "$dir/pod-test.yaml" >/dev/null
-  grep -Fq "final POD_TEMPLATE_FILE = \"$dir/pod.yaml\"" "$pipeline"
-  grep -Fq "final TEST_POD_TEMPLATE_FILE = \"$dir/pod-test.yaml\"" "$pipeline"
+  if [[ "$dir" == */pull_mysql_client_test* ]]; then
+    grep -Fq "container('mysql-client-test')" "$pipeline"
+    continue
+  fi
+  yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null and
+    .metadata.annotations["ci.pingcap.net/sa-token-containers"] == null' "$dir/pod-test.yaml" >/dev/null
+  template_dir=$dir
+  if grep -Fq 'final BRANCH_ALIAS =' "$pipeline"; then
+    template_dir="jenkins/jobs/\${GIT_FULL_REPO_NAME}/\${BRANCH_ALIAS}/\${JOB_BASE_NAME}"
+  fi
+  grep -Fq "final POD_TEMPLATE_FILE = \"$template_dir/pod.yaml\"" "$pipeline"
+  grep -Fq "final TEST_POD_TEMPLATE_FILE = \"$template_dir/pod-test.yaml\"" "$pipeline"
   awk '
     /matrix *\{/ { matrices++ }
     /withCiLabels\(POD_TEMPLATE_FILE,/ { if (matrices) exit 1; main++ }
-    /withCiLabels\(TEST_POD_TEMPLATE_FILE,/ { tests++ }
+    /withCiLabels\(TEST_POD_TEMPLATE_FILE,/ { if (!matrices) exit 1; tests++ }
     END { if (main != 1 || !matrices || tests != matrices) exit 1 }
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
+done
+
+# Keep the reader off root Node.js workers and outside the TiKV namespace.
+for pipeline in "$tidb"/*/pull_integration_nodejs_test/Jenkinsfile jenkins/jobs/tikv/tikv/*/pull_integration_test/Jenkinsfile; do
+  grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+  if [[ "$pipeline" == jenkins/jobs/tikv/* ]]; then
+    grep -Fq "namespace 'jenkins-tidb'" "$pipeline"
+  else
+    yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "${pipeline%/*}/pod.yaml" >/dev/null
+  fi
+  grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
+  awk '
+    /stage[(]/ { reader = /Checkout tidb-test/ }
+    reader && /skipDefaultCheckout[(][)]/ { skip++ }
+    /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE,/ { if (!reader) exit 1; pods++ }
+    /defaultContainer .*checkout/ { if (!reader) exit 1; containers++ }
+    /component[.]checkout.*PingCAP-QE\/tidb-test[.]git/ { if (!reader) exit 1; fetches++ }
+    /stash name: .*tidb-test-source.*excludes: .*git/ { if (!reader) exit 1; sources++ }
+    /unstash .*tidb-test-source/ { if (reader) exit 1; restores++ }
+    reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
+    END { if (skip != 1 || pods != 1 || containers != 1 || fetches != 1 || sources != 1 || restores != 1) exit 1 }
+  ' "$pipeline" || { echo "Invalid private peer checkout in $pipeline" >&2; exit 1; }
 done
 
 # Match the 8.5 build and unit templates. Public checks do not need the reader.
@@ -146,7 +181,7 @@ done
 repo=jenkins/jobs/pingcap-qe/tidb-test
 for pipeline in "$repo"/*/*/Jenkinsfile; do
   template=pod.yaml
-  if grep -Fq 'container("utils")' "$pipeline"; then template=pod-utils.yaml; fi
+  if grep -Fq 'container("utils")' "$pipeline"; then template="pod-utils.yaml"; fi
   checkout="$repo/common/checkout/$template"
   grep -Fxq "final CHECKOUT_POD_TEMPLATE_FILE = \"$checkout\"" "$pipeline"
   yq -e '.spec.serviceAccountName == "github-reader"' "$checkout" >/dev/null

@@ -5,6 +5,7 @@
 
 final K8S_NAMESPACE = "jenkins-tidb"
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.5/pull_integration_jdbc_test/pod.yaml"
+final TEST_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-7.5/pull_integration_jdbc_test/pod-test.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
 final OCI_TAG_PD = component.computeArtifactOciTagFromPR('pd', REFS.base_ref, REFS.pulls[0].title, 'master')
 final OCI_TAG_TIKV = component.computeArtifactOciTagFromPR('tikv', REFS.base_ref, REFS.pulls[0].title, 'master')
@@ -92,7 +93,7 @@ pipeline {
                 agent{
                     kubernetes {
                         namespace K8S_NAMESPACE
-                        yaml pod_label.withCiLabels(POD_TEMPLATE_FILE, REFS)
+                        yaml pod_label.withCiLabels(TEST_POD_TEMPLATE_FILE, REFS)
                         retries 2
                         workspaceVolume genericEphemeralVolume(accessModes: 'ReadWriteOnce', requestsSize: '150Gi', storageClassName: 'ci-rwo')
                         defaultContainer 'java'

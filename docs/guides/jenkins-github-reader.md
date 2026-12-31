@@ -69,12 +69,21 @@ when running PR code. Keep recursive checkout for enterprise tests and
 use `prow.gitCacheIncludes()` and `prow.getCacheKey` for the plugin cache.
 Both check jobs and the beta DDL v1 job use ordinary Pods and skip submodules.
 
-### TiDB MySQL matrix jobs
+### TiDB PR jobs using tidb-test
 
-For latest and release-7.5 `ghpr_mysql_test`, latest
-`pull_mysql_test_next_gen` and release-8.5 `pull_mysql_test`, only the checkout agent needs `tidb-test`.
-Use `pod.yaml` for checkout and `pod-test.yaml` for the matrix agents
-that unstash the checkout. Keep their images in sync when upgrading.
+Follow `latest/ghpr_mysql_test` for jobs with a combined checkout and
+preparation agent. Only `golang` in `pod.yaml` receives the reader token.
+The token is available to PR build steps in that container. Use the
+ordinary `pod-test.yaml` for every matrix, including both SQLLogic groups.
+MySQL client jobs share a
+Pod but run tests in the separate `mysql-client-test` container.
+
+The three integration jobs above and Node.js PR jobs use a standalone
+checkout to keep the reader off their build and test workers. Node.js PR
+workers retain the approved root setting on their original `pod.yaml`.
+TiKV integration jobs also use the standalone TiDB checkout Pod
+in `jenkins-tidb` and unstash the source in `jenkins-tikv`.
+
 On release-8.5, `pull_unit_test` and `pull_unit_test_ddlv1` use the reader
 for private submodules in `golang`. On release-7.5, `ghpr_build`, `ghpr_check` and `ghpr_unit_test` use the
 reader for private submodules. Verify Broker issuance against the checkout
