@@ -5,10 +5,7 @@
 final K8S_NAMESPACE = "jenkins-tidb"
 final GIT_FULL_REPO_NAME = 'pingcap/tidb'
 final POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/release-6.5/ghpr_build/pod.yaml"
-final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"
 final REFS = readJSON(text: params.JOB_SPEC).refs
-
-final TEST_PLUGIN = !(REFS.base_ref ==~ /^feature[\/_].*/)
 
 prow.setPRDescription(REFS)
 pipeline {
@@ -56,35 +53,18 @@ pipeline {
                 }
             }
         }
-        stage('Checkout private dependencies') {
-            when {
-                beforeAgent true
-                expression { TEST_PLUGIN }
-            }
-            agent {
-                kubernetes {
-                    namespace K8S_NAMESPACE
-                    yaml pod_label.withCiLabels(CHECKOUT_POD_TEMPLATE_FILE, REFS)
-                    retries 2
-                    defaultContainer 'checkout'
-                }
-            }
-            options { skipDefaultCheckout() }
+        stage("Test plugin") {
+            when { not { expression { REFS.base_ref ==~ /^feature[\/_].*/ } } } // skip for feature branches.
             steps {
                 dir('enterprise-plugin') {
-                    retry(2) {
-                        script {
-                            component.checkout('https://github.com/pingcap-inc/enterprise-plugin.git', 'plugin', REFS.base_ref, REFS.pulls[0].title)
+                    cache(path: "./", includes: prow.gitCacheIncludes(), key: prow.getCacheKey('git', REFS, 'pingcap-inc/enterprise-plugin')) {
+                        retry(2) {
+                            script {
+                                component.checkout('git@github.com:pingcap-inc/enterprise-plugin.git', 'plugin', REFS.base_ref, REFS.pulls[0].title)
+                            }
                         }
                     }
-                    stash name: 'plugin-source', includes: '**/*', excludes: '.git/**'
                 }
-            }
-        }
-        stage("Test plugin") {
-            when { expression { TEST_PLUGIN } }
-            steps {
-                dir('enterprise-plugin') { unstash 'plugin-source' }
                 sh label: 'Test plugins', script: """
                     mkdir -p plugin-so
 

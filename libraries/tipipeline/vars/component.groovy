@@ -449,32 +449,6 @@ def checkoutSupportBatch(gitUrl, component, Map refs) {
     }
 }
 
-// Read the gitlink on the build agent. Never forward a PR's .gitmodules URL.
-String tidbExtensionSha(boolean legacyLayout = false) {
-    def path = legacyLayout ? 'extension/enterprise' : 'pkg/extension/enterprise'
-    def entry = sh(returnStdout: true, script: "git ls-tree HEAD -- ${path}").trim()
-    if (!(entry ==~ /160000 commit [0-9a-f]{40}\t${path}/)) {
-        error("Expected the enterprise extension submodule at ${path}")
-    }
-    return entry.split()[2]
-}
-
-// Only the dedicated reader agent runs this step. Unit jobs omit the plugin.
-void stashTidbEnterprise(String sha, def pluginRefs = null) {
-    dir('enterprise-extensions') {
-        retry(2) { checkoutSingle('https://github.com/pingcap-inc/enterprise-extensions.git', sha) }
-        stash name: 'extension-source', includes: '**/*', excludes: '.git/**'
-    }
-    if (pluginRefs) {
-        dir('enterprise-plugin') {
-            retry(2) {
-                checkout('https://github.com/pingcap-inc/enterprise-plugin.git', 'plugin', pluginRefs.base_ref, pluginRefs.pulls[0].title)
-            }
-            stash name: 'plugin-source', includes: '**/*', excludes: '.git/**'
-        }
-    }
-}
-
 def checkoutSingle(gitUrl, branchOrCommit) {
     def refSpec = "+refs/heads/*:refs/remotes/origin/*"
     // if branchOrCommit is sha1, then use it as refSpec
