@@ -61,14 +61,13 @@ and prepare the test stash. Each matrix uses its job-local `pod-test.yaml`.
 Build and test Pods run under the default ServiceAccount with token
 automount disabled. Each stage has a separate workspace.
 
-### TiDB release-9.0-beta pull_build
+### TiDB release-8.1 and release-9.0-beta
 
-The ordinary build Pod checks out the public PR and reads the enterprise
-gitlink from the merged tree. The shared checkout Pod receives the commit
-ID and fetches the extension from a fixed repository. It also fetches
-the plugin when plugin tests are enabled. Only source files return via
-build-local stashes. Keep the PR workspace, caches and build steps out of
-the reader Pod. Verify private checkout on a production build after merge.
+Build and regular unit jobs use the same reader template pattern as 8.5.
+The `golang` container has reader access throughout the build, including
+when running PR code. Keep recursive checkout for enterprise tests and
+use `prow.gitCacheIncludes()` and `prow.getCacheKey` for the plugin cache.
+Both check jobs and the beta DDL v1 job use ordinary Pods and skip submodules.
 
 ### TiDB MySQL matrix jobs
 

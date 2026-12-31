@@ -127,20 +127,15 @@ for pipeline in jenkins/jobs/pingcap/tidb/latest/merged_*/Jenkinsfile; do
   ' "$pipeline" || { echo "Invalid matrix template in $pipeline" >&2; exit 1; }
 done
 
-# The release build keeps the merged PR in the ordinary Pod. Only a gitlink
-# SHA goes to the reader Pod, which returns the private sources via stash.
-release_build=jenkins/jobs/pingcap/tidb/release-9.0-beta/pull_build
-yq -e '.spec.serviceAccountName == null and .spec.automountServiceAccountToken == false' "$release_build/pod.yaml" >/dev/null
-grep -Fxq 'final CHECKOUT_POD_TEMPLATE_FILE = "jenkins/jobs/pingcap/tidb/common/checkout/pod.yaml"' "$release_build/Jenkinsfile"
-awk '
-  /stage[(]/ { reader = /Checkout private dependencies/ }
-  /withCiLabels[(]CHECKOUT_POD_TEMPLATE_FILE/ { if (!reader) exit 1; pods++ }
-  /component[.]checkout/ { if (!reader) exit 1; fetches++ }
-  /stash name:/ && /excludes: .*git/ { if (!reader) exit 1; sources++ }
-  /unstash / { if (reader) exit 1; restores++ }
-  reader && /cache[(]|checkoutRefs|unstash|[[:space:]]sh[ (]/ { exit 1 }
-  END { if (pods != 1 || fetches != 2 || sources != 2 || restores != 2) exit 1 }
-' "$release_build/Jenkinsfile"
+# Match the 8.5 build and unit templates. Public checks do not need the reader.
+for job in release-8.1/ghpr_{build,unit_test} release-9.0-beta/pull_{build,unit_test}; do
+  yq -e '.spec.serviceAccountName == "github-reader"' "$tidb/$job/pod.yaml" >/dev/null
+  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS, 5, true)' "$tidb/$job/Jenkinsfile"
+done
+for job in release-8.1/ghpr_check release-9.0-beta/pull_{check,unit_test_ddlv1}; do
+  yq -e '.spec.serviceAccountName == null' "$tidb/$job/pod.yaml" >/dev/null
+  grep -Fq 'prow.checkoutRefsWithCacheLock(REFS)' "$tidb/$job/Jenkinsfile"
+done
 
 # Only the first agent checks out the private tidb-test repository.
 repo=jenkins/jobs/pingcap-qe/tidb-test

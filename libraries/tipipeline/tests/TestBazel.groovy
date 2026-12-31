@@ -256,6 +256,53 @@ class TestBazel {
         }
 
         @Test
+        void rewriteOnlyPinnedLegacyGoArchives() {
+            def hash = 'a' * 64
+            def mirror = 'https://storage.googleapis.com/pingcapmirror/gomod'
+            def rule = """    go_repository(
+        name = "original",
+        importpath = "example.org/original",
+        sha256 = "${hash}",
+        strip_prefix = "github.com/Acme/Replacement@v1.0.0-RC1+incompatible",
+        urls = [
+            "${mirror}/github.com/Acme/Replacement/original.zip",
+        ],
+    )
+"""
+            def unpinned = rule.replace(hash, '')
+            def unrelated = rule.replace('go_repository(', 'http_archive(')
+            def other = rule.replace(mirror, 'https://example.org/archives')
+            depsFile.text = rule + unpinned + unrelated + other
+            def env = [BAZEL_STRIP_URLS: stripPattern(), GOPROXY: 'direct']
+            runScript(env)
+            def proxy = 'https://proxy.golang.org/github.com/!acme/!replacement/@v/v1.0.0-!r!c1+incompatible.zip'
+            def expected = rule.replace("${mirror}/github.com/Acme/Replacement/original.zip", proxy)
+            assert depsFile.text == expected + unpinned + unrelated + other
+            runScript(env)
+            assert depsFile.text == expected + unpinned + unrelated + other
+        }
+
+        @Test
+        void repairRestoredGoArchiveBeforeGuardedExit() {
+            workspaceFile.text = ''
+            depsFile.text = """go_repository(
+    sha256 = "${'b' * 64}",
+    strip_prefix = "github.com/apache/skywalking-eyes@v0.4.0",
+    urls = [
+        "https://storage.googleapis.com/pingcapmirror/gomod/github.com/apache/skywalking-eyes/archive.zip",
+    ],
+)
+"""
+            runScript([BAZEL_STRIP_URLS: stripPattern(), BAZEL_GUARDED: 'true',
+                       GOPROXY: 'http://goproxy.cache.svc|https://proxy.golang.org|direct'])
+            def archive = '/github.com/apache/skywalking-eyes/@v/v0.4.0.zip'
+            assert depsFile.text.contains("http://goproxy.cache.svc${archive}")
+            assert depsFile.text.contains("https://proxy.golang.org${archive}")
+            assert !depsFile.text.contains('pingcapmirror')
+            assert makefile.text == 'check: check-bazel-prepare all\n'
+        }
+
+        @Test
         void shouldStripLegacyUrlsAndPatchCheckTarget() {
             runScript([BAZEL_STRIP_URLS: stripPattern()])
             assert !workspaceFile.text.contains('bazel-cache.pingcap.net') : 'WORKSPACE should not contain legacy URL'
