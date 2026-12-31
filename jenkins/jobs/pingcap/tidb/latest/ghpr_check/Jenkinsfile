@@ -28,7 +28,8 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, 5, true)
+                        // These checks do not need the private enterprise submodule.
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }

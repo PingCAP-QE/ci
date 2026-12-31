@@ -63,7 +63,7 @@ presubmits:
       cluster: default
       decorate: true
       skip_submodules: true
-      clone_depth: 1
+      clone_depth: 0 # do a full clone.
       max_concurrency: 5
       optional: true
       run_if_changed: "^(pkg/(ddl|dxf|ingestor|executor/importer|infoschema|ttl)/.*\\.go|tools/check/revertred/.*\\.go|tools/check/revert-red-check\\.sh)$"

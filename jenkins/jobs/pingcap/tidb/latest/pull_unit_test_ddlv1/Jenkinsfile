@@ -26,7 +26,8 @@ pipeline {
             steps {
                 dir(REFS.repo) {
                     script {
-                        prow.checkoutRefsWithCacheLock(REFS, 5, true)
+                        // DDL v1 Bazel tests do not use the private enterprise submodule.
+                        prow.checkoutRefsWithCacheLock(REFS)
                     }
                 }
             }
