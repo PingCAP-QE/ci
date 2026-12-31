@@ -185,9 +185,26 @@ done
 yq -e '.spec.serviceAccountName == "github-reader" and
   .metadata.annotations["ci.pingcap.net/sa-token-containers"] == "checkout"' "$checkout" >/dev/null
 
-# New PR consumers of tidb-test must keep the credential out of build and test Pods.
+# Private peer checkout may use a reader on the main agent or a dedicated checkout stage.
+# Matrix workers must always use their ordinary template.
 for pipeline in jenkins/jobs/{pingcap/tidb,tikv/tikv}/*/*/Jenkinsfile; do
   grep -Fiq 'PingCAP-QE/tidb-test.git' "$pipeline" || continue
+  reader=$(sed -n 's/^final BUILD_POD_TEMPLATE_FILE = "\(.*\/common\/reader-go.*\/pod.yaml\)"$/\1/p' "$pipeline")
+  if [[ -n "$reader" ]]; then
+    yq -e '.spec.serviceAccountName == "github-reader"' "$reader" >/dev/null
+    yq -e '.spec.serviceAccountName == null and .spec.serviceAccount == null' "${pipeline%/*}/pod.yaml" >/dev/null
+    grep -Fxq "final POD_TEMPLATE_FILE = \"${pipeline%/*}/pod.yaml\"" "$pipeline" ||
+      grep -Fxq "final POD_TEMPLATE_FILE = \"jenkins/jobs/\${GIT_FULL_REPO_NAME}/\${BRANCH_ALIAS}/\${JOB_BASE_NAME}/pod.yaml\"" "$pipeline"
+    awk '
+      /withCiLabels[(]BUILD_POD_TEMPLATE_FILE,/ { if (matrix) exit 1; build++ }
+      /defaultContainer .*golang/ && !matrix { goBuild++ }
+      /component[.]checkout.*tidb-test[.]git/ { if (matrix) exit 1; fetch++ }
+      /matrix *[{]/ { matrix++ }
+      /withCiLabels[(]POD_TEMPLATE_FILE,/ { if (!matrix) exit 1; tests++ }
+      END { if (build != 1 || goBuild != 1 || fetch != 1 || !matrix || tests != matrix) exit 1 }
+    ' "$pipeline" || { echo "Invalid TiDB reader placement in $pipeline" >&2; exit 1; }
+    continue
+  fi
   if grep -Fq 'serviceAccountName: github-reader' "${pipeline%/*}/pod.yaml" 2>/dev/null; then
     grep -Fq "defaultContainer 'golang'" "$pipeline"
     continue
