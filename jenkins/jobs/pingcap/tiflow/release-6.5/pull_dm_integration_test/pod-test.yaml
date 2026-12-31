@@ -39,7 +39,7 @@ spec:
         - "--server-id=1"
         - "--default-authentication-plugin=mysql_native_password"
     - name: mysql2
-      image: "us-docker.pkg.dev/pingcap-testing-account/dockerhub-remote/mysql:8.0.21"
+      image: "us-docker.pkg.dev/pingcap-testing-account/dockerhub-remote/mysql:8.0.46"
       tty: true
       resources:
         requests:
